@@ -1,21 +1,21 @@
 import * as THREE from '../../vendor/three.module.js';
-import { BOT, FORMATION, SQUAD_KIT_CAPS } from '../config.js?v=150';
-import { sound } from '../audio.js?v=150';
-import { tmpVec3 } from '../utils/VectorPool.js?v=150';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=150';
-import { events, makeEventBridge } from '../events.js?v=150';
+import { BOT, FORMATION, SQUAD_KIT_CAPS } from '../config.js?v=151';
+import { sound } from '../audio.js?v=151';
+import { tmpVec3 } from '../utils/VectorPool.js?v=151';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=151';
+import { events, makeEventBridge } from '../events.js?v=151';
 import {
   createSoldierMesh,
   updateSoldierEquippedWeapon,
   getDefaultWeaponIdForRole
-} from './SoldierMeshFactory.js?v=150';
-import { SightlineMethods } from './SightlineSystem.js?v=150';
-import { MedicAIMethods } from './MedicAI.js?v=150';
-import { BotAIMethods } from './BotAI.js?v=150';
+} from './SoldierMeshFactory.js?v=151';
+import { SightlineMethods } from './SightlineSystem.js?v=151';
+import { MedicAIMethods } from './MedicAI.js?v=151';
+import { BotAIMethods } from './BotAI.js?v=151';
 import {
   createBaseProtectionFSM,
   syncBaseProtectionFSM
-} from '../core/StateMachines.js?v=150';
+} from '../core/StateMachines.js?v=151';
 
 const BOT_NAMES_US = [
   'SgtOkiDoki', 'WakistanVet', 'VoxelMedic', 'EagleOne', 'BlockBuster',
@@ -1166,6 +1166,7 @@ export class BotManager {
   }
 
   spawnBot(team, name, index) {
+    this._teamGridReady = false;
     const era = this.world?.era || this.world?.mapDef?.era || 'modern';
     const squadDef = SQUAD_DEFS[index % SQUAD_DEFS.length];
     const squadMemberIndex = Math.floor(index / SQUAD_DEFS.length);
@@ -2134,73 +2135,107 @@ export class BotManager {
       Boolean(isFatalOrHeadshot);
 
     if (isSniperOrElevatedThreat) {
-      sec.underSniperAlertTimer = Math.max(sec.underSniperAlertTimer || 0, 8.0);
-      // Compute shared hard-cover rally point behind nearest building leeward face (or lateral dodge vector)
-      const cx = sec.centroidX || victimBot.pos.x;
-      const cz = sec.centroidZ || victimBot.pos.z;
-      const tx = sec.hasThreatPos ? sec.threatPos.x : cx + (victimBot.team === 'US' ? 80 : -80);
-      const tz = sec.hasThreatPos ? sec.threatPos.z : cz;
-      const awayX = cx - tx;
-      const awayZ = cz - tz;
-      const awayLen = Math.hypot(awayX, awayZ) || 1;
-      const ux = awayX / awayLen;
-      const uz = awayZ / awayLen;
+      const prevSniperTimer = sec.underSniperAlertTimer || 0;
+      sec.underSniperAlertTimer = Math.max(prevSniperTimer, 8.0);
+      if (!(sec.tacticalMode === 'COVER_SCRAMBLE' && sec.coverAnchor && prevSniperTimer > 5.5)) {
+        // Compute shared hard-cover rally point behind nearest building leeward face (or lateral dodge vector)
+        const cx = sec.centroidX || victimBot.pos.x;
+        const cz = sec.centroidZ || victimBot.pos.z;
+        const tx = sec.hasThreatPos ? sec.threatPos.x : cx + (victimBot.team === 'US' ? 80 : -80);
+        const tz = sec.hasThreatPos ? sec.threatPos.z : cz;
+        const awayX = cx - tx;
+        const awayZ = cz - tz;
+        const awayLen = Math.hypot(awayX, awayZ) || 1;
+        const ux = awayX / awayLen;
+        const uz = awayZ / awayLen;
 
-      let bestCoverX = cx + (-uz * sec.flankSign) * 13.5 + ux * 5.5;
-      let bestCoverZ = cz + (ux * sec.flankSign) * 13.5 + uz * 5.5;
-      if (this.world && Array.isArray(this.world.buildings) && this.world.buildings.length > 0) {
-        let bestBld = null;
-        let bestBldDist = 42.0;
-        for (let bi = 0; bi < this.world.buildings.length; bi++) {
-          const bld = this.world.buildings[bi];
-          const bCx = (bld.minWx + bld.maxWx) * 0.5;
-          const bCz = (bld.minWz + bld.maxWz) * 0.5;
-          const dB = Math.hypot(bCx - cx, bCz - cz);
-          if (dB < bestBldDist) {
-            bestBldDist = dB;
-            bestBld = bld;
-          }
-        }
-        if (bestBld) {
-          const bCx = (bestBld.minWx + bestBld.maxWx) * 0.5;
-          const bCz = (bestBld.minWz + bestBld.maxWz) * 0.5;
-          const halfW = (bestBld.maxWx - bestBld.minWx) * 0.5 + 3.2;
-          const halfD = (bestBld.maxWz - bestBld.minWz) * 0.5 + 3.2;
-          if (Math.abs(ux) > Math.abs(uz)) {
-            bestCoverX = bCx + Math.sign(ux || 1) * halfW;
-            bestCoverZ = THREE.MathUtils.clamp(cz, bestBld.minWz + 1.0, bestBld.maxWz - 1.0);
+        let bestCoverX = cx + (-uz * sec.flankSign) * 13.5 + ux * 5.5;
+        let bestCoverZ = cz + (ux * sec.flankSign) * 13.5 + uz * 5.5;
+        if (this.world && Array.isArray(this.world.buildings) && this.world.buildings.length > 0) {
+          let bestBld = null;
+          let bestBldDist = 42.0;
+          const sGrid = this.world._spatialFootprintGrid;
+          if (sGrid) {
+            const cCellX = (cx + 2048) >> 5;
+            const cCellZ = (cz + 1280) >> 5;
+            const minCellX = Math.max(0, cCellX - 2);
+            const maxCellX = Math.min(127, cCellX + 2);
+            const minCellZ = Math.max(0, cCellZ - 2);
+            const maxCellZ = Math.min(79, cCellZ + 2);
+            for (let gcz = minCellZ; gcz <= maxCellZ; gcz++) {
+              const rowOff = gcz * 128;
+              for (let gcx = minCellX; gcx <= maxCellX; gcx++) {
+                const bucket = sGrid[rowOff + gcx];
+                if (!bucket) continue;
+                for (let bi = 0; bi < bucket.length; bi++) {
+                  const bld = bucket[bi];
+                  if (!bld || !bld.floors || bld.collapsed) continue;
+                  const bCx = (bld.minWx + bld.maxWx) * 0.5;
+                  const bCz = (bld.minWz + bld.maxWz) * 0.5;
+                  const dB = Math.hypot(bCx - cx, bCz - cz);
+                  if (dB < bestBldDist) {
+                    bestBldDist = dB;
+                    bestBld = bld;
+                  }
+                }
+              }
+            }
           } else {
-            bestCoverX = THREE.MathUtils.clamp(cx, bestBld.minWx + 1.0, bestBld.maxWx - 1.0);
-            bestCoverZ = bCz + Math.sign(uz || 1) * halfD;
+            for (let bi = 0; bi < this.world.buildings.length; bi++) {
+              const bld = this.world.buildings[bi];
+              const bCx = (bld.minWx + bld.maxWx) * 0.5;
+              const bCz = (bld.minWz + bld.maxWz) * 0.5;
+              const dB = Math.hypot(bCx - cx, bCz - cz);
+              if (dB < bestBldDist) {
+                bestBldDist = dB;
+                bestBld = bld;
+              }
+            }
+          }
+          if (bestBld) {
+            const bCx = (bestBld.minWx + bestBld.maxWx) * 0.5;
+            const bCz = (bestBld.minWz + bestBld.maxWz) * 0.5;
+            const halfW = (bestBld.maxWx - bestBld.minWx) * 0.5 + 3.2;
+            const halfD = (bestBld.maxWz - bestBld.minWz) * 0.5 + 3.2;
+            if (Math.abs(ux) > Math.abs(uz)) {
+              bestCoverX = bCx + Math.sign(ux || 1) * halfW;
+              bestCoverZ = THREE.MathUtils.clamp(cz, bestBld.minWz + 1.0, bestBld.maxWz - 1.0);
+            } else {
+              bestCoverX = THREE.MathUtils.clamp(cx, bestBld.minWx + 1.0, bestBld.maxWx - 1.0);
+              bestCoverZ = bCz + Math.sign(uz || 1) * halfD;
+            }
           }
         }
+        if (this.world?.pushOutOfBuildingFootprint) {
+          const safeCov = this.world.pushOutOfBuildingFootprint(bestCoverX, bestCoverZ, 2.3);
+          bestCoverX = safeCov.x;
+          bestCoverZ = safeCov.z;
+        }
+        if (!sec.coverAnchor) sec.coverAnchor = new THREE.Vector3();
+        sec.coverAnchor.set(bestCoverX, victimBot.pos.y, bestCoverZ);
+        sec.tacticalMode = 'COVER_SCRAMBLE';
       }
-      if (this.world?.pushOutOfBuildingFootprint) {
-        const safeCov = this.world.pushOutOfBuildingFootprint(bestCoverX, bestCoverZ, 2.3);
-        bestCoverX = safeCov.x;
-        bestCoverZ = safeCov.z;
-      }
-      if (!sec.coverAnchor) sec.coverAnchor = new THREE.Vector3();
-      sec.coverAnchor.set(bestCoverX, victimBot.pos.y, bestCoverZ);
-      sec.tacticalMode = 'COVER_SCRAMBLE';
     }
 
     let smokePopper = null;
-    for (let i = 0; i < this.bots.length; i++) {
-      const ally = this.bots[i];
+    const alertAlly = (ally) => {
       if (
+        !ally ||
         ally.dead ||
         ally.downed ||
         ally.drivingVehicle ||
         ally.team !== victimBot.team ||
         ally.squad !== victimBot.squad
       ) {
-        continue;
+        return;
       }
       const dSq = ally.pos.distanceToSquared(victimBot.pos);
-      if (dSq > 36 * 36) continue;
+      if (dSq > 36 * 36) return;
       ally.underFireTimer = Math.max(ally.underFireTimer || 0, 3.2);
-      ally.suppressionLevel = Math.min(1.0, (ally.suppressionLevel || 0) + (isSniperOrElevatedThreat ? 0.32 : 0.18));
+      ally.suppressionLevel = Math.min(
+        1.0,
+        (ally.suppressionLevel || 0) + (isSniperOrElevatedThreat ? 0.32 : 0.18)
+      );
       if (isSniperOrElevatedThreat) {
         ally._squadUnderSniperAlert = true;
       }
@@ -2214,6 +2249,16 @@ export class BotManager {
         (ally.role === 'MEDIC' || ally.isSquadLeader || ally.role === 'ASSAULT')
       ) {
         smokePopper = ally;
+      }
+    };
+
+    const friendlyGrid =
+      this._teamGridReady !== false && this.teamGrid && this.teamGrid[victimBot.team];
+    if (friendlyGrid && typeof friendlyGrid.forEachInRadius === 'function') {
+      friendlyGrid.forEachInRadius(victimBot.pos.x, victimBot.pos.z, 36, alertAlly);
+    } else {
+      for (let i = 0; i < this.bots.length; i++) {
+        alertAlly(this.bots[i]);
       }
     }
 

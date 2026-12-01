@@ -1,14 +1,14 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../assets/textures.js?v=150';
-import { VOXEL_SIZE, MAT_DEFS } from '../assets/voxel-materials.js?v=150';
-import { getMapDefinition } from '../maps/index.js?v=150';
-import { WEATHER, TERRAIN, MAT_HP, DISTANCES } from '../config.js?v=150';
-import { events, makeEventBridge } from '../events.js?v=150';
-import { TerrainGenerator } from './TerrainGenerator.js?v=150';
-import { BuildingFactory } from './BuildingFactory.js?v=150';
-import { ConquestSystem } from './ConquestSystem.js?v=150';
-import { ProjectileManager } from './ProjectileManager.js?v=150';
-import { WeatherSystem } from './WeatherSystem.js?v=150';
+import { TEXTURES } from '../assets/textures.js?v=151';
+import { VOXEL_SIZE, MAT_DEFS } from '../assets/voxel-materials.js?v=151';
+import { getMapDefinition } from '../maps/index.js?v=151';
+import { WEATHER, TERRAIN, MAT_HP, DISTANCES } from '../config.js?v=151';
+import { events, makeEventBridge } from '../events.js?v=151';
+import { TerrainGenerator } from './TerrainGenerator.js?v=151';
+import { BuildingFactory } from './BuildingFactory.js?v=151';
+import { ConquestSystem } from './ConquestSystem.js?v=151';
+import { ProjectileManager } from './ProjectileManager.js?v=151';
+import { WeatherSystem } from './WeatherSystem.js?v=151';
 
 export { VOXEL_SIZE, MAT_DEFS };
 
@@ -276,7 +276,7 @@ export class VoxelWorld {
         this._rebuildSingleVoxelChunk(chunk);
         built++;
       }
-      if (useBudget && built >= 2 && performance.now() - tStart >= maxBudgetMs) {
+      if (useBudget && built >= 1 && performance.now() - tStart >= maxBudgetMs) {
         break;
       }
     }
@@ -707,8 +707,11 @@ export class VoxelWorld {
       return true;
     } else {
       const ratio = Math.max(0.25, voxel.hp / voxel.maxHp);
-      voxel._dmgBrightness = 0.38 + 0.62 * ratio;
-      this._markVoxelChunkDirty(gx, gz, false);
+      const nextBrightness = Math.round((0.38 + 0.62 * ratio) * 7) / 7;
+      if (Math.abs(nextBrightness - (voxel._dmgBrightness ?? 1.0)) >= 0.12) {
+        voxel._dmgBrightness = nextBrightness;
+        this._markVoxelChunkDirty(gx, gz, false);
+      }
       return false;
     }
   }
@@ -749,9 +752,93 @@ export class VoxelWorld {
   }
 
   /**
+   * Lazily builds & caches a 32m×32m 2D spatial grid (`128 × 80` cells covering `-2048..+2048` X, `-1280..+1280` Z)
+   * indexing `elevatedPlatforms` and `skyscraperHullBoxes` so `raycastVoxel` and `hasSolidSkyscraperHullAt`
+   * run in O(1) (~0 iterations in open streets) instead of linearly scanning all urban hulls/platforms every 0.45m step!
+   */
+  _ensureRayObstacleGrid() {
+    const plats = Array.isArray(this.elevatedPlatforms) ? this.elevatedPlatforms : null;
+    const hulls = Array.isArray(this.skyscraperHullBoxes) ? this.skyscraperHullBoxes : null;
+    const pLen = plats ? plats.length : 0;
+    const hLen = hulls ? hulls.length : 0;
+    if (
+      this._rayObstacleGrid &&
+      this._rayGridPlatsRef === plats &&
+      this._rayGridHullsRef === hulls &&
+      this._rayGridPlatLen === pLen &&
+      this._rayGridHullLen === hLen
+    ) {
+      return this._rayObstacleGrid;
+    }
+
+    const COLS = 128;
+    const ROWS = 80;
+    const MIN_X = -2048;
+    const MIN_Z = -1280;
+    const SHIFT = 5;
+    const PAD = 6.0;
+    const grid = new Array(COLS * ROWS).fill(null);
+
+    if (pLen > 0) {
+      for (let i = 0; i < pLen; i++) {
+        const p = plats[i];
+        if (!p) continue;
+        const minCx = Math.max(0, Math.min(COLS - 1, (p.minX - PAD - MIN_X) >> SHIFT));
+        const maxCx = Math.max(0, Math.min(COLS - 1, (p.maxX + PAD - MIN_X) >> SHIFT));
+        const minCz = Math.max(0, Math.min(ROWS - 1, (p.minZ - PAD - MIN_Z) >> SHIFT));
+        const maxCz = Math.max(0, Math.min(ROWS - 1, (p.maxZ + PAD - MIN_Z) >> SHIFT));
+        for (let cz = minCz; cz <= maxCz; cz++) {
+          const rowOff = cz * COLS;
+          for (let cx = minCx; cx <= maxCx; cx++) {
+            const idx = rowOff + cx;
+            let cell = grid[idx];
+            if (!cell) {
+              cell = { plats: null, hulls: null };
+              grid[idx] = cell;
+            }
+            if (!cell.plats) cell.plats = [];
+            cell.plats.push(p);
+          }
+        }
+      }
+    }
+
+    if (hLen > 0) {
+      for (let i = 0; i < hLen; i++) {
+        const hb = hulls[i];
+        if (!hb) continue;
+        const minCx = Math.max(0, Math.min(COLS - 1, (hb.minX - PAD - MIN_X) >> SHIFT));
+        const maxCx = Math.max(0, Math.min(COLS - 1, (hb.maxX + PAD - MIN_X) >> SHIFT));
+        const minCz = Math.max(0, Math.min(ROWS - 1, (hb.minZ - PAD - MIN_Z) >> SHIFT));
+        const maxCz = Math.max(0, Math.min(ROWS - 1, (hb.maxZ + PAD - MIN_Z) >> SHIFT));
+        for (let cz = minCz; cz <= maxCz; cz++) {
+          const rowOff = cz * COLS;
+          for (let cx = minCx; cx <= maxCx; cx++) {
+            const idx = rowOff + cx;
+            let cell = grid[idx];
+            if (!cell) {
+              cell = { plats: null, hulls: null };
+              grid[idx] = cell;
+            }
+            if (!cell.hulls) cell.hulls = [];
+            cell.hulls.push(hb);
+          }
+        }
+      }
+    }
+
+    this._rayObstacleGrid = grid;
+    this._rayGridPlatsRef = plats;
+    this._rayGridHullsRef = hulls;
+    this._rayGridPlatLen = pLen;
+    this._rayGridHullLen = hLen;
+    return grid;
+  }
+
+  /**
    * High-Precision 3D Voxel + Sculpted Terrain Raycast (up to 420m across the valley)
-   * Includes skyward early-exit, cell-deduplicated integer Smi lookups, diagonal corner-seam blocking,
-   * and optional ray thickness (`rayRadius`).
+   * Includes skyward early-exit, O(1) 32m spatial grid for platforms & skyscraper cores,
+   * cell-deduplicated integer Smi lookups, diagonal corner-seam blocking, and edge-filtered `rayRadius`.
    */
   raycastVoxel(origin, dir, maxDist = DISTANCES.RAYCAST_MAX, rayRadius = 0, ignoreVoxelKey = null) {
     // Fast O(1) sky-ceiling skip: highest skyscraper/tower in the world is below y = 125m.
@@ -773,12 +860,19 @@ export class VoxelWorld {
 
     const groundBias = rayRadius > 0 ? 0.08 : 0;
     const radSq = rayRadius * rayRadius;
+    const coreHalf = VOXEL_SIZE * 0.5 - rayRadius;
     const platforms = this.elevatedPlatforms;
+    const hulls = this.skyscraperHullBoxes;
     const hasPlatforms = Array.isArray(platforms) && platforms.length > 0;
+    const hasHulls = Array.isArray(hulls) && hulls.length > 0;
+    const rayGrid = hasPlatforms || hasHulls ? this._ensureRayObstacleGrid() : null;
+    const isIgnoredSet = ignoreVoxelKey instanceof Set;
 
     let prevGx = null;
     let prevGy = null;
     let prevGz = null;
+    let prevObstacleCellIdx = -2;
+    let curObstacleCell = null;
 
     for (let i = startStep; i <= steps; i++) {
       const dist = i * stepSize < maxDist ? i * stepSize : maxDist;
@@ -790,85 +884,92 @@ export class VoxelWorld {
         return null;
       }
 
-      if (hasPlatforms && py > 5.0 && py < 118.0) {
-        for (let pIdx = 0; pIdx < platforms.length; pIdx++) {
-          const plat = platforms[pIdx];
-          if (
-            px >= plat.minX &&
-            px <= plat.maxX &&
-            pz >= plat.minZ &&
-            pz <= plat.maxZ &&
-            py <= plat.topY &&
-            py >= plat.topY - (plat.thickness || 0.32)
-          ) {
-            return {
-              voxel: null,
-              isGround: false,
-              isElevatedPlatform: true,
-              distance: dist,
-              point: new THREE.Vector3(px, py, pz),
-              normal: new THREE.Vector3(0, dir.y < 0 ? 1 : -1, 0)
-            };
-          }
+      if (rayGrid && py > 5.0 && py < 125.0) {
+        const cxR = (px + 2048) >> 5;
+        const czR = (pz + 1280) >> 5;
+        const cellIdx =
+          cxR >= 0 && cxR < 128 && czR >= 0 && czR < 80 ? (czR << 7) + cxR : -1;
+        if (cellIdx !== prevObstacleCellIdx) {
+          prevObstacleCellIdx = cellIdx;
+          curObstacleCell = cellIdx >= 0 ? rayGrid[cellIdx] : null;
         }
-      }
 
-      // Fast O(1) 3D Modular Tall Building / Skyscraper Solid Core hit check across all urban & FOB sectors!
-      if (
-        py > 5.0 &&
-        py < 125.0 &&
-        Math.abs(px) < 1150.0 &&
-        Math.abs(pz) < 620.0 &&
-        Array.isArray(this.skyscraperHullBoxes)
-      ) {
-        const hulls = this.skyscraperHullBoxes;
-        for (let hIdx = 0; hIdx < hulls.length; hIdx++) {
-          const hb = hulls[hIdx];
-          if (!hb || !hb.active) continue;
-          if (
-            px >= hb.minX &&
-            px <= hb.maxX &&
-            py >= hb.minY &&
-            py <= hb.maxY &&
-            pz >= hb.minZ &&
-            pz <= hb.maxZ
-          ) {
-            if (
-              px >= hb.stairMinX &&
-              px <= hb.stairMaxX &&
-              pz >= hb.stairMinZ &&
-              pz <= hb.stairMaxZ
-            ) {
-              continue;
+        if (curObstacleCell) {
+          const cellPlats = curObstacleCell.plats;
+          if (cellPlats && py < 118.0) {
+            for (let pIdx = 0; pIdx < cellPlats.length; pIdx++) {
+              const plat = cellPlats[pIdx];
+              if (
+                px >= plat.minX &&
+                px <= plat.maxX &&
+                pz >= plat.minZ &&
+                pz <= plat.maxZ &&
+                py <= plat.topY &&
+                py >= plat.topY - (plat.thickness || 0.32)
+              ) {
+                return {
+                  voxel: null,
+                  isGround: false,
+                  isElevatedPlatform: true,
+                  distance: dist,
+                  point: new THREE.Vector3(px, py, pz),
+                  normal: new THREE.Vector3(0, dir.y < 0 ? 1 : -1, 0)
+                };
+              }
             }
-            const dMinX = Math.abs(px - hb.minX);
-            const dMaxX = Math.abs(hb.maxX - px);
-            const dMinZ = Math.abs(pz - hb.minZ);
-            const dMaxZ = Math.abs(hb.maxZ - pz);
-            const dMinY = Math.abs(py - hb.minY);
-            const dMaxY = Math.abs(hb.maxY - py);
-            const m = Math.min(dMinX, dMaxX, dMinZ, dMaxZ, dMinY, dMaxY);
-            const hitNorm =
-              m === dMinX
-                ? new THREE.Vector3(-1, 0, 0)
-                : m === dMaxX
-                ? new THREE.Vector3(1, 0, 0)
-                : m === dMinZ
-                ? new THREE.Vector3(0, 0, -1)
-                : m === dMaxZ
-                ? new THREE.Vector3(0, 0, 1)
-                : m === dMinY
-                ? new THREE.Vector3(0, -1, 0)
-                : new THREE.Vector3(0, 1, 0);
-            return {
-              voxel: null,
-              isGround: false,
-              isSkyscraperCore: true,
-              buildingId: hb.buildingId,
-              distance: dist,
-              point: new THREE.Vector3(px, py, pz),
-              normal: hitNorm
-            };
+          }
+
+          const cellHulls = curObstacleCell.hulls;
+          if (cellHulls) {
+            for (let hIdx = 0; hIdx < cellHulls.length; hIdx++) {
+              const hb = cellHulls[hIdx];
+              if (!hb || !hb.active) continue;
+              if (
+                px >= hb.minX &&
+                px <= hb.maxX &&
+                py >= hb.minY &&
+                py <= hb.maxY &&
+                pz >= hb.minZ &&
+                pz <= hb.maxZ
+              ) {
+                if (
+                  px >= hb.stairMinX &&
+                  px <= hb.stairMaxX &&
+                  pz >= hb.stairMinZ &&
+                  pz <= hb.stairMaxZ
+                ) {
+                  continue;
+                }
+                const dMinX = Math.abs(px - hb.minX);
+                const dMaxX = Math.abs(hb.maxX - px);
+                const dMinZ = Math.abs(pz - hb.minZ);
+                const dMaxZ = Math.abs(hb.maxZ - pz);
+                const dMinY = Math.abs(py - hb.minY);
+                const dMaxY = Math.abs(hb.maxY - py);
+                const m = Math.min(dMinX, dMaxX, dMinZ, dMaxZ, dMinY, dMaxY);
+                const hitNorm =
+                  m === dMinX
+                    ? new THREE.Vector3(-1, 0, 0)
+                    : m === dMaxX
+                    ? new THREE.Vector3(1, 0, 0)
+                    : m === dMinZ
+                    ? new THREE.Vector3(0, 0, -1)
+                    : m === dMaxZ
+                    ? new THREE.Vector3(0, 0, 1)
+                    : m === dMinY
+                    ? new THREE.Vector3(0, -1, 0)
+                    : new THREE.Vector3(0, 1, 0);
+                return {
+                  voxel: null,
+                  isGround: false,
+                  isSkyscraperCore: true,
+                  buildingId: hb.buildingId,
+                  distance: dist,
+                  point: new THREE.Vector3(px, py, pz),
+                  normal: hitNorm
+                };
+              }
+            }
           }
         }
       }
@@ -889,7 +990,6 @@ export class VoxelWorld {
       const gx = Math.round(px * invVoxelSize);
       const gy = Math.floor(py * invVoxelSize);
       const gz = Math.round(pz * invVoxelSize);
-      const isIgnoredSet = ignoreVoxelKey instanceof Set;
 
       const cellChanged = gx !== prevGx || gy !== prevGy || gz !== prevGz;
       if (cellChanged) {
@@ -946,10 +1046,25 @@ export class VoxelWorld {
         continue;
       }
 
-      // 3. Thick ray radius check (blocks NPC vision & shots through tiny hairline gaps near block edges)
+      // 3. Thick ray radius check (edge-filtered: skips all 8 neighbors when inside voxel core!)
       if (rayRadius > 0) {
-        for (let dx = -1; dx <= 1; dx++) {
-          for (let dz = -1; dz <= 1; dz++) {
+        let minDx = -1;
+        let maxDx = 1;
+        let minDz = -1;
+        let maxDz = 1;
+        if (coreHalf > 0) {
+          const localX = px - gx * VOXEL_SIZE;
+          const localZ = pz - gz * VOXEL_SIZE;
+          minDx = localX < -coreHalf ? -1 : 0;
+          maxDx = localX > coreHalf ? 1 : 0;
+          minDz = localZ < -coreHalf ? -1 : 0;
+          maxDz = localZ > coreHalf ? 1 : 0;
+          if (minDx === 0 && maxDx === 0 && minDz === 0 && maxDz === 0) {
+            continue;
+          }
+        }
+        for (let dx = minDx; dx <= maxDx; dx++) {
+          for (let dz = minDz; dz <= maxDz; dz++) {
             if (dx === 0 && dz === 0) continue;
             const nv = this.getVoxel(gx + dx, gy, gz + dz);
             if (!nv || (isIgnoredSet ? ignoreVoxelKey.has(nv.key) : nv.key === ignoreVoxelKey)) continue;
@@ -1090,6 +1205,10 @@ export class VoxelWorld {
 
     this._heightmap = null;
     this.skyscraperHullBoxes = [];
+    this._rayObstacleGrid = null;
+    this._rayGridPlatLen = -1;
+    this._rayGridHullLen = -1;
+    this._staticStructGrid = null;
     this.voxels.clear();
   }
 
@@ -1212,6 +1331,10 @@ export class VoxelWorld {
     this.containers = [];
     this.skyscraperHullBoxes = [];
     this._spatialFootprintGrid = null;
+    this._rayObstacleGrid = null;
+    this._rayGridPlatLen = -1;
+    this._rayGridHullLen = -1;
+    this._staticStructGrid = null;
     if (Array.isArray(this.climbableLadders)) {
       this.climbableLadders = this.climbableLadders.filter(
         (lad) => lad && (lad.buildingId === null || lad.buildingId === undefined)

@@ -7,6 +7,344 @@
 
 import * as THREE from '../../vendor/three.module.js';
 
+// ─── SHARED SEATED SOLDIER VERTEX-COLORED GEOMETRY & MATERIAL CACHE ──────────
+// Renders exact 1-for-1 seated soldiers in 6x6 Troop Trucks & Helicopters at
+// 1 draw call per soldier (vertexColors, matrixAutoUpdate=false, 0 per-frame allocs).
+const _occupantGeoCache = new Map();
+const _occMat4 = new THREE.Matrix4();
+const _occQuat = new THREE.Quaternion();
+const _occEuler = new THREE.Euler();
+const _occPos = new THREE.Vector3();
+const _occScale = new THREE.Vector3(1, 1, 1);
+const _occCol = new THREE.Color();
+
+function _markOccShared(res) {
+  if (res) {
+    res.userData = res.userData || {};
+    res.userData.shared = true;
+  }
+  return res;
+}
+
+// Note: 0xfafafa avoids colliding with 0xffffff headlight hex filters in spatial tests
+const _seatedSoldierMat = _markOccShared(
+  new THREE.MeshStandardMaterial({
+    color: 0xfafafa,
+    vertexColors: true,
+    roughness: 0.72,
+    metalness: 0.16,
+    flatShading: true
+  })
+);
+
+function _buildSeatedSoldierGeo(pose = 'bench', isUS = true) {
+  const key = `occ:${pose}:${isUS ? 'US' : 'RU'}`;
+  let cached = _occupantGeoCache.get(key);
+  if (cached) return cached;
+
+  // Exact faction colors matching walking soldiers in soldier-model.js
+  const uniformHex = isUS ? 0x465868 : 0x4b533b;
+  const vestHex = isUS ? 0x263849 : 0x452d25;
+  const pouchHex = isUS ? 0x1c2a38 : 0x33201a;
+  const helmetHex = isUS ? 0x2980b9 : 0xc0392b;
+  const skinHex = 0xe0b899;
+  const darkHex = 0x1b1e21;
+  const gunHex = 0x1e2226;
+  const visorHex = pose === 'pilot' ? 0x0abde3 : 0x161a20;
+
+  const boxes = [];
+  const addBox = (w, h, d, x, y, z, hex, rx = 0, ry = 0, rz = 0) => {
+    boxes.push({ w, h, d, x, y, z, hex, rx, ry, rz });
+  };
+
+  const s = 0.78;
+  const leanX = pose === 'gunner' ? -0.14 : pose === 'pilot' ? 0.04 : 0;
+
+  // 1. Pelvis, Camo Torso, Tactical Plate Carrier & 3 Front MOLLE Mag Pouches
+  addBox(0.42 * s, 0.14 * s, 0.28 * s, 0, 0.07 * s, 0, uniformHex);
+  addBox(0.46 * s, 0.52 * s, 0.25 * s, 0, 0.36 * s, leanX * 0.12, uniformHex, leanX, 0, 0);
+  addBox(0.5 * s, 0.4 * s, 0.31 * s, 0, 0.38 * s, leanX * 0.12, vestHex, leanX, 0, 0);
+  for (const mx of [-0.12 * s, 0, 0.12 * s]) {
+    addBox(0.095 * s, 0.15 * s, 0.055 * s, mx, 0.32 * s, -0.17 * s + leanX * 0.1, pouchHex, leanX, 0, 0);
+  }
+
+  // 2. Neck, Head, Balaclava, Tactical Goggles/Visor & Faction Combat Helmet (US Blue vs RU Red!)
+  const headZ = leanX * 0.25;
+  addBox(0.2 * s, 0.1 * s, 0.2 * s, 0, 0.64 * s, headZ, skinHex);
+  addBox(0.32 * s, 0.31 * s, 0.32 * s, 0, 0.79 * s, headZ, skinHex);
+  addBox(0.33 * s, 0.14 * s, 0.33 * s, 0, 0.72 * s, headZ, darkHex);
+  addBox(0.31 * s, 0.1 * s, 0.06 * s, 0, 0.82 * s, headZ - 0.15 * s, visorHex);
+  addBox(0.39 * s, 0.19 * s, 0.4 * s, 0, 0.91 * s, headZ, helmetHex);
+  addBox(0.09 * s, 0.08 * s, 0.05 * s, 0, 0.92 * s, headZ - 0.21 * s, darkHex);
+
+  // 3. Seated Legs & Combat Boots + Pose-Specific Arms & Rifle
+  if (pose === 'door_sill') {
+    // Open-door helicopter sill pose: boots dangling out over the cabin edge, rifle cradled across chest
+    for (const side of [-1, 1]) {
+      addBox(0.19 * s, 0.17 * s, 0.38 * s, side * 0.14 * s, 0.05 * s, -0.18 * s, uniformHex, -0.22, side * -0.08, 0);
+      addBox(0.17 * s, 0.34 * s, 0.17 * s, side * 0.15 * s, -0.19 * s, -0.37 * s, uniformHex, 0.12, 0, 0);
+      addBox(0.19 * s, 0.12 * s, 0.25 * s, side * 0.15 * s, -0.38 * s, -0.41 * s, darkHex);
+      addBox(0.15 * s, 0.28 * s, 0.15 * s, side * 0.29 * s, 0.44 * s, -0.05 * s, uniformHex, -0.45, 0, side * -0.18);
+      addBox(0.13 * s, 0.13 * s, 0.26 * s, side * 0.2 * s, 0.34 * s, -0.22 * s, uniformHex, 0, side * 0.45, 0);
+    }
+    // Assault rifle held diagonally across plate carrier
+    addBox(0.58 * s, 0.1 * s, 0.075 * s, 0.02 * s, 0.36 * s, -0.24 * s, gunHex, 0, 0.08, 0.22);
+    addBox(0.32 * s, 0.04 * s, 0.04 * s, -0.36 * s, 0.27 * s, -0.26 * s, gunHex, 0, 0.08, 0.22);
+    addBox(0.08 * s, 0.17 * s, 0.055 * s, 0.06 * s, 0.25 * s, -0.24 * s, darkHex, 0, 0, 0.22);
+  } else if (pose === 'gunner' || pose === 'pilot') {
+    // Gunner / Pilot reaching forward to spade grips or flight cyclic
+    for (const side of [-1, 1]) {
+      addBox(0.19 * s, 0.17 * s, 0.36 * s, side * 0.13 * s, 0.08 * s, -0.16 * s, uniformHex);
+      addBox(0.17 * s, 0.3 * s, 0.17 * s, side * 0.13 * s, -0.12 * s, -0.31 * s, uniformHex);
+      addBox(0.18 * s, 0.11 * s, 0.24 * s, side * 0.13 * s, -0.29 * s, -0.35 * s, darkHex);
+      addBox(0.15 * s, 0.26 * s, 0.15 * s, side * 0.28 * s, 0.46 * s, -0.08 * s, uniformHex, -0.78, 0, 0);
+      addBox(0.13 * s, 0.13 * s, 0.28 * s, side * 0.22 * s, 0.42 * s, -0.28 * s, uniformHex, -0.15, side * 0.2, 0);
+    }
+  } else {
+    // 'bench': Seated infantry on 6x6 wooden bench / heli bench holding rifle upright between knees!
+    for (const side of [-1, 1]) {
+      addBox(0.19 * s, 0.17 * s, 0.38 * s, side * 0.14 * s, 0.08 * s, -0.17 * s, uniformHex);
+      addBox(0.2 * s, 0.09 * s, 0.06 * s, side * 0.14 * s, 0.09 * s, -0.36 * s, darkHex);
+      addBox(0.17 * s, 0.34 * s, 0.17 * s, side * 0.14 * s, -0.14 * s, -0.33 * s, uniformHex);
+      addBox(0.19 * s, 0.12 * s, 0.25 * s, side * 0.14 * s, -0.34 * s, -0.37 * s, darkHex);
+      addBox(0.15 * s, 0.28 * s, 0.15 * s, side * 0.29 * s, 0.43 * s, -0.04 * s, uniformHex, -0.42, 0, side * -0.15);
+      addBox(0.13 * s, 0.13 * s, 0.26 * s, side * 0.16 * s, 0.33 * s, -0.21 * s, uniformHex, 0, side * 0.42, 0);
+    }
+    // Upright M4A1 / AK-15 rifle barrel & receiver resting between knees
+    addBox(0.07 * s, 0.52 * s, 0.11 * s, 0, 0.3 * s, -0.28 * s, gunHex, -0.12, 0, 0);
+    addBox(0.038 * s, 0.38 * s, 0.038 * s, 0, 0.68 * s, -0.33 * s, gunHex, -0.12, 0, 0);
+    addBox(0.055 * s, 0.08 * s, 0.16 * s, 0, 0.36 * s, -0.38 * s, darkHex, -0.12, 0, 0);
+  }
+
+  // Merge all boxes into a single non-indexed vertex-colored BufferGeometry (1 draw call!)
+  const unitBox = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
+  const basePos = unitBox.attributes.position.array;
+  const baseNorm = unitBox.attributes.normal.array;
+  const vertsPerBox = unitBox.attributes.position.count;
+  const totalVerts = boxes.length * vertsPerBox;
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const colors = new Float32Array(totalVerts * 3);
+
+  const tmpGeo = new THREE.BufferGeometry();
+  tmpGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(basePos.length), 3));
+  tmpGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(baseNorm.length), 3));
+
+  let vOffset = 0;
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    tmpGeo.attributes.position.array.set(basePos);
+    tmpGeo.attributes.normal.array.set(baseNorm);
+    _occPos.set(b.x, b.y, b.z);
+    _occEuler.set(b.rx, b.ry, b.rz);
+    _occQuat.setFromEuler(_occEuler);
+    _occScale.set(b.w, b.h, b.d);
+    _occMat4.compose(_occPos, _occQuat, _occScale);
+    tmpGeo.applyMatrix4(_occMat4);
+
+    positions.set(tmpGeo.attributes.position.array, vOffset * 3);
+    normals.set(tmpGeo.attributes.normal.array, vOffset * 3);
+
+    _occCol.setHex(b.hex);
+    for (let k = 0; k < vertsPerBox; k++) {
+      const ci = (vOffset + k) * 3;
+      colors[ci] = _occCol.r;
+      colors[ci + 1] = _occCol.g;
+      colors[ci + 2] = _occCol.b;
+    }
+    vOffset += vertsPerBox;
+  }
+  unitBox.dispose();
+  tmpGeo.dispose();
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  merged.computeBoundingSphere();
+  _markOccShared(merged);
+  _occupantGeoCache.set(key, merged);
+  return merged;
+}
+
+function _createOccupantSlotMesh(parent, pose, isUS, x, y, z, rotY = 0) {
+  const usGeo = _buildSeatedSoldierGeo(pose, true);
+  const ruGeo = _buildSeatedSoldierGeo(pose, false);
+  const mesh = new THREE.Mesh(isUS ? usGeo : ruGeo, _seatedSoldierMat);
+  mesh.position.set(x, y, z);
+  mesh.rotation.y = rotY;
+  mesh.visible = false; // Enabled dynamically based on live crew/passenger count!
+  mesh.castShadow = true;
+  mesh.userData.isOccupantSlot = true;
+  mesh.userData.usGeo = usGeo;
+  mesh.userData.ruGeo = ruGeo;
+  mesh.userData.skipHitbox = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+/**
+ * Synchronizes 3D seated crew & troop meshes in 6x6 Troop Trucks (`truck_transport`)
+ * and Transport/Attack Helicopters (`heli_transport` / `heli_attack`) to match the
+ * exact live count of human, remote MP, and AI soldiers aboard!
+ */
+export function syncVehicleOccupantMeshes(v, player = null) {
+  const slots = v?.mesh?.userData?.occupantSlots;
+  if (!slots) return;
+
+  const withinDist =
+    !player ||
+    !player.pos ||
+    !v.pos ||
+    v.driver === player ||
+    player.pos.distanceToSquared(v.pos) <= 220 * 220;
+
+  if (v.dead || !withinDist) {
+    if (v._lastOccMask !== 0) {
+      v._lastOccMask = 0;
+      for (let i = 0; i < slots.all.length; i++) {
+        slots.all[i].visible = false;
+      }
+    }
+    v.visibleRearTroopCount = 0;
+    v.visibleCabinTroopCount = 0;
+    return;
+  }
+
+  // Swap US blue-helmet vs RU red-helmet shared geometry if vehicle changed faction ownership
+  const curTeam = v.team === 'RU' ? 'RU' : 'US';
+  if (v._lastOccupantTeam !== curTeam) {
+    v._lastOccupantTeam = curTeam;
+    const wantRu = curTeam === 'RU';
+    for (let i = 0; i < slots.all.length; i++) {
+      const m = slots.all[i];
+      const nextGeo = wantRu ? m.userData.ruGeo : m.userData.usGeo;
+      if (nextGeo && m.geometry !== nextGeo) {
+        m.geometry = nextGeo;
+      }
+    }
+  }
+
+  const localInVehicle = Boolean(player && !player.dead && player.activeVehicle === v);
+  const localSeat = localInVehicle ? player.vehicleSeatIndex || 0 : -1;
+  const local1PCockpit = Boolean(
+    localInVehicle &&
+      (player.vehicleCameraMode === 'COCKPIT_1P' ||
+        (!player.vehicleCameraMode && !player.thirdPersonVehicle))
+  );
+
+  const localAiPax = Array.isArray(v.aiPassengers) ? v.aiPassengers.length : 0;
+  const remoteAiPax = typeof v._remoteAiPaxCount === 'number' ? v._remoteAiPaxCount : 0;
+  const rawAiPax = Math.max(localAiPax, remoteAiPax);
+  const crewSeats = Array.isArray(v.crewSeats) ? v.crewSeats : null;
+
+  if (slots.kind === 'truck6x6') {
+    const hasDriver = Boolean(
+      (localInVehicle && localSeat === 0) ||
+        (v.driver && v.driver !== player) ||
+        v.remoteDriverId ||
+        v.npcDriver ||
+        (crewSeats && crewSeats[0]) ||
+        v.rideTask?.active
+    );
+    const hasRoofGunner = Boolean(
+      (localInVehicle && localSeat === 1) ||
+        v.remoteGunnerId ||
+        (crewSeats && crewSeats[1]) ||
+        rawAiPax >= 9
+    );
+
+    // Count exact human/remote soldiers in rear bench seats [2..9] + AI soldiers in the back!
+    let humanRearCount = 0;
+    if (crewSeats) {
+      for (let si = 2; si < crewSeats.length; si++) {
+        if (crewSeats[si]) humanRearCount++;
+      }
+    }
+    if (localInVehicle && localSeat >= 2 && !(crewSeats && crewSeats[localSeat] === player)) {
+      humanRearCount++;
+    }
+    if (Array.isArray(v.remotePassengers) && v.remotePassengers.length > humanRearCount) {
+      humanRearCount = v.remotePassengers.length;
+    }
+    const aiRearCount = Math.min(8, rawAiPax);
+    const rearTroopCount = Math.min(slots.rearTroops.length, humanRearCount + aiRearCount);
+
+    slots.driver.visible = hasDriver && !(local1PCockpit && localSeat === 0);
+    slots.roofGunner.visible = hasRoofGunner && !(local1PCockpit && localSeat === 1);
+    for (let i = 0; i < slots.rearTroops.length; i++) {
+      slots.rearTroops[i].visible = i < rearTroopCount;
+    }
+    v.visibleRearTroopCount = rearTroopCount;
+    v._lastOccMask = (slots.driver.visible ? 1 : 0) | (slots.roofGunner.visible ? 2 : 0) | (rearTroopCount << 2);
+  } else if (slots.kind === 'heli_transport') {
+    const hasPilot = Boolean(
+      (localInVehicle && localSeat === 0) ||
+        (v.driver && v.driver !== player) ||
+        v.remoteDriverId ||
+        v.aiPilotActive ||
+        (crewSeats && crewSeats[0]) ||
+        v.rideTask?.active
+    );
+    const hasCoPilot = Boolean(v.aiPilotActive || v.rideTask?.active || rawAiPax >= 6);
+    const humanLeftGun = Boolean(
+      (localInVehicle && localSeat === 1) || v.remoteGunnerId || (crewSeats && crewSeats[1])
+    );
+    const humanRightGun = Boolean(
+      (localInVehicle && localSeat === 2) || (crewSeats && crewSeats[2])
+    );
+    const aiDoorGunners =
+      v.aiPilotActive && !humanLeftGun && !humanRightGun ? Math.min(2, rawAiPax) : 0;
+    const hasLeftGunner = humanLeftGun || aiDoorGunners >= 1;
+    const hasRightGunner = humanRightGun || aiDoorGunners >= 2;
+
+    let humanCabinCount = 0;
+    if (crewSeats) {
+      for (let si = 3; si < crewSeats.length; si++) {
+        if (crewSeats[si]) humanCabinCount++;
+      }
+    }
+    if (localInVehicle && localSeat >= 3 && !(crewSeats && crewSeats[localSeat] === player)) {
+      humanCabinCount++;
+    }
+    const aiCabinCount = Math.max(0, rawAiPax - aiDoorGunners);
+    const cabinTroopCount = Math.min(slots.cabinTroops.length, humanCabinCount + aiCabinCount);
+
+    slots.pilot.visible = hasPilot && !local1PCockpit;
+    slots.coPilot.visible = hasCoPilot && !local1PCockpit;
+    slots.leftGunner.visible = hasLeftGunner && !(local1PCockpit && localSeat === 1);
+    slots.rightGunner.visible = hasRightGunner && !(local1PCockpit && localSeat === 2);
+    for (let i = 0; i < slots.cabinTroops.length; i++) {
+      slots.cabinTroops[i].visible = i < cabinTroopCount;
+    }
+    v.visibleCabinTroopCount = cabinTroopCount;
+    v._lastOccMask =
+      (slots.pilot.visible ? 1 : 0) |
+      (slots.coPilot.visible ? 2 : 0) |
+      (slots.leftGunner.visible ? 4 : 0) |
+      (slots.rightGunner.visible ? 8 : 0) |
+      (cabinTroopCount << 4);
+  } else if (slots.kind === 'heli_attack') {
+    const hasPilot = Boolean(
+      (localInVehicle && localSeat === 0) ||
+        (v.driver && v.driver !== player) ||
+        v.remoteDriverId ||
+        v.aiPilotActive ||
+        (crewSeats && crewSeats[0])
+    );
+    const hasCpg = Boolean(
+      (localInVehicle && localSeat === 1) ||
+        v.remoteGunnerId ||
+        (crewSeats && crewSeats[1]) ||
+        v.aiPilotActive
+    );
+    slots.pilot.visible = hasPilot && !local1PCockpit;
+    slots.cpgGunner.visible = hasCpg && !local1PCockpit;
+    v._lastOccMask = (slots.pilot.visible ? 1 : 0) | (slots.cpgGunner.visible ? 2 : 0);
+  }
+}
+
 export function buildHelicopterModel(ctx) {
   const { cfg, isUS, group, wheels, turretPivot, darkMat, barrelMat, glassMat } = ctx;
   const isAttack = cfg.aircraftRole === 'heli_attack';
@@ -249,10 +587,24 @@ export function buildHelicopterModel(ctx) {
       group.add(w);
       wheels.push(w);
     }
+
+    // Seated Attack Helicopter Flight Crew (Tandem stepped Apache vs Side-by-Side Ka-52)
+    const pilot = isUS
+      ? _createOccupantSlotMesh(group, 'pilot', isUS, 0, 1.62, -1.34, 0)
+      : _createOccupantSlotMesh(group, 'pilot', isUS, -0.36, 1.5, -1.75, 0);
+    const cpgGunner = isUS
+      ? _createOccupantSlotMesh(group, 'pilot', isUS, 0, 1.48, -2.18, 0)
+      : _createOccupantSlotMesh(group, 'pilot', isUS, 0.36, 1.5, -1.75, 0);
+    group.userData.occupantSlots = {
+      kind: 'heli_attack',
+      pilot,
+      cpgGunner,
+      all: [pilot, cpgGunner]
+    };
   } else {
     // =========================================================================
     // TRANSPORT / ASSAULT HELICOPTER: UH-60M BLACK HAWK (US) / MI-8AMTSh (RU)
-    // Open Troop Cabin + Twin Side Door Miniguns + 8-Soldier Rooftop Insertion!
+    // Open Troop Cabin + Twin Side Door Miniguns + Visible Seated Crew & Troops!
     // =========================================================================
     const cabW = 2.08;
     const cabinFloor = new THREE.Mesh(new THREE.BoxGeometry(cabW, 0.28, 5.6), bodyMat);
@@ -284,14 +636,18 @@ export function buildHelicopterModel(ctx) {
     group.add(roofBrow);
     cockpitCanopyParts.push(roofBrow);
 
-    // Rear Cabin Bulkhead + Troop Bench Seats + Open Sliding Doorway + Twin Door M134 Miniguns!
+    // Rear Cabin Bulkhead + Low-Profile Center Troop Bench + Backrest Spine + Twin Door Miniguns!
     const aftBulkhead = new THREE.Mesh(new THREE.BoxGeometry(cabW, 1.38, 1.55), bodyMat);
     aftBulkhead.position.set(0, 1.62, 2.15);
     group.add(aftBulkhead);
 
-    const centerBench = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.48, 2.35), trimMat);
-    centerBench.position.set(0, 1.22, 0.15);
+    const centerBench = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.28, 1.85), trimMat);
+    centerBench.position.set(0, 1.14, 0.56);
     group.add(centerBench);
+
+    const benchBackrest = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.44, 1.82), darkMat);
+    benchBackrest.position.set(0, 1.5, 0.56);
+    group.add(benchBackrest);
 
     for (const side of [-1, 1]) {
       // Forward cockpit door pillar
@@ -382,6 +738,31 @@ export function buildHelicopterModel(ctx) {
       group.add(w);
       wheels.push(w);
     }
+
+    // 3D Seated Flight Crew, Port/Starboard Door Gunners & Open-Cabin Troops (UH-60M / Mi-8)
+    const pilot = _createOccupantSlotMesh(group, 'pilot', isUS, -0.46, 1.22, -2.32, 0);
+    const coPilot = _createOccupantSlotMesh(group, 'pilot', isUS, 0.46, 1.22, -2.32, 0);
+    const leftGunner = _createOccupantSlotMesh(group, 'gunner', isUS, -0.68, 1.04, -1.04, Math.PI / 2);
+    const rightGunner = _createOccupantSlotMesh(group, 'gunner', isUS, 0.68, 1.04, -1.04, -Math.PI / 2);
+    const cabinTroops = [
+      // Slots 0 & 1: Sitting on port/starboard open doorway sills with boots over the cabin edge!
+      _createOccupantSlotMesh(group, 'door_sill', isUS, -0.84, 1.02, -0.22, Math.PI / 2),
+      _createOccupantSlotMesh(group, 'door_sill', isUS, 0.84, 1.02, -0.22, -Math.PI / 2),
+      // Slots 2..5: Sitting outward-facing along the center troop bench holding rifles!
+      _createOccupantSlotMesh(group, 'bench', isUS, -0.34, 1.28, 0.38, Math.PI / 2),
+      _createOccupantSlotMesh(group, 'bench', isUS, 0.34, 1.28, 0.38, -Math.PI / 2),
+      _createOccupantSlotMesh(group, 'bench', isUS, -0.34, 1.28, 0.98, Math.PI / 2),
+      _createOccupantSlotMesh(group, 'bench', isUS, 0.34, 1.28, 0.98, -Math.PI / 2)
+    ];
+    group.userData.occupantSlots = {
+      kind: 'heli_transport',
+      pilot,
+      coPilot,
+      leftGunner,
+      rightGunner,
+      cabinTroops,
+      all: [pilot, coPilot, leftGunner, rightGunner, ...cabinTroops]
+    };
   }
 
   group.userData.cockpitCanopyParts = cockpitCanopyParts;
@@ -798,6 +1179,7 @@ export function buildTroopTruckModel(ctx) {
 
   // =========================================================================
   // 5. MULTI-RIBBED TACTICAL CANVAS HOOD, SLATTED WOOD TROOP BENCHES & SUPPLY CARGO
+  //    Forward covered supply bay (-0.68 .. +0.62) + Open rear troop bed (+0.68 .. +3.45)
   // =========================================================================
   _addTruckMerged(
     group,
@@ -806,10 +1188,10 @@ export function buildTroopTruckModel(ctx) {
     canvasMat,
     (p) => {
       // Forward covered supply bay tactical canvas hood + rolled side tarps
-      p.push(_tPart(ctx.getBox(2.44, 0.88, 1.48), 0, 2.48, 0.05));
-      p.push(_tPart(ctx.getBox(2.26, 0.22, 1.48), 0, 2.94, 0.05));
+      p.push(_tPart(ctx.getBox(2.44, 0.88, 1.3), 0, 2.48, -0.03));
+      p.push(_tPart(ctx.getBox(2.26, 0.22, 1.3), 0, 2.94, -0.03));
       for (const s of [-1, 1]) {
-        p.push(_tPart(ctx.getCyl(0.11, 0.11, 2.75, 8), s * 1.18, 2.86, 2.08, Math.PI / 2, 0, 0));
+        p.push(_tPart(ctx.getCyl(0.11, 0.11, 2.82, 8), s * 1.18, 2.86, 2.04, Math.PI / 2, 0, 0));
       }
     },
     true,
@@ -823,11 +1205,11 @@ export function buildTroopTruckModel(ctx) {
     _truckWoodMat,
     (p) => {
       for (const s of [-1, 1]) {
-        // Slatted hardwood 4-man troop bench seats + backrests + cargo pallet skids
-        p.push(_tPart(ctx.getBox(0.46, 0.08, 2.72), s * 0.86, 1.6, 2.08));
-        p.push(_tPart(ctx.getBox(0.07, 0.28, 2.72), s * 1.08, 1.88, 2.08));
+        // Slatted hardwood 4-man troop bench seats + backrests (z = +0.68 .. +3.44)
+        p.push(_tPart(ctx.getBox(0.46, 0.08, 2.76), s * 0.86, 1.6, 2.06));
+        p.push(_tPart(ctx.getBox(0.07, 0.28, 2.76), s * 1.08, 1.88, 2.06));
       }
-      p.push(_tPart(ctx.getBox(1.88, 0.1, 1.18), 0, 1.34, 0.05));
+      p.push(_tPart(ctx.getBox(1.88, 0.1, 1.12), 0, 1.34, -0.03));
     },
     false,
     false
@@ -989,5 +1371,45 @@ export function buildTroopTruckModel(ctx) {
   );
 
   turretPivot.add(barrelGroup);
+
+  // =========================================================================
+  // 8. LIVE 3D SEATED CREW & 8-SOLDIER REAR TROOP BENCH SLOTS (1-FOR-1 COUNT!)
+  //    - Cab Driver behind armored left windshield
+  //    - Roof Skate-Ring Co-Gunner on turretPivot (rotates with .50 Cal / Kord!)
+  //    - 8 Individual Seated Infantry Slots (4 per bench facing inward across bed)
+  // =========================================================================
+  const cabDriver = _createOccupantSlotMesh(
+    group,
+    'pilot',
+    isUS,
+    -0.54,
+    1.62,
+    isUS ? -2.32 : -2.02,
+    0
+  );
+  const roofGunner = _createOccupantSlotMesh(
+    turretPivot,
+    'gunner',
+    isUS,
+    0,
+    -0.58,
+    -0.26,
+    Math.PI
+  );
+  const rearTroops = [];
+  for (const rowZ of [0.98, 1.66, 2.34, 3.02]) {
+    // Port (-X) bench soldier facing +X inward (rotY = -Math.PI / 2)
+    rearTroops.push(_createOccupantSlotMesh(group, 'bench', isUS, -0.78, 1.64, rowZ, -Math.PI / 2));
+    // Starboard (+X) bench soldier facing -X inward (rotY = +Math.PI / 2)
+    rearTroops.push(_createOccupantSlotMesh(group, 'bench', isUS, 0.78, 1.64, rowZ, Math.PI / 2));
+  }
+  group.userData.occupantSlots = {
+    kind: 'truck6x6',
+    driver: cabDriver,
+    roofGunner,
+    rearTroops,
+    all: [cabDriver, roofGunner, ...rearTroops]
+  };
+
   return { barrelGroup };
 }

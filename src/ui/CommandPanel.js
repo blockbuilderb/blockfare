@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { SQUAD_DEFS } from '../bots.js?v=150';
-import { getFactionLabel } from '../config.js?v=150';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=150';
+import { SQUAD_DEFS } from '../bots.js?v=151';
+import { getFactionLabel } from '../config.js?v=151';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=151';
 
 export const CommandPanel = {
   setCommandScope(scope, opts = {}) {

@@ -1,14 +1,14 @@
 import * as THREE from '../vendor/three.module.js';
-import { createSoldierMesh, updateSoldierEquippedWeapon } from './bots.js?v=150';
-import { sound } from './audio.js?v=150';
-import { NETWORK } from './config.js?v=150';
-import { events, makeEventBridge } from './events.js?v=150';
+import { createSoldierMesh, updateSoldierEquippedWeapon } from './bots.js?v=151';
+import { sound } from './audio.js?v=151';
+import { NETWORK } from './config.js?v=151';
+import { events, makeEventBridge } from './events.js?v=151';
 import {
   NETWORK_TRANSPORT_EVENTS,
   createNetworkTransportFSM
-} from './core/StateMachines.js?v=150';
-import { WebRtcTransport } from './network/WebRtcTransport.js?v=150';
-import { syncMotoWheeliePose } from './models/vehicle-model.js?v=150';
+} from './core/StateMachines.js?v=151';
+import { WebRtcTransport } from './network/WebRtcTransport.js?v=151';
+import { syncMotoWheeliePose } from './models/vehicle-model.js?v=151';
 
 function safeStorageGet(key) {
   try {
@@ -1455,6 +1455,10 @@ export class NetworkManager {
     const v = vm.vehicles.find((cand) => cand.id === vehState.id);
     if (!v) return;
 
+    if (typeof vehState.aiPaxCount === 'number') {
+      v._remoteAiPaxCount = vehState.aiPaxCount;
+    }
+
     const seatIdx = typeof vehState.seatIndex === 'number' ? vehState.seatIndex : 0;
     if (Array.isArray(v.crewSeats) && seatIdx >= 0 && seatIdx < v.crewSeats.length) {
       for (let si = 0; si < v.crewSeats.length; si++) {
@@ -1871,6 +1875,7 @@ export class NetworkManager {
             id: av.id,
             type: av.type,
             seatIndex: this.player.vehicleSeatIndex || 0,
+            aiPaxCount: Array.isArray(av.aiPassengers) ? av.aiPassengers.length : 0,
             aircraftRole: av.aircraftRole || null,
             pos: [
               Number(av.pos.x.toFixed(2)),

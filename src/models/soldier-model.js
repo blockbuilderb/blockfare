@@ -5,9 +5,9 @@
 // ============================================================================
 
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../assets/textures.js?v=150';
-import { WEAPON_DEFS } from '../assets/weapon-defs.js?v=150';
-import { createWeaponViewModel } from './weapon-model.js?v=150';
+import { TEXTURES } from '../assets/textures.js?v=151';
+import { WEAPON_DEFS } from '../assets/weapon-defs.js?v=151';
+import { createWeaponViewModel } from './weapon-model.js?v=151';
 
 export function getDefaultWeaponIdForRole(team = 'US', role = 'ASSAULT') {
   const r = String(role || 'ASSAULT').toUpperCase();
@@ -126,6 +126,185 @@ function getCachedBasicMat(color) {
   return m;
 }
 
+function _mergeStaticBoxGeos(specs) {
+  const clones = [];
+  let totalVerts = 0;
+  const tmpMat = new THREE.Matrix4();
+  for (const [w, h, d, x, y, z] of specs) {
+    const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+    tmpMat.makeTranslation(x, y, z);
+    g.applyMatrix4(tmpMat);
+    clones.push(g);
+    totalVerts += g.attributes.position.count;
+  }
+  const pos = new Float32Array(totalVerts * 3);
+  const norm = new Float32Array(totalVerts * 3);
+  let vOff = 0;
+  for (const g of clones) {
+    pos.set(g.attributes.position.array, vOff * 3);
+    norm.set(g.attributes.normal.array, vOff * 3);
+    vOff += g.attributes.position.count;
+    g.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+  merged.computeBoundingSphere();
+  return markShared(merged);
+}
+
+const _baked3pWeaponCache = new Map();
+const _shared3pWeaponMat = (() => {
+  const m = markShared(
+    new THREE.MeshStandardMaterial({
+      color: 0xf4f6f8,
+      vertexColors: true,
+      roughness: 0.46,
+      metalness: 0.38
+    })
+  );
+  m.userData.isCoolGear = true;
+  return m;
+})();
+
+function _getOrBuildBaked3pWeaponEntry(
+  sig,
+  customDef,
+  team,
+  attObj,
+  isPistol,
+  isLauncher,
+  isMeleeOrGadget
+) {
+  let cached = _baked3pWeaponCache.get(sig);
+  if (cached) return cached;
+
+  const vmGroup = createWeaponViewModel(customDef, team, attObj || {});
+  const fpLeft = vmGroup.getObjectByName('leftArmGroup');
+  if (fpLeft && fpLeft.parent) fpLeft.parent.remove(fpLeft);
+  const fpRight = vmGroup.getObjectByName('rightArmGroup');
+  if (fpRight && fpRight.parent) fpRight.parent.remove(fpRight);
+
+  // First-person viewmodels face -Z; rotate 180° around Y so the barrel faces +Z (soldier forward)
+  vmGroup.rotation.set(0, Math.PI, 0);
+  if (isPistol) {
+    vmGroup.scale.setScalar(1.38);
+    vmGroup.position.set(-0.08, 0.05, 0.22);
+  } else if (isLauncher) {
+    vmGroup.scale.setScalar(1.26);
+    vmGroup.position.set(0.06, 0.18, 0.14);
+  } else if (isMeleeOrGadget) {
+    vmGroup.scale.setScalar(1.35);
+    vmGroup.position.set(-0.04, 0.04, 0.22);
+  } else {
+    vmGroup.scale.setScalar(1.32);
+    vmGroup.position.set(0, 0.04, 0.24);
+  }
+  vmGroup.updateMatrixWorld(true);
+
+  const vmFlash = vmGroup.getObjectByName('muzzleFlash');
+  const flashPos = new THREE.Vector3(0, 0.04, isPistol ? 0.42 : 0.78);
+  if (vmFlash) {
+    flashPos.setFromMatrixPosition(vmFlash.matrixWorld);
+    if (vmFlash.parent) vmFlash.parent.remove(vmFlash);
+  }
+
+  const partsToMerge = [];
+  let totalVerts = 0;
+  const tmpColor = new THREE.Color();
+
+  vmGroup.traverse((child) => {
+    if (!child.isMesh || !child.visible || !child.geometry) return;
+    let p = child.parent;
+    while (p) {
+      if (p.visible === false) return;
+      p = p.parent;
+    }
+    const rawMat = Array.isArray(child.material) ? child.material[0] : child.material;
+    if (rawMat && rawMat.transparent && (rawMat.opacity ?? 1) < 0.55) return;
+
+    const srcGeo = child.geometry.index
+      ? child.geometry.toNonIndexed()
+      : child.geometry.clone();
+    srcGeo.applyMatrix4(child.matrixWorld);
+    if (!srcGeo.attributes.normal) {
+      srcGeo.computeVertexNormals();
+    }
+
+    if (rawMat && rawMat.color) {
+      tmpColor.copy(rawMat.color);
+    } else {
+      tmpColor.setHex(0x22272e);
+    }
+
+    const vCount = srcGeo.attributes.position.count;
+    partsToMerge.push({
+      geo: srcGeo,
+      r: tmpColor.r,
+      g: tmpColor.g,
+      b: tmpColor.b,
+      vCount,
+      tempCreated: true
+    });
+    totalVerts += vCount;
+  });
+
+  // Dispose any unshared geometries originally allocated inside temporary vmGroup
+  vmGroup.traverse((ch) => {
+    if (ch.isMesh && ch.geometry && !ch.geometry.userData?.shared) {
+      ch.geometry.dispose();
+    }
+  });
+
+  let mergedGeo = null;
+  if (totalVerts > 0) {
+    const posArr = new Float32Array(totalVerts * 3);
+    const normArr = new Float32Array(totalVerts * 3);
+    const colArr = new Float32Array(totalVerts * 3);
+    let vOff = 0;
+
+    for (let i = 0; i < partsToMerge.length; i++) {
+      const part = partsToMerge[i];
+      const pAttr = part.geo.attributes.position;
+      const nAttr = part.geo.attributes.normal;
+      const cAttr = part.geo.attributes.color;
+      posArr.set(pAttr.array, vOff * 3);
+      normArr.set(nAttr.array, vOff * 3);
+
+      for (let v = 0; v < part.vCount; v++) {
+        const ny = nAttr.getY(v);
+        const shade = ny > 0.45 ? 1.05 : ny < -0.45 ? 0.84 : 0.96;
+        let cr = part.r * shade;
+        let cg = part.g * shade;
+        let cb = part.b * shade;
+        if (cAttr) {
+          cr *= cAttr.getX(v);
+          cg *= cAttr.getY(v);
+          cb *= cAttr.getZ(v);
+        }
+        const cIdx = (vOff + v) * 3;
+        colArr[cIdx] = Math.min(1, cr);
+        colArr[cIdx + 1] = Math.min(1, cg);
+        colArr[cIdx + 2] = Math.min(1, cb);
+      }
+
+      vOff += part.vCount;
+      part.geo.dispose();
+    }
+
+    mergedGeo = new THREE.BufferGeometry();
+    mergedGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+    mergedGeo.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+    mergedGeo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+    mergedGeo.computeBoundingSphere();
+    markShared(mergedGeo);
+  }
+
+  cached = { mergedGeo, flashPos };
+  _baked3pWeaponCache.set(sig, cached);
+  return cached;
+}
+
 function getSharedGeometries() {
   if (!sharedGeos) {
     const rpgLauncherTube = markShared(new THREE.CylinderGeometry(0.055, 0.065, 1.05, 8));
@@ -139,7 +318,16 @@ function getSharedGeometries() {
       torso: markShared(new THREE.BoxGeometry(0.52, 0.68, 0.28)),
       vest: markShared(new THREE.BoxGeometry(0.56, 0.48, 0.35)),
       magPouch: markShared(new THREE.BoxGeometry(0.11, 0.18, 0.06)),
+      magPouchTrio: _mergeStaticBoxGeos([
+        [0.11, 0.18, 0.06, -0.14, 0.28, 0.19],
+        [0.11, 0.18, 0.06, 0, 0.28, 0.19],
+        [0.11, 0.18, 0.06, 0.14, 0.28, 0.19]
+      ]),
       backpack: markShared(new THREE.BoxGeometry(0.38, 0.42, 0.18)),
+      medicCross: _mergeStaticBoxGeos([
+        [0.18, 0.05, 0.02, 0, 0.38, -0.315],
+        [0.05, 0.18, 0.02, 0, 0.38, -0.315]
+      ]),
       crossH: markShared(new THREE.BoxGeometry(0.18, 0.05, 0.02)),
       crossV: markShared(new THREE.BoxGeometry(0.05, 0.18, 0.02)),
       rpgBackTube: markShared(new THREE.BoxGeometry(0.09, 0.78, 0.09)),
@@ -302,29 +490,25 @@ export function createSoldierMesh(team = 'US', role = 'ASSAULT', commandRank = '
   vest.userData.isTorso = true;
   vest.userData.hitZone = 'thorax';
 
-  const magPouches = [];
-  for (const px of [-0.14, 0, 0.14]) {
-    const pouch = new THREE.Mesh(geos.magPouch, pouchMat);
-    pouch.position.set(px, 0.28, 0.19);
-    pouch.userData.isArmor = true;
-    upperBody.add(pouch);
-    magPouches.push(pouch);
-  }
+  const magPouchMesh = new THREE.Mesh(geos.magPouchTrio, pouchMat);
+  magPouchMesh.userData.isArmor = true;
+  magPouchMesh.userData.skipHitbox = true;
+  upperBody.add(magPouchMesh);
+  const magPouches = [magPouchMesh];
 
   const packRole = typeof role === 'string' ? role.toUpperCase() : 'ASSAULT';
   const backpack = new THREE.Mesh(geos.backpack, pouchMat);
   backpack.position.set(0, 0.37, -0.22);
+  backpack.userData.skipHitbox = true;
   upperBody.add(backpack);
 
   let rpgBackTube = null;
   const modernGearExtras = [];
   if (packRole === 'MEDIC') {
-    const cH = new THREE.Mesh(geos.crossH, crossMat);
-    const cV = new THREE.Mesh(geos.crossV, crossMat);
-    cH.position.set(0, 0.38, -0.315);
-    cV.position.set(0, 0.38, -0.315);
-    upperBody.add(cH, cV);
-    modernGearExtras.push(cH, cV);
+    const medCross = new THREE.Mesh(geos.medicCross, crossMat);
+    medCross.userData.skipHitbox = true;
+    upperBody.add(medCross);
+    modernGearExtras.push(medCross);
   } else if (packRole === 'ENGINEER') {
     rpgBackTube = new THREE.Group();
     const tube = new THREE.Mesh(geos.rpgBackTube, gunMat);
@@ -955,21 +1139,6 @@ export function updateSoldierEquippedWeapon(
     gunGroup.remove(gunGroup.children[0]);
   }
 
-  const vmGroup = createWeaponViewModel(customDef, team, attObj || {});
-  const fpLeft = vmGroup.getObjectByName('leftArmGroup');
-  if (fpLeft && fpLeft.parent) fpLeft.parent.remove(fpLeft);
-  const fpRight = vmGroup.getObjectByName('rightArmGroup');
-  if (fpRight && fpRight.parent) fpRight.parent.remove(fpRight);
-
-  vmGroup.traverse((child) => {
-    if (child.isMesh) {
-      child.userData.skipHitbox = true;
-    }
-  });
-
-  // First-person viewmodels face -Z; rotate 180° around Y so the barrel faces +Z (soldier forward)
-  vmGroup.rotation.set(0, Math.PI, 0);
-
   const isPistol = baseDef.type === 'gun' && baseDef.slot === 'secondary';
   const isLauncher = baseDef.type === 'rpg' || baseDef.type === 'stinger';
   const isMelee = baseDef.type === 'hammer';
@@ -978,8 +1147,6 @@ export function updateSoldierEquippedWeapon(
 
   if (isPistol) {
     // Secondary Handgun (M9 Beretta, MP-443, Glock 18C, Desert Eagle, USP .45)
-    vmGroup.scale.setScalar(1.38);
-    vmGroup.position.set(-0.08, 0.05, 0.22);
     if (leftUpper && leftFore && rightUpper && rightFore) {
       leftUpper.position.set(0.08, -0.1, 0.14);
       leftUpper.rotation.set(-0.85, 0.48, 0);
@@ -992,8 +1159,6 @@ export function updateSoldierEquippedWeapon(
     }
   } else if (isLauncher) {
     // Shoulder-Fired Anti-Tank / Anti-Air Launcher (RPG-7, FIM-92 Stinger)
-    vmGroup.scale.setScalar(1.26);
-    vmGroup.position.set(0.06, 0.18, 0.14);
     if (leftUpper && leftFore && rightUpper && rightFore) {
       leftUpper.position.set(0.06, -0.06, 0.14);
       leftUpper.rotation.set(-0.92, 0.42, 0);
@@ -1006,8 +1171,6 @@ export function updateSoldierEquippedWeapon(
     }
   } else if (isMelee || isGadget) {
     // Tactical Sledgehammer, ★ Karambit, ★ Butterfly Knife, C4, Medkit, Ammo Crate
-    vmGroup.scale.setScalar(1.35);
-    vmGroup.position.set(-0.04, 0.04, 0.22);
     if (leftUpper && leftFore && rightUpper && rightFore) {
       leftUpper.position.set(0.05, -0.11, 0.10);
       leftUpper.rotation.set(-0.68, 0.36, 0);
@@ -1020,8 +1183,6 @@ export function updateSoldierEquippedWeapon(
     }
   } else {
     // Primary Rifle / Carbine / Bullpup / SMG / Shotgun / LMG / DMR / Sniper Rifle
-    vmGroup.scale.setScalar(1.32);
-    vmGroup.position.set(0, 0.04, 0.24);
     if (leftUpper && leftFore && rightUpper && rightFore) {
       leftUpper.position.set(0.05, -0.1, 0.12);
       leftUpper.rotation.set(-0.75, 0.35, 0);
@@ -1033,18 +1194,39 @@ export function updateSoldierEquippedWeapon(
       rightFore.rotation.set(-1.3, -0.12, 0);
     }
   }
+  if (leftUpper && leftFore && rightUpper && rightFore) {
+    leftUpper.updateMatrix();
+    leftFore.updateMatrix();
+    rightUpper.updateMatrix();
+    rightFore.updateMatrix();
+  }
 
   if (rpgBackTube) {
     rpgBackTube.visible = !isLauncher;
   }
 
-  gunGroup.add(vmGroup);
+  // Bake & share a single 1-draw-call vertex-colored 3P weapon mesh per unique weapon signature (~26 -> 1 draw call!)
+  const bakedEntry = _getOrBuildBaked3pWeaponEntry(
+    sig,
+    customDef,
+    team,
+    attObj,
+    isPistol,
+    isLauncher,
+    isMelee || isGadget
+  );
+  if (bakedEntry.mergedGeo) {
+    const bakedMesh = new THREE.Mesh(bakedEntry.mergedGeo, _shared3pWeaponMat);
+    bakedMesh.name = 'baked3pWeaponMesh';
+    bakedMesh.userData.skipHitbox = true;
+    bakedMesh.updateMatrix();
+    bakedMesh.matrixAutoUpdate = false;
+    gunGroup.add(bakedMesh);
+  }
 
-  const vmFlash = vmGroup.getObjectByName('muzzleFlash');
-  if (vmFlash) {
-    parts.muzzleFlash = vmFlash;
-  } else if (parts.defaultMuzzleFlash) {
-    parts.defaultMuzzleFlash.position.set(0, 0.04, isPistol ? 0.42 : 0.78);
+  if (parts.defaultMuzzleFlash) {
+    parts.defaultMuzzleFlash.position.copy(bakedEntry.flashPos);
+    parts.defaultMuzzleFlash.updateMatrix();
     parts.defaultMuzzleFlash.visible = false;
     gunGroup.add(parts.defaultMuzzleFlash);
     parts.muzzleFlash = parts.defaultMuzzleFlash;

@@ -1,9 +1,9 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=150';
-import { BOT } from '../config.js?v=150';
-import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=150';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=150';
-import { events } from '../events.js?v=150';
+import { sound } from '../audio.js?v=151';
+import { BOT } from '../config.js?v=151';
+import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=151';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=151';
+import { events } from '../events.js?v=151';
 
 const BACKBLAST_COLOR = new THREE.Color(0x95a5a6);
 
@@ -300,6 +300,7 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
       this.aliveByTeam[b.team].push(b);
     }
   }
+  this._teamGridReady = true;
 
   // 0B. Update 9-man Squad Tactical Sections (Acting Leaders, Fireteam Bounding, Flank Arcs & Sniper Alerts)
   this.updateSquadSections(dt);
@@ -821,8 +822,9 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
     bot.mesh._culledOffFrustum = !shouldDraw3D;
     if (shouldDraw3D && !bot.isDinosaur) {
       const showCloseDetail = distSqCam <= gunLodDistSq;
-      if (parts.gunGroup && parts.gunGroup.visible !== showCloseDetail) {
-        parts.gunGroup.visible = showCloseDetail;
+      const showGun = showCloseDetail && !bot.usingRpg;
+      if (parts.gunGroup && parts.gunGroup.visible !== showGun) {
+        parts.gunGroup.visible = showGun;
       }
       const lodMeshes = bot.mesh.userData.lodDetailMeshes;
       if (lodMeshes && bot._lodCloseDetail !== showCloseDetail) {
@@ -3372,21 +3374,24 @@ export function getBotMuzzleWorldPosition(bot) {
     bot.mesh.visible &&
     !bot.mesh._culledOffFrustum &&
     bot.mesh.userData &&
+    bot.mesh.visible &&
+    !bot.mesh._culledOffFrustum &&
+    bot.mesh.userData &&
     bot.mesh.userData.parts &&
-    (!this.player || bot.pos.distanceToSquared(this.player.pos) <= 35 * 35)
+    bot.mesh.userData.parts.gunGroup?.visible !== false
   ) {
     const parts = bot.mesh.userData.parts;
     if (parts.rpgShoulderGroup && bot.usingRpg) {
-      bot.mesh.updateMatrixWorld(true);
-      const worldRpg = new THREE.Vector3(0, 0.04, 0.72);
+      parts.rpgShoulderGroup.updateWorldMatrix(true, false);
+      const worldRpg = tmpVec3(0, 0.04, 0.72);
       parts.rpgShoulderGroup.localToWorld(worldRpg);
       if (Number.isFinite(worldRpg.x) && worldRpg.distanceToSquared(bot.pos) < 9.0) {
         return worldRpg;
       }
     }
     if (parts.muzzleFlash) {
-      bot.mesh.updateMatrixWorld(true);
-      const worldMuzzle = new THREE.Vector3();
+      parts.muzzleFlash.updateWorldMatrix(true, false);
+      const worldMuzzle = tmpVec3(0, 0, 0);
       parts.muzzleFlash.getWorldPosition(worldMuzzle);
       if (Number.isFinite(worldMuzzle.x) && worldMuzzle.distanceToSquared(bot.pos) < 9.0) {
         return worldMuzzle;
@@ -3400,7 +3405,7 @@ export function getBotMuzzleWorldPosition(bot) {
   const rightX = -Math.cos(yaw);
   const rightZ = Math.sin(yaw);
   const height = bot && bot.isProne ? 0.36 : bot && bot.isCrouching ? 0.98 : 1.38;
-  return new THREE.Vector3(
+  return tmpVec3(
     bot.pos.x + rightX * 0.22 + fwdX * (bot && bot.isProne ? 0.92 : 0.78),
     bot.pos.y + height,
     bot.pos.z + rightZ * 0.22 + fwdZ * (bot && bot.isProne ? 0.92 : 0.78)
@@ -3540,7 +3545,7 @@ export function botFireAt(bot, target, player, onKillFn, vehicleManager = null) 
       cachedLos &&
       !cachedLos.blocked &&
       cachedLos.stanceTag === tgtStanceTag &&
-      now - cachedLos.time <= 180
+      now - cachedLos.time <= 245
     )
   ) {
     const vis = this.hasClearSightline(bot, target.pos, false, tgtUnit);
@@ -3754,7 +3759,7 @@ export function botFireAt(bot, target, player, onKillFn, vehicleManager = null) 
     this.botBullets = [];
   }
 
-  const voxelHit = this.world.raycastVoxel(start, dir, distToTarget, 0.1);
+  const voxelHit = this.world.raycastVoxel(start, dir, distToTarget, 0);
   const hitWall = Boolean(voxelHit && (voxelHit.voxel || voxelHit.isGround));
   const maxDist = hitWall ? Math.max(0.5, voxelHit.distance) : Math.max(0.5, distToTarget);
   const endPoint = hitWall

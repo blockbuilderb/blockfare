@@ -7,10 +7,10 @@ import {
   createSoldierMesh,
   updateSoldierEquippedWeapon
 } from '../src/models/soldier-model.js';
-import { createWeaponViewModel } from '../src/models/weapon-model.js?v=150';
-import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=150';
-import { ATTACHMENT_CATALOG } from '../src/assets/attachment-defs.js?v=150';
-import { TerrainGenerator } from '../src/world/TerrainGenerator.js?v=150';
+import { createWeaponViewModel } from '../src/models/weapon-model.js?v=151';
+import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=151';
+import { ATTACHMENT_CATALOG } from '../src/assets/attachment-defs.js?v=151';
+import { TerrainGenerator } from '../src/world/TerrainGenerator.js?v=151';
 import { SpatialGrid2D } from '../src/utils/SpatialGrid2D.js';
 
 /**
@@ -685,8 +685,8 @@ test('createVehicleMesh & prop-models: upgraded faction armor, bombers, emplacem
     { type: 'tank', team: 'RU', expectedWheels: 12, maxMeshes: 40 },
     { type: 'humvee', team: 'US', expectedWheels: 4, maxMeshes: 32 },
     { type: 'humvee', team: 'RU', expectedWheels: 4, maxMeshes: 32 },
-    { type: 'truck_transport', team: 'US', expectedWheels: 6, maxMeshes: 32 },
-    { type: 'truck_transport', team: 'RU', expectedWheels: 6, maxMeshes: 32 },
+    { type: 'truck_transport', team: 'US', expectedWheels: 6, maxMeshes: 40 },
+    { type: 'truck_transport', team: 'RU', expectedWheels: 6, maxMeshes: 40 },
     { type: 'apc', team: 'US', expectedWheels: 8, maxMeshes: 40 },
     { type: 'apc', team: 'RU', expectedWheels: 8, maxMeshes: 40 },
     { type: 'aa', team: 'US', expectedWheels: 8, maxMeshes: 40 },

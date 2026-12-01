@@ -1,12 +1,12 @@
 import * as THREE from '../vendor/three.module.js';
-import { VoxelWorld } from './world.js?v=150';
-import { VehicleManager } from './vehicles.js?v=150';
-import { BotManager } from './bots.js?v=150';
-import { PlayerController } from './player.js?v=150';
-import { NetworkManager } from './network.js?v=150';
-import { UIManager } from './ui.js?v=150';
-import { TelemetryLogger } from './telemetry.js?v=150';
-import { sound } from './audio.js?v=150';
+import { VoxelWorld } from './world.js?v=151';
+import { VehicleManager } from './vehicles.js?v=151';
+import { BotManager } from './bots.js?v=151';
+import { PlayerController } from './player.js?v=151';
+import { NetworkManager } from './network.js?v=151';
+import { UIManager } from './ui.js?v=151';
+import { TelemetryLogger } from './telemetry.js?v=151';
+import { sound } from './audio.js?v=151';
 import {
   CAMERA,
   LIGHTING,
@@ -15,9 +15,9 @@ import {
   WEATHER,
   SKY_FOG_COLOR,
   getFactionLabel
-} from './config.js?v=150';
-import { events, makeEventBridge } from './events.js?v=150';
-import { GameStateMachineRegistry } from './core/StateMachines.js?v=150';
+} from './config.js?v=151';
+import { events, makeEventBridge } from './events.js?v=151';
+import { GameStateMachineRegistry } from './core/StateMachines.js?v=151';
 
 class BattleBitGame {
   constructor() {
@@ -2170,7 +2170,8 @@ class BattleBitGame {
               // 3D Soldier / Biological Mesh:
               // Exposed skin & uniform limbs/torso (`orig.map` camo or warm flesh) glow 37°C pure white-hot;
               // ballistic helmets, plate carriers, boots & rifles stay slightly cooler (`0xc8d1dc`) for crisp 3D limb detail!
-              const isWarmBodyOrUniform = Boolean(orig.map) || (r > 0.62 && g > 0.42);
+              const isWarmBodyOrUniform =
+                !mat.userData?.isCoolGear && (Boolean(orig.map) || (r > 0.62 && g > 0.42));
               if (isWarmBodyOrUniform) {
                 mat.color.setHex(0xffffff);
                 if ('map' in mat && mat.map !== null) {

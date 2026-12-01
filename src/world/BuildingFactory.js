@@ -5,7 +5,7 @@ import {
   createSkyscraper3DMesh,
   RADAR_TOWER_SPEC,
   POWER_TOWER_SPEC
-} from '../models/prop-models.js?v=150';
+} from '../models/prop-models.js?v=151';
 
 const VOXEL_SIZE = 1.25;
 const SPATIAL_MIN_X = -2048;
@@ -393,8 +393,18 @@ export const BuildingFactory = {
    * so soldiers can climb seamlessly from 1F Lobby to the Top Floor & Roof while the rest of the 3D shaft is solid!
    */
   hasSolidSkyscraperHullAt(wx, wy, wz, r = 0.35, h = 1.7) {
-    const hulls = this.skyscraperHullBoxes;
-    if (!Array.isArray(hulls) || hulls.length === 0) return false;
+    const allHulls = this.skyscraperHullBoxes;
+    if (!Array.isArray(allHulls) || allHulls.length === 0) return false;
+    let hulls = allHulls;
+    if (r <= SPATIAL_MAX_PAD && typeof this._ensureRayObstacleGrid === 'function') {
+      const cx = (wx - SPATIAL_MIN_X) >> SPATIAL_CELL_SHIFT;
+      const cz = (wz - SPATIAL_MIN_Z) >> SPATIAL_CELL_SHIFT;
+      if (cx < 0 || cx >= SPATIAL_COLS || cz < 0 || cz >= SPATIAL_ROWS) return false;
+      const grid = this._ensureRayObstacleGrid();
+      const cell = grid[(cz << 7) + cx];
+      if (!cell || !cell.hulls) return false;
+      hulls = cell.hulls;
+    }
     for (let i = 0; i < hulls.length; i++) {
       const hb = hulls[i];
       if (!hb || !hb.active) continue;
@@ -422,8 +432,47 @@ export const BuildingFactory = {
   },
 
   isInsideStaticStructure(wx, wz, pad = 1.0) {
-    const list = this.staticStructureBoxes;
-    if (!Array.isArray(list) || list.length === 0) return false;
+    const allBoxes = this.staticStructureBoxes;
+    if (!Array.isArray(allBoxes) || allBoxes.length === 0) return false;
+    let list = allBoxes;
+    if (pad <= SPATIAL_MAX_PAD) {
+      if (
+        !this._staticStructGrid ||
+        this._staticStructGridRef !== allBoxes ||
+        this._staticStructGridLen !== allBoxes.length
+      ) {
+        const g = new Array(SPATIAL_COLS * SPATIAL_ROWS).fill(null);
+        for (let i = 0; i < allBoxes.length; i++) {
+          const b = allBoxes[i];
+          if (!b) continue;
+          const minCx = Math.max(0, Math.min(SPATIAL_COLS - 1, (b.minX - SPATIAL_MAX_PAD - SPATIAL_MIN_X) >> SPATIAL_CELL_SHIFT));
+          const maxCx = Math.max(0, Math.min(SPATIAL_COLS - 1, (b.maxX + SPATIAL_MAX_PAD - SPATIAL_MIN_X) >> SPATIAL_CELL_SHIFT));
+          const minCz = Math.max(0, Math.min(SPATIAL_ROWS - 1, (b.minZ - SPATIAL_MAX_PAD - SPATIAL_MIN_Z) >> SPATIAL_CELL_SHIFT));
+          const maxCz = Math.max(0, Math.min(SPATIAL_ROWS - 1, (b.maxZ + SPATIAL_MAX_PAD - SPATIAL_MIN_Z) >> SPATIAL_CELL_SHIFT));
+          for (let cz = minCz; cz <= maxCz; cz++) {
+            const rowOff = cz * SPATIAL_COLS;
+            for (let cx = minCx; cx <= maxCx; cx++) {
+              const idx = rowOff + cx;
+              let bucket = g[idx];
+              if (!bucket) {
+                bucket = [];
+                g[idx] = bucket;
+              }
+              bucket.push(b);
+            }
+          }
+        }
+        this._staticStructGrid = g;
+        this._staticStructGridRef = allBoxes;
+        this._staticStructGridLen = allBoxes.length;
+      }
+      const cx = (wx - SPATIAL_MIN_X) >> SPATIAL_CELL_SHIFT;
+      const cz = (wz - SPATIAL_MIN_Z) >> SPATIAL_CELL_SHIFT;
+      if (cx < 0 || cx >= SPATIAL_COLS || cz < 0 || cz >= SPATIAL_ROWS) return false;
+      const bucket = this._staticStructGrid[cz * SPATIAL_COLS + cx];
+      if (!bucket) return false;
+      list = bucket;
+    }
     for (let i = 0; i < list.length; i++) {
       const b = list[i];
       if (

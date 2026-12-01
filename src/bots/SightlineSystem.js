@@ -1,5 +1,5 @@
-import { BOT } from '../config.js?v=150';
-import { tmpVec3 } from '../utils/VectorPool.js?v=150';
+import { BOT } from '../config.js?v=151';
+import { tmpVec3 } from '../utils/VectorPool.js?v=151';
 
 /**
  * Multi-Ray "Vision Tube" Sightline Check:
@@ -100,18 +100,18 @@ export function hasClearSightline(bot, targetPos, checkFov = true, targetUnit = 
   const centerHit = this.world.raycastVoxel(eyePos, dir, rayLen, 0.22);
   if (centerHit) return false;
 
-  // 4. Lateral "Vision Tube" shoulder offset rays (±0.35m) when firing at close/mid range
+  // 4. Lateral "Vision Tube" shoulder offset rays (±0.35m) when firing at close/mid range (short-circuited!)
   if (!checkFov && dist > 5.0 && dist < 38.0) {
     const horizLen = Math.hypot(dx, dz);
     if (horizLen > 0.1) {
       const perpX = (-dz / horizLen) * 0.35;
       const perpZ = (dx / horizLen) * 0.35;
       const leftOrigin = tmpVec3(eyePos.x + perpX, eyePos.y, eyePos.z + perpZ);
-      const rightOrigin = tmpVec3(eyePos.x - perpX, eyePos.y, eyePos.z - perpZ);
-      const leftBlocked = Boolean(this.world.raycastVoxel(leftOrigin, dir, rayLen, 0));
-      const rightBlocked = Boolean(this.world.raycastVoxel(rightOrigin, dir, rayLen, 0));
-      if (leftBlocked && rightBlocked) {
-        return false;
+      if (this.world.raycastVoxel(leftOrigin, dir, rayLen, 0)) {
+        const rightOrigin = tmpVec3(eyePos.x - perpX, eyePos.y, eyePos.z - perpZ);
+        if (this.world.raycastVoxel(rightOrigin, dir, rayLen, 0)) {
+          return false;
+        }
       }
     }
   }

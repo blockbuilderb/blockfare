@@ -1,4 +1,4 @@
-import { getFactionLabel } from '../config.js?v=150';
+import { getFactionLabel } from '../config.js?v=151';
 
 export const VictoryScreen = {
   showVictoryScreen(winnerTeam, ticketsUS, ticketsRU, matchTimeRemaining, extraction = null) {

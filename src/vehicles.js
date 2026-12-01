@@ -1,15 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=150';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=150';
+import { sound } from './audio.js?v=151';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=151';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=150';
-import { createVehicleMesh, syncMotoWheeliePose } from './models/vehicle-model.js?v=150';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=150';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=150';
-import { events, makeEventBridge } from './events.js?v=150';
+} from './assets/vehicle-defs.js?v=151';
+import {
+  createVehicleMesh,
+  syncMotoWheeliePose,
+  syncVehicleOccupantMeshes
+} from './models/vehicle-model.js?v=151';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=151';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=151';
+import { events, makeEventBridge } from './events.js?v=151';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -22,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=150';
+} from './core/StateMachines.js?v=151';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -2140,9 +2144,9 @@ export class VehicleManager {
             req.pos.copy(req.pickupPos);
             const dPickup = Math.hypot(activeVeh.pos.x - req.pickupPos.x, activeVeh.pos.z - req.pickupPos.z);
             if (dPickup <= 24.0 && altAbovePad <= 8.5 && spd <= 8.5) {
-              // Board up to 4 friendly AI soldiers (prioritizing RECON snipers!) into `activeVeh.aiPassengers`
+              // Board up to 6 friendly AI soldiers (prioritizing RECON snipers!) into `activeVeh.aiPassengers`
               let boarded = activeVeh.aiPassengers.length;
-              if (botManager && Array.isArray(botManager.bots) && boarded < 4) {
+              if (botManager && Array.isArray(botManager.bots) && boarded < 6) {
                 const candidates = botManager.bots
                   .filter(
                     (b) =>
@@ -2164,7 +2168,7 @@ export class VehicleManager {
                       (b.pos.distanceTo(req.pickupPos) + bRec)
                     );
                   });
-                for (let ci = 0; ci < candidates.length && boarded < 4; ci++) {
+                for (let ci = 0; ci < candidates.length && boarded < 6; ci++) {
                   const cand = candidates[ci];
                   if (cand.pos.distanceTo(req.pickupPos) <= 220) {
                     cand.ridingVehicle = activeVeh;
@@ -5404,6 +5408,7 @@ export class VehicleManager {
             }
           }
         }
+        syncVehicleOccupantMeshes(v, player);
       }
 
       // Multi-Crew AI Squadmate Passenger Boarding when Player drives a multi-seat ground vehicle
@@ -5478,6 +5483,97 @@ export class VehicleManager {
           }
         }
         this.updateAircraftAiAndPhysics(v, dt, player, botManager, onDeployMenu);
+        if (v.isHelicopter) {
+          // AI-piloted Transport Helicopters board up to 6 friendly AI soldiers near HQ/friendly zones
+          // and insert them near contested/enemy objective flags so overhead choppers carry visible troops!
+          if (
+            v.aircraftRole === 'heli_transport' &&
+            v.aiPilotActive &&
+            !v.driver &&
+            !v.remoteDriverId &&
+            botManager &&
+            Array.isArray(botManager.bots)
+          ) {
+            if (!Array.isArray(v.aiPassengers)) v.aiPassengers = [];
+            for (let pi = v.aiPassengers.length - 1; pi >= 0; pi--) {
+              const pax = v.aiPassengers[pi];
+              if (!pax || pax.dead || pax.downed || pax.ridingVehicle !== v) {
+                if (pax && pax.ridingVehicle === v) pax.ridingVehicle = null;
+                v.aiPassengers.splice(pi, 1);
+              } else {
+                pax.pos.copy(v.pos);
+                if (pax.mesh) pax.mesh.visible = false;
+              }
+            }
+            v._aiHeliDropCooldown = Math.max(0, (v._aiHeliDropCooldown || 0) - dt);
+            let dropFlag = null;
+            if (v.aiPassengers.length > 0 && v._aiHeliDropCooldown <= 0 && Array.isArray(this.world?.flags)) {
+              for (let fi = 0; fi < this.world.flags.length; fi++) {
+                const fl = this.world.flags[fi];
+                if (fl && (fl.owner !== v.team || fl.contested)) {
+                  if (Math.hypot(v.pos.x - fl.pos.x, v.pos.z - fl.pos.z) <= 78) {
+                    dropFlag = fl;
+                    break;
+                  }
+                }
+              }
+            }
+            if (dropFlag && v.aiPassengers.length > 0) {
+              for (let pi = 0; pi < v.aiPassengers.length; pi++) {
+                const pax = v.aiPassengers[pi];
+                if (!pax) continue;
+                pax.ridingVehicle = null;
+                const ang = (pi / Math.max(1, v.aiPassengers.length)) * Math.PI * 2;
+                const rawX = dropFlag.pos.x + Math.cos(ang) * 9.5;
+                const rawZ = dropFlag.pos.z + Math.sin(ang) * 9.5;
+                const safePt = this.world?.pushOutOfBuildingFootprint
+                  ? this.world.pushOutOfBuildingFootprint(rawX, rawZ, 1.5)
+                  : { x: rawX, z: rawZ };
+                pax.pos.set(
+                  safePt.x,
+                  this.world ? this.world.getGroundHeightAt(safePt.x, safePt.z) : 0,
+                  safePt.z
+                );
+                if (pax.mesh) {
+                  pax.mesh._culledOffFrustum = false;
+                  pax.mesh.position.copy(pax.pos);
+                  pax.mesh.visible = true;
+                }
+              }
+              v.aiPassengers.length = 0;
+              v._aiHeliDropCooldown = 24.0;
+            } else if (v.aiPassengers.length < 6 && v._aiHeliDropCooldown <= 0) {
+              v._aiHeliBoardScan = (v._aiHeliBoardScan || 0) - dt;
+              if (v._aiHeliBoardScan <= 0) {
+                v._aiHeliBoardScan = 1.25;
+                for (let bi = 0; bi < botManager.bots.length && v.aiPassengers.length < 6; bi++) {
+                  const b = botManager.bots[bi];
+                  if (
+                    !b ||
+                    b.dead ||
+                    b.downed ||
+                    b.drivingVehicle ||
+                    b.ridingVehicle ||
+                    b.team !== v.team ||
+                    b.rescueTarget ||
+                    b.role === 'PILOT' ||
+                    b.squad === 'FALCON'
+                  ) {
+                    continue;
+                  }
+                  const dxH = b.pos.x - v.pos.x;
+                  const dzH = b.pos.z - v.pos.z;
+                  if (dxH * dxH + dzH * dzH <= 95 * 95) {
+                    b.ridingVehicle = v;
+                    if (b.mesh) b.mesh.visible = false;
+                    v.aiPassengers.push(b);
+                  }
+                }
+              }
+            }
+          }
+          syncVehicleOccupantMeshes(v, player);
+        }
         // Track true 3D Doppler World Velocity + Curvilinear Turn-Rate / Acceleration (CTRA Kalman State)
         // so the Fire-Control Lead Computer accurately leads circling B-2s, orbiting AC-130s & banked turns!
         if (dt > 0.001) {

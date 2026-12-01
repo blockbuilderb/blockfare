@@ -1,6 +1,6 @@
-import { SQUAD_DEFS } from '../bots.js?v=150';
-import { getFactionLabel } from '../config.js?v=150';
-import { resolveUnitPlaystyleTitle } from '../player/MarksmanSystem.js?v=150';
+import { SQUAD_DEFS } from '../bots.js?v=151';
+import { getFactionLabel } from '../config.js?v=151';
+import { resolveUnitPlaystyleTitle } from '../player/MarksmanSystem.js?v=151';
 
 export const Scoreboard = {
   computeBattleStats() {
