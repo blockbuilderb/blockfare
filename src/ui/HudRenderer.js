@@ -1,6 +1,6 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=151';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=151';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=152';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=152';
 
 export const HudRenderer = {
   _setText(el, str) {

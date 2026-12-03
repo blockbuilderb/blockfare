@@ -1,12 +1,12 @@
-import { SQUAD_DEFS } from '../bots.js?v=151';
+import { SQUAD_DEFS } from '../bots.js?v=152';
 import {
   CLASS_TRAITS,
   VEHICLE_STATS,
   SQUAD_KIT_CAPS,
   getAllowedRoleIds,
   getFactionLabel
-} from '../config.js?v=151';
-import { events } from '../events.js?v=151';
+} from '../config.js?v=152';
+import { events } from '../events.js?v=152';
 import {
   WEAPON_DEFS,
   CLASS_LOADOUTS,
@@ -14,19 +14,19 @@ import {
   SECONDARY_WEAPON_CATEGORIES,
   SHOTGUN_SHELL_TYPES,
   getWeaponCategory
-} from '../weapons.js?v=151';
-import { buildWeaponSvg } from '../assets/gunsmith-svg.js?v=151';
-import { sound } from '../audio.js?v=151';
+} from '../weapons.js?v=152';
+import { buildWeaponSvg } from '../assets/gunsmith-svg.js?v=152';
+import { sound } from '../audio.js?v=152';
 import {
   DEPLOYABLE_EVENTS,
   syncSquadDeployablesFSM,
   syncBaseProtectionFSM
-} from '../core/StateMachines.js?v=151';
+} from '../core/StateMachines.js?v=152';
 import {
   isMacPlatform,
   hasAnyModifier,
   resolveGlobalCommandShortcut
-} from '../utils/KeyboardShortcuts.js?v=151';
+} from '../utils/KeyboardShortcuts.js?v=152';
 
 export const DeployScreen = {
   bindDeployEvents() {

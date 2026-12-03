@@ -1,26 +1,26 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=151';
-import { sound } from '../audio.js?v=151';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=151';
+import { VOXEL_SIZE } from '../world.js?v=152';
+import { sound } from '../audio.js?v=152';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=152';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=151';
+} from '../utils/KeyboardShortcuts.js?v=152';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=151';
-import { events, makeEventBridge } from '../events.js?v=151';
-import { GunsmithMethods } from './GunsmithState.js?v=151';
-import { FortificationMethods } from './FortificationBuilder.js?v=151';
-import { CommanderMethods } from './CommanderAbilities.js?v=151';
-import { VehicleControlMethods } from './VehicleControl.js?v=151';
-import { CombatMethods } from './PlayerCombat.js?v=151';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=151';
+} from '../models/weapon-model.js?v=152';
+import { events, makeEventBridge } from '../events.js?v=152';
+import { GunsmithMethods } from './GunsmithState.js?v=152';
+import { FortificationMethods } from './FortificationBuilder.js?v=152';
+import { CommanderMethods } from './CommanderAbilities.js?v=152';
+import { VehicleControlMethods } from './VehicleControl.js?v=152';
+import { CombatMethods } from './PlayerCombat.js?v=152';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=152';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -28,7 +28,7 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=151';
+} from '../core/StateMachines.js?v=152';
 
 export class PlayerController {
   constructor(camera, scene, world, botManager, vehicleManager) {

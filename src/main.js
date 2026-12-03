@@ -1,12 +1,12 @@
 import * as THREE from '../vendor/three.module.js';
-import { VoxelWorld } from './world.js?v=151';
-import { VehicleManager } from './vehicles.js?v=151';
-import { BotManager } from './bots.js?v=151';
-import { PlayerController } from './player.js?v=151';
-import { NetworkManager } from './network.js?v=151';
-import { UIManager } from './ui.js?v=151';
-import { TelemetryLogger } from './telemetry.js?v=151';
-import { sound } from './audio.js?v=151';
+import { VoxelWorld } from './world.js?v=152';
+import { VehicleManager } from './vehicles.js?v=152';
+import { BotManager } from './bots.js?v=152';
+import { PlayerController } from './player.js?v=152';
+import { NetworkManager } from './network.js?v=152';
+import { UIManager } from './ui.js?v=152';
+import { TelemetryLogger } from './telemetry.js?v=152';
+import { sound } from './audio.js?v=152';
 import {
   CAMERA,
   LIGHTING,
@@ -15,9 +15,9 @@ import {
   WEATHER,
   SKY_FOG_COLOR,
   getFactionLabel
-} from './config.js?v=151';
-import { events, makeEventBridge } from './events.js?v=151';
-import { GameStateMachineRegistry } from './core/StateMachines.js?v=151';
+} from './config.js?v=152';
+import { events, makeEventBridge } from './events.js?v=152';
+import { GameStateMachineRegistry } from './core/StateMachines.js?v=152';
 
 class BattleBitGame {
   constructor() {

@@ -10,9 +10,9 @@
 // - Adaptive General MIDI Combat Soundtrack & Orchestral Stingers (MidiSynthEngine)
 // ============================================================================
 
-import { AUDIO_PACK, FLAT_AUDIO_PROFILES } from './audio-pack.js?v=151';
-import { AUDIO } from '../config.js?v=151';
-import { MidiSynthEngine } from './MidiSynthEngine.js?v=151';
+import { AUDIO_PACK, FLAT_AUDIO_PROFILES } from './audio-pack.js?v=152';
+import { AUDIO } from '../config.js?v=152';
+import { MidiSynthEngine } from './MidiSynthEngine.js?v=152';
 
 const AUDIO_STORAGE_KEY = 'bb_audio_settings_v1';
 const SPEED_OF_SOUND = AUDIO.SPEED_OF_SOUND_MPS || 343;

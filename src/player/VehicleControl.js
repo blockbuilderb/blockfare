@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=151';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=151';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=151';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=151';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=151';
-import { events } from '../events.js?v=151';
+import { sound } from '../audio.js?v=152';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=152';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=152';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=152';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=152';
+import { events } from '../events.js?v=152';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=151';
+} from '../core/StateMachines.js?v=152';
 
 function markShared(asset) {
   if (asset) {
@@ -4295,33 +4295,113 @@ export const VehicleControlMethods = {
   },
 
   /**
-   * Checks if any part of the 3D aircraft airframe (nose, fuselage, tail, left/right wingtips)
-   * is intersecting a solid building, castle wall, tower, or container voxel at `pos`.
+   * Checks if any part of the 3D aircraft airframe (nose, fuselage, tail, left/right wingtips,
+   * plus swept midpoint when moving fast) is intersecting a solid hybrid skyscraper hull,
+   * elevated platform, building, castle wall, tower, or container voxel at `pos`.
    */
-  checkAircraftStructureCollision(v, pos, flightDir) {
-    if (!this.world || !this.world.voxels) return null;
-    if (pos.y > 130.0 && Math.abs(pos.x) < 2000 && Math.abs(pos.z) < 1300) {
+  checkAircraftStructureCollision(v, pos, flightDir, prevPos = null) {
+    if (!this.world) return null;
+    if (pos.y > 132.0 && Math.abs(pos.x) < 2000 && Math.abs(pos.z) < 1300) {
       return null;
     }
     const rightX = Math.cos(v.yaw || 0);
     const rightZ = -Math.sin(v.yaw || 0);
     const wingSpan = v.isHelicopter ? 3.5 : v.aircraftRole === 'b2_spirit' ? 6.5 : 4.2;
     const wingSin = Math.sin(v.roll || 0) * wingSpan;
+    const noseLen = v.isHelicopter ? 3.2 : 4.5;
+    const tailLen = v.isHelicopter ? 3.6 : 3.2;
+    const hasHullCheck = typeof this.world.hasSolidSkyscraperHullAt === 'function';
+    const hasVoxels = Boolean(this.world.voxels && typeof this.world.worldToGrid === 'function');
+    const rayGrid =
+      typeof this.world._ensureRayObstacleGrid === 'function'
+        ? this.world._ensureRayObstacleGrid()
+        : null;
+
+    const testSamplePoint = (px, py, pz, hullRad = 1.15) => {
+      if (hasHullCheck && this.world.hasSolidSkyscraperHullAt(px, py - 0.6, pz, hullRad, 1.8, true)) {
+        return {
+          point: new THREE.Vector3(px, py, pz),
+          voxel: null,
+          isSkyscraper: true,
+          grid: null
+        };
+      }
+      if (rayGrid && py > 4.5 && py < 120.0) {
+        const cx = (px + 2048) >> 5;
+        const cz = (pz + 1280) >> 5;
+        if (cx >= 0 && cx < 128 && cz >= 0 && cz < 80) {
+          const cell = rayGrid[(cz << 7) + cx];
+          const plats = cell?.plats;
+          if (plats) {
+            for (let pi = 0; pi < plats.length; pi++) {
+              const p = plats[pi];
+              if (
+                px >= p.minX - 0.6 &&
+                px <= p.maxX + 0.6 &&
+                pz >= p.minZ - 0.6 &&
+                pz <= p.maxZ + 0.6 &&
+                py <= p.topY + 0.35 &&
+                py >= p.topY - (p.thickness || 0.32) - 0.85
+              ) {
+                return {
+                  point: new THREE.Vector3(px, py, pz),
+                  voxel: null,
+                  isPlatform: true,
+                  grid: null
+                };
+              }
+            }
+          }
+        }
+      }
+      if (hasVoxels) {
+        const g = this.world.worldToGrid(px, py, pz, _tmpGrid);
+        const hitVox = this.world.getVoxel
+          ? this.world.getVoxel(g.gx, g.gy, g.gz)
+          : this.world.voxels.get(this.world.key(g.gx, g.gy, g.gz));
+        if (hitVox && !hitVox.isProp) {
+          return {
+            point: new THREE.Vector3(px, py, pz),
+            voxel: hitVox,
+            isSkyscraper: false,
+            grid: { gx: g.gx, gy: g.gy, gz: g.gz }
+          };
+        }
+      }
+      return null;
+    };
+
+    // Fast swept midpoint check so high-speed jets (>100 m/s) cannot tunnel through thin 1.25m walls
+    if (prevPos) {
+      const stepDistSq =
+        (pos.x - prevPos.x) * (pos.x - prevPos.x) +
+        (pos.y - prevPos.y) * (pos.y - prevPos.y) +
+        (pos.z - prevPos.z) * (pos.z - prevPos.z);
+      if (stepDistSq > 1.2 * 1.2) {
+        const midHit = testSamplePoint(
+          (pos.x + prevPos.x) * 0.5,
+          (pos.y + prevPos.y) * 0.5,
+          (pos.z + prevPos.z) * 0.5,
+          1.45
+        );
+        if (midHit) return midHit;
+      }
+    }
 
     for (let i = 0; i < 5; i++) {
       let px, py, pz;
       if (i === 0) {
-        px = pos.x + flightDir.x * 4.5;
-        py = pos.y + flightDir.y * 4.5;
-        pz = pos.z + flightDir.z * 4.5;
+        px = pos.x + flightDir.x * noseLen;
+        py = pos.y + flightDir.y * noseLen;
+        pz = pos.z + flightDir.z * noseLen;
       } else if (i === 1) {
         px = pos.x;
         py = pos.y;
         pz = pos.z;
       } else if (i === 2) {
-        px = pos.x - flightDir.x * 3.2;
-        py = pos.y - flightDir.y * 3.2;
-        pz = pos.z - flightDir.z * 3.2;
+        px = pos.x - flightDir.x * tailLen;
+        py = pos.y - flightDir.y * tailLen;
+        pz = pos.z - flightDir.z * tailLen;
       } else if (i === 3) {
         px = pos.x + rightX * wingSpan;
         py = pos.y + wingSin;
@@ -4331,15 +4411,8 @@ export const VehicleControlMethods = {
         py = pos.y - wingSin;
         pz = pos.z - rightZ * wingSpan;
       }
-      const g = this.world.worldToGrid(px, py, pz, _tmpGrid);
-      const hitVox = this.world.getVoxel(g.gx, g.gy, g.gz);
-      if (hitVox && !hitVox.isProp) {
-        return {
-          point: new THREE.Vector3(px, py, pz),
-          voxel: hitVox,
-          grid: { gx: g.gx, gy: g.gy, gz: g.gz }
-        };
-      }
+      const hit = testSamplePoint(px, py, pz, i === 1 ? 1.8 : 0.95);
+      if (hit) return hit;
     }
     return null;
   },
@@ -4907,19 +4980,55 @@ export const VehicleControlMethods = {
       let candZ = THREE.MathUtils.clamp(v.pos.z + v._heliVelZ * dt, -maxAirZ, maxAirZ);
       let candY = v.pos.y + v._heliVelY * dt;
 
-      // Side-wall building check when flying between Downtown FOB C skyscrapers (up to 105m tall!)
-      if (this.world?.voxels && candY < 105.0) {
-        const hitHullCore = Boolean(
-          this.world.hasSolidSkyscraperHullAt &&
-            this.world.hasSolidSkyscraperHullAt(candX, candY, candZ, 2.4, 2.2)
-        );
-        const gSide = this.world.worldToGrid(candX, candY + 1.1, candZ, _tmpGrid);
-        const sideVox = this.world.getVoxel(gSide.gx, gSide.gy, gSide.gz);
-        if (
-          hitHullCore ||
-          (sideVox && !sideVox.isProp && candY + 0.6 < (sideVox.maxY ?? candY + 2.0))
-        ) {
-          if (this.aircraftCollisionAvoidance === false && Math.hypot(v._heliVelX, v._heliVelZ) > 22.0) {
+      // Solid 3D building & skyscraper wall collision (rotor/fuselage radius + axis wall-sliding!)
+      if (this.world && candY < 132.0) {
+        const isHeliWallBlocked = (tx, ty, tz) => {
+          if (
+            this.vehicleManager &&
+            typeof this.vehicleManager.checkAircraftBuildingCollisionAt === 'function'
+          ) {
+            return Boolean(this.vehicleManager.checkAircraftBuildingCollisionAt(tx, ty, tz, 2.8, 2.4));
+          }
+          if (
+            this.world.hasSolidSkyscraperHullAt &&
+            this.world.hasSolidSkyscraperHullAt(tx, ty, tz, 2.8, 2.4, true)
+          ) {
+            return true;
+          }
+          if (this.world.voxels) {
+            for (const [ox, oz] of [
+              [0, 0],
+              [2.6, 0],
+              [-2.6, 0],
+              [0, 2.6],
+              [0, -2.6]
+            ]) {
+              const gSide = this.world.worldToGrid(tx + ox, ty + 1.1, tz + oz, _tmpGrid);
+              const sideVox = this.world.getVoxel(gSide.gx, gSide.gy, gSide.gz);
+              if (sideVox && !sideVox.isProp && ty + 0.6 < (sideVox.maxY ?? ty + 2.0)) {
+                return true;
+              }
+            }
+          }
+          return false;
+        };
+
+        if (isHeliWallBlocked(candX, candY, candZ)) {
+          const impactSpd = Math.hypot(v._heliVelX, v._heliVelZ);
+          if (this.aircraftCollisionAvoidance === false && impactSpd > 20.0) {
+            if (this.world && typeof this.world.explodeAt === 'function') {
+              this.world.explodeAt(
+                new THREE.Vector3(candX, candY + 1.2, candZ),
+                7.5,
+                320,
+                (blastPos, rad, dmg, broken) => {
+                  if (this.onExplosionDamage) {
+                    this.onExplosionDamage(blastPos, rad, dmg, this, broken, 'HELICOPTER BUILDING CRASH');
+                  }
+                },
+                this.onBroadcast
+              );
+            }
             v.shotDownAttacker = {
               attackerName: this.name || 'PILOT ERROR',
               attackerTeam: v.team === 'US' ? 'RU' : 'US',
@@ -4928,10 +5037,30 @@ export const VehicleControlMethods = {
             this.vehicleManager?.finalizeShotDownCrash?.(v);
             return;
           }
-          candX = v.pos.x;
-          candZ = v.pos.z;
-          v._heliVelX *= -0.15;
-          v._heliVelZ *= -0.15;
+          // Smooth axis wall-sliding so helicopters deflect along building facades without ever clipping inside!
+          const xOnlyClear = !isHeliWallBlocked(candX, candY, v.pos.z);
+          const zOnlyClear = !isHeliWallBlocked(v.pos.x, candY, candZ);
+          if (xOnlyClear) {
+            candZ = v.pos.z;
+            v._heliVelZ *= -0.25;
+            v._heliVelX *= 0.72;
+          } else if (zOnlyClear) {
+            candX = v.pos.x;
+            v._heliVelX *= -0.25;
+            v._heliVelZ *= 0.72;
+          } else {
+            candX = v.pos.x;
+            candZ = v.pos.z;
+            v._heliVelX *= -0.35;
+            v._heliVelZ *= -0.35;
+          }
+          if (impactSpd > 10.0 && this.world?.spawnDebris) {
+            this.world.spawnDebris(
+              new THREE.Vector3(v.pos.x, candY + 1.0, v.pos.z),
+              new THREE.Color(0xffb142),
+              3
+            );
+          }
         }
       }
 
@@ -5271,6 +5400,7 @@ export const VehicleControlMethods = {
         if (v.autoFlightMode === 'LANDING' && throttleInput > 0 && gunshipClimbKey > 0) {
           v.autoFlightMode = null;
           v._lockedLandDirX = undefined;
+          v._autoLandTouchdown = false;
         } else if (v.autoFlightMode === 'TAKEOFF') {
           const rotX = rwyCx + outDirX * 165;
           const targetClimbAlt = isGunship ? 210 : isWright ? 65 : 155;
@@ -5341,7 +5471,8 @@ export const VehicleControlMethods = {
         } else if (v.autoFlightMode === 'LANDING') {
           if (typeof v._lockedLandDirX !== 'number') {
             v._lockedLandDirX = v.pos.x < rwyCx ? 1 : -1;
-            v._landBrakeRamp = 0.18;
+            v._landBrakeRamp = 0.25;
+            v._autoLandTouchdown = false;
           }
           const landDirX = v._lockedLandDirX;
           const threshX = rwyCx - landDirX * 156;
@@ -5358,29 +5489,46 @@ export const VehicleControlMethods = {
           while (yErr > Math.PI) yErr -= Math.PI * 2;
           while (yErr < -Math.PI) yErr += Math.PI * 2;
 
-          const turnLimit = onRunway ? 1.15 : 1.05;
+          const turnLimit = onRunway || v._autoLandTouchdown ? 1.15 : 1.05;
           v.yaw = (v.yaw || 0) + THREE.MathUtils.clamp(yErr * 1.95, -turnLimit, turnLimit) * dt;
           const targetApRoll =
-            onRunway || altAgl < 9.0 ? 0 : THREE.MathUtils.clamp(yErr * 1.15, -0.48, 0.48);
+            onRunway || v._autoLandTouchdown || altAgl < 9.0
+              ? 0
+              : THREE.MathUtils.clamp(yErr * 1.15, -0.48, 0.48);
           v.roll = THREE.MathUtils.lerp(v.roll || 0, targetApRoll, Math.min(1, dt * 4.2));
 
-          if (onRunway || (altAgl < 3.2 && Math.abs(v.pos.z - rwyCz) < 22 && distBeforeThresh < 85)) {
-            // Progressive Anti-Skid Wheel Braking & Drag Chute Rollout (`<= 9.6 m/s^2`, < 1.0G) — zero sudden stops!
-            v.throttle = THREE.MathUtils.lerp(v.throttle ?? 0.25, 0, Math.min(1, dt * 4.5));
+          // Latch touchdown rollout once main gear contacts runway/ground so braking NEVER bounces back to cruise!
+          if (
+            !v._autoLandTouchdown &&
+            (onRunway || (altAgl < 3.8 && Math.abs(v.pos.z - rwyCz) < 38 && distBeforeThresh < 120))
+          ) {
+            v._autoLandTouchdown = true;
+          }
+
+          if (v._autoLandTouchdown) {
+            // Progressive Anti-Skid Wheel Braking & Drag Chute Rollout (`<= 14.5 m/s^2`) + gear settle onto tarmac!
+            v.throttle = THREE.MathUtils.lerp(v.throttle ?? 0.25, 0, Math.min(1, dt * 6.0));
             v.isStalling = false;
             v.stallSinkVel = 0;
-            v._landBrakeRamp = Math.min(1.0, (v._landBrakeRamp || 0.2) + dt * 1.25);
+            v._landBrakeRamp = Math.min(1.0, (v._landBrakeRamp || 0.28) + dt * 1.45);
             const curRollSpd = v.forwardSpeed || 0;
             const smoothWheelDecel =
-              Math.min(9.6, 2.4 + curRollSpd * 0.38) * v._landBrakeRamp;
-            v.pitch = THREE.MathUtils.lerp(v.pitch || 0, 0, Math.min(1, dt * 4.5));
+              Math.min(14.5, 4.2 + curRollSpd * 0.45) * v._landBrakeRamp;
+            v.pitch = THREE.MathUtils.lerp(v.pitch || 0, 0, Math.min(1, dt * 6.0));
+            v.roll = THREE.MathUtils.lerp(v.roll || 0, 0, Math.min(1, dt * 6.0));
+            v.pos.y = THREE.MathUtils.lerp(v.pos.y, groundH, Math.min(1, dt * 9.0));
+            if (v.pos.y <= groundH + 0.08) v.pos.y = groundH;
             v.forwardSpeed = Math.max(0, curRollSpd - smoothWheelDecel * dt);
             this.yaw = THREE.MathUtils.lerp(this.yaw, v.yaw, Math.min(1, dt * 4.5));
             this.pitch = THREE.MathUtils.lerp(this.pitch, 0, Math.min(1, dt * 4.5));
-            if ((v.forwardSpeed || 0) <= 0.4) {
+            if ((v.forwardSpeed || 0) <= 0.45) {
               v.forwardSpeed = 0;
+              v.throttle = 0;
+              v.pos.y = groundH;
+              v.hasLeftRunwayOnce = false;
               v.autoFlightMode = null;
               v._lockedLandDirX = undefined;
+              v._autoLandTouchdown = false;
               v._landBrakeRamp = 0;
               v.pitch = 0;
               v.roll = 0;
@@ -5393,21 +5541,21 @@ export const VehicleControlMethods = {
               }
             }
           } else {
-            // Airborne ILS Glideslope Descent & Flare with physics-bounded airbrake drag (`<= 8.2 m/s^2`, ~0.84G)
+            // Airborne ILS Glideslope Descent & Gentle Negative-Sink Flare (never pitches positive to hover above runway!)
             v.isStalling = false;
             v.stallSinkVel = 0;
-            v._landBrakeRamp = 0.2;
-            v.throttle = THREE.MathUtils.lerp(v.throttle ?? 0.5, 0.34, Math.min(1, dt * 2.8));
+            v._landBrakeRamp = 0.25;
+            v.throttle = THREE.MathUtils.lerp(v.throttle ?? 0.5, 0.26, Math.min(1, dt * 3.2));
             const curAirSpd = v.forwardSpeed || approachSpd;
             const airSpdErr = approachSpd - curAirSpd;
             v.forwardSpeed =
-              curAirSpd + THREE.MathUtils.clamp(airSpdErr, -8.2 * dt, 6.8 * dt);
+              curAirSpd + THREE.MathUtils.clamp(airSpdErr, -8.8 * dt, 6.8 * dt);
             const horizToTouchdown = Math.max(25, Math.hypot(v.pos.x - (threshX + landDirX * 30), v.pos.z - rwyCz));
-            const glideAngle = -Math.atan2(Math.max(0, v.pos.y - (runwayY + 1.1)), horizToTouchdown);
+            const glideAngle = -Math.atan2(Math.max(0.5, v.pos.y - runwayY), horizToTouchdown);
             const flarePitch =
               altAgl < 9.5
-                ? THREE.MathUtils.lerp(0.03, glideAngle, altAgl / 9.5)
-                : THREE.MathUtils.clamp(glideAngle, -0.22, 0.08);
+                ? THREE.MathUtils.clamp(THREE.MathUtils.lerp(-0.032, glideAngle, altAgl / 9.5), -0.18, -0.025)
+                : THREE.MathUtils.clamp(glideAngle, -0.22, -0.03);
             const maxFlareStep = 0.55 * dt;
             v.pitch =
               (v.pitch || 0) +
@@ -5900,10 +6048,16 @@ export const VehicleControlMethods = {
 
       const maxAirX = VEHICLE_STATS.AIRSPACE_MAX_X || 2400;
       const maxAirZ = VEHICLE_STATS.AIRSPACE_MAX_Z || 1650;
-      v.pos.x = THREE.MathUtils.clamp(v.pos.x + flightDir.x * v.forwardSpeed * dt, -maxAirX, maxAirX);
-      v.pos.z = THREE.MathUtils.clamp(v.pos.z + flightDir.z * v.forwardSpeed * dt, -maxAirZ, maxAirZ);
+      const prevAirX = v.pos.x;
+      const prevAirY = v.pos.y;
+      const prevAirZ = v.pos.z;
+      const prevAirPos = new THREE.Vector3(prevAirX, prevAirY, prevAirZ);
+      let candAirX = THREE.MathUtils.clamp(prevAirX + flightDir.x * v.forwardSpeed * dt, -maxAirX, maxAirX);
+      let candAirZ = THREE.MathUtils.clamp(prevAirZ + flightDir.z * v.forwardSpeed * dt, -maxAirZ, maxAirZ);
+      v.pos.x = candAirX;
+      v.pos.z = candAirZ;
       const newGroundH = this.world ? this.world.getGroundHeightAt(v.pos.x, v.pos.z) : 0;
-      const nextY = v.pos.y + (flightDir.y * v.forwardSpeed + stallSinkY) * dt;
+      const nextY = prevAirY + (flightDir.y * v.forwardSpeed + stallSinkY) * dt;
       const collisionAvoidAuto = this.aircraftCollisionAvoidance !== false;
       const insideSecretCaveNow = isWright && Math.abs(v.pos.x) > 1014;
 
@@ -5912,10 +6066,12 @@ export const VehicleControlMethods = {
       // =========================================================================
       if (!collisionAvoidAuto && !insideSecretCaveNow) {
         // REALISTIC MODE (Collision Avoidance OFF):
-        // 1) Check 3D collision against Buildings, Castles, Radar Towers & Voxel Structures!
+        // 1) Check 3D collision against Skyscrapers, Buildings, Castles, Radar Towers & Voxel Structures!
         const candidatePos = new THREE.Vector3(v.pos.x, nextY, v.pos.z);
         const structHit =
-          v.forwardSpeed > 10.0 ? this.checkAircraftStructureCollision(v, candidatePos, flightDir) : null;
+          v.forwardSpeed > 8.0
+            ? this.checkAircraftStructureCollision(v, candidatePos, flightDir, prevAirPos)
+            : null;
         if (structHit) {
           v.pos.y = nextY;
           if (this.world && typeof this.world.explodeAt === 'function') {
@@ -6015,22 +6171,24 @@ export const VehicleControlMethods = {
           const obsTopY = this.getAircraftObstacleHeightAt(v.pos.x, v.pos.z, nextY);
           const hasHardObstacleBelow = obsTopY > newGroundH + 1.5;
           const nearHqAirfield = Math.abs(v.pos.x) > 2460 && Math.abs(v.pos.z) < 280;
+          const isAutoLandingNow = v.autoFlightMode === 'LANDING';
           const intentionalLanding =
-            !recoveredStallThisFrame &&
-            !v.isStalling &&
-            !hasHardObstacleBelow &&
-            (!isGunship || Boolean(v.gunshipManualFlight)) &&
-            (throttleInput < 0 ||
-              gunshipClimbKey < 0 ||
-              arrowPitchInput < 0 ||
-              (v.throttle ?? 0.5) <= 0.38 ||
-              (isGunship &&
-                Boolean(v.gunshipManualFlight) &&
-                (this.pitch < -0.08 || (v.targetGunshipAlt ?? 200) <= 45)) ||
-              (nearHqAirfield &&
-                (v.forwardSpeed || 0) < 62 &&
-                (this.pitch < -0.04 || (v.throttle ?? 0.5) <= 0.45))) &&
-            (v.pitch || 0) > -0.52;
+            isAutoLandingNow ||
+            (!recoveredStallThisFrame &&
+              !v.isStalling &&
+              !hasHardObstacleBelow &&
+              (!isGunship || Boolean(v.gunshipManualFlight)) &&
+              (throttleInput < 0 ||
+                gunshipClimbKey < 0 ||
+                arrowPitchInput < 0 ||
+                (v.throttle ?? 0.5) <= 0.38 ||
+                (isGunship &&
+                  Boolean(v.gunshipManualFlight) &&
+                  (this.pitch < -0.08 || (v.targetGunshipAlt ?? 200) <= 45)) ||
+                (nearHqAirfield &&
+                  (v.forwardSpeed || 0) < 62 &&
+                  (this.pitch < -0.04 || (v.throttle ?? 0.5) <= 0.45))) &&
+              (v.pitch || 0) > -0.52);
           const minAirborneFloor =
             (onRunway && (v.forwardSpeed || 0) < 45) || intentionalLanding
               ? newGroundH
@@ -6039,7 +6197,48 @@ export const VehicleControlMethods = {
             minAirborneFloor,
             hasHardObstacleBelow ? obsTopY + 5.0 : minAirborneFloor
           );
-          if (nextY < requiredSafeY) {
+
+          // Hard Solid Building Wall Deflection even when Auto-GCAS is ON:
+          // Never allow an aircraft flying low to penetrate sideways into a skyscraper/building wall!
+          const candidateAirPos = new THREE.Vector3(v.pos.x, nextY, v.pos.z);
+          const sideWallHit =
+            v.forwardSpeed > 8.0 && !onRunway && nextY < 132.0
+              ? this.checkAircraftStructureCollision(v, candidateAirPos, flightDir, prevAirPos)
+              : null;
+          if (sideWallHit) {
+            // Try sliding tangentially along X or Z outside the building facade while pitching up over it
+            const slideXClear = !this.checkAircraftStructureCollision(
+              v,
+              new THREE.Vector3(candAirX, Math.max(prevAirY, nextY), prevAirZ),
+              flightDir
+            );
+            const slideZClear = !this.checkAircraftStructureCollision(
+              v,
+              new THREE.Vector3(prevAirX, Math.max(prevAirY, nextY), candAirZ),
+              flightDir
+            );
+            if (slideXClear) {
+              v.pos.x = candAirX;
+              v.pos.z = prevAirZ;
+            } else if (slideZClear) {
+              v.pos.x = prevAirX;
+              v.pos.z = candAirZ;
+            } else {
+              v.pos.x = prevAirX - flightDir.x * 2.5;
+              v.pos.z = prevAirZ - flightDir.z * 2.5;
+            }
+            v.pos.y = THREE.MathUtils.clamp(
+              Math.max(prevAirY, nextY) + Math.min(10.0, Math.max(3.5, v.forwardSpeed * dt * 0.65)),
+              newGroundH,
+              maxAirspaceAlt
+            );
+            v.pitch = Math.max(v.pitch || 0, 0.28);
+            this.pitch = Math.max(this.pitch || 0, 0.22);
+            v.forwardSpeed = Math.max(v.minSpeed || 24, (v.forwardSpeed || 40) * 0.86);
+            if (this.world?.spawnDebris) {
+              this.world.spawnDebris(sideWallHit.point, new THREE.Color(0xffb142), 4);
+            }
+          } else if (nextY < requiredSafeY) {
             v.pos.y = THREE.MathUtils.clamp(
               THREE.MathUtils.lerp(Math.max(v.pos.y, newGroundH), requiredSafeY + 1.5, Math.min(1, dt * 8.5)),
               newGroundH,

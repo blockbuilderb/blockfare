@@ -2,29 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
 
-import { MAT_DEFS } from '../src/assets/voxel-materials.js?v=151';
-import { VEHICLE_STATS } from '../src/config.js?v=151';
-import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=151';
-import { VEHICLE_DEFS } from '../src/assets/vehicle-defs.js?v=151';
-import { FRUGIS_RIVER_MAP } from '../src/maps/frugis-river.js?v=151';
-import { VoxelWorld } from '../src/world/VoxelWorld.js?v=151';
-import { createWeaponViewModel } from '../src/models/weapon-model.js?v=151';
-import { VehicleManager, initVehicleOrdnance, classifyWeaponBallistics } from '../src/vehicles.js?v=151';
-import { BotManager } from '../src/bots/BotManager.js?v=151';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=151';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=151';
-import { PlayerController } from '../src/player/PlayerController.js?v=151';
-import { SoundManager } from '../src/audio/SoundManager.js?v=151';
-import { resolveGlobalCommandShortcut } from '../src/utils/KeyboardShortcuts.js?v=151';
-import { CommandPanel } from '../src/ui/CommandPanel.js?v=151';
-import { HudRenderer } from '../src/ui/HudRenderer.js?v=151';
-import { BotAIMethods } from '../src/bots/BotAI.js?v=151';
-import { updateMedicRescue } from '../src/bots/MedicAI.js?v=151';
+import { MAT_DEFS } from '../src/assets/voxel-materials.js?v=152';
+import { VEHICLE_STATS } from '../src/config.js?v=152';
+import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=152';
+import { VEHICLE_DEFS } from '../src/assets/vehicle-defs.js?v=152';
+import { FRUGIS_RIVER_MAP } from '../src/maps/frugis-river.js?v=152';
+import { VoxelWorld } from '../src/world/VoxelWorld.js?v=152';
+import { createWeaponViewModel } from '../src/models/weapon-model.js?v=152';
+import { VehicleManager, initVehicleOrdnance, classifyWeaponBallistics } from '../src/vehicles.js?v=152';
+import { BotManager } from '../src/bots/BotManager.js?v=152';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=152';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=152';
+import { PlayerController } from '../src/player/PlayerController.js?v=152';
+import { SoundManager } from '../src/audio/SoundManager.js?v=152';
+import { resolveGlobalCommandShortcut } from '../src/utils/KeyboardShortcuts.js?v=152';
+import { CommandPanel } from '../src/ui/CommandPanel.js?v=152';
+import { HudRenderer } from '../src/ui/HudRenderer.js?v=152';
+import { BotAIMethods } from '../src/bots/BotAI.js?v=152';
+import { updateMedicRescue } from '../src/bots/MedicAI.js?v=152';
 import {
   createDefaultMarksmanProfile,
   evaluateMarksmanShot,
   computeBallisticSolution
-} from '../src/player/MarksmanSystem.js?v=151';
+} from '../src/player/MarksmanSystem.js?v=152';
 
 function buildPilotHarness(role = 'fighter', team = 'US') {
   const scene = new THREE.Scene();
@@ -1754,10 +1754,10 @@ test('v137: Sniper Marksman Shot-Difficulty Badges, 2D Trajectory/Anatomy Replay
 });
 
 test('v137b: Tank cannon passes past walking teammates, Coax MG hits close-in enemies in CHASE_3P, and Headshots/Explosions have high instant-KIA chance', async () => {
-  const { PlayerController } = await import('../src/player.js?v=151');
-  const { BotManager, evaluateCatastrophicKill } = await import('../src/bots.js?v=151');
-  const { VehicleManager, initVehicleOrdnance } = await import('../src/vehicles.js?v=151');
-  const { ProjectileManager } = await import('../src/world/ProjectileManager.js?v=151');
+  const { PlayerController } = await import('../src/player.js?v=152');
+  const { BotManager, evaluateCatastrophicKill } = await import('../src/bots.js?v=152');
+  const { VehicleManager, initVehicleOrdnance } = await import('../src/vehicles.js?v=152');
+  const { ProjectileManager } = await import('../src/world/ProjectileManager.js?v=152');
 
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;

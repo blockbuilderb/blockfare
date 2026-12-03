@@ -5,7 +5,7 @@ import {
   createSkyscraper3DMesh,
   RADAR_TOWER_SPEC,
   POWER_TOWER_SPEC
-} from '../models/prop-models.js?v=151';
+} from '../models/prop-models.js?v=152';
 
 const VOXEL_SIZE = 1.25;
 const SPATIAL_MIN_X = -2048;
@@ -392,7 +392,7 @@ export const BuildingFactory = {
    * carving out the interior walkable U-Turn Stairwell & Express Ladder shaft (`stairMinX..stairMaxX, stairMinZ..stairMaxZ`)
    * so soldiers can climb seamlessly from 1F Lobby to the Top Floor & Roof while the rest of the 3D shaft is solid!
    */
-  hasSolidSkyscraperHullAt(wx, wy, wz, r = 0.35, h = 1.7) {
+  hasSolidSkyscraperHullAt(wx, wy, wz, r = 0.35, h = 1.7, ignoreStairwell = false) {
     const allHulls = this.skyscraperHullBoxes;
     if (!Array.isArray(allHulls) || allHulls.length === 0) return false;
     let hulls = allHulls;
@@ -416,8 +416,9 @@ export const BuildingFactory = {
         wz + r > hb.minZ &&
         wz - r < hb.maxZ
       ) {
-        // Allow free movement inside the interior stairwell & express ladder shaft!
+        // Allow free movement inside the interior stairwell & express ladder shaft for infantry (never for aircraft!)
         if (
+          !ignoreStairwell &&
           wx - r >= hb.stairMinX &&
           wx + r <= hb.stairMaxX &&
           wz - r >= hb.stairMinZ &&
