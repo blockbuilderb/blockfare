@@ -1,8 +1,8 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=152';
-import { TERRAIN } from '../config.js?v=152';
-import { events } from '../events.js?v=152';
-import { createAmmoStashMesh } from '../models/prop-models.js?v=152';
+import { sound } from '../audio.js?v=153';
+import { TERRAIN } from '../config.js?v=153';
+import { events } from '../events.js?v=153';
+import { createAmmoStashMesh } from '../models/prop-models.js?v=153';
 
 const VOXEL_SIZE = 1.25;
 const DEBRIS_POOL_CAPACITY = 384;
@@ -127,8 +127,149 @@ const _projSegDir = new THREE.Vector3();
 const _projToTarget = new THREE.Vector3();
 const _projCurDir = new THREE.Vector3();
 const _projLookAt = new THREE.Vector3();
+const _atgmCamPos = new THREE.Vector3();
+const _atgmCamQuat = new THREE.Quaternion();
+const _atgmCamDir = new THREE.Vector3();
+const _atgmGuidePos = new THREE.Vector3();
 const _poolDummy = new THREE.Object3D();
 const _audioResult = { dist: 0, pan: 0 };
+
+const SPATIAL_MIN_X = -2048;
+const SPATIAL_MIN_Z = -1280;
+const SPATIAL_CELL_SHIFT = 5;
+const SPATIAL_COLS = 128;
+const SPATIAL_ROWS = 80;
+let _collapseCheckStamp = 1;
+
+function computeListenerAudio(listener, pos) {
+  if (!listener || !listener.pos) {
+    _audioResult.dist = 0;
+    _audioResult.pan = 0;
+    return _audioResult;
+  }
+  const dx = pos.x - listener.pos.x;
+  const dy = pos.y - listener.pos.y;
+  const dz = pos.z - listener.pos.z;
+  _audioResult.dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  const lenXZ = Math.sqrt(dx * dx + dz * dz) || 1;
+  const rightX = Math.cos(listener.yaw || 0);
+  const rightZ = -Math.sin(listener.yaw || 0);
+  _audioResult.pan = (dx * rightX + dz * rightZ) / lenXZ;
+  return _audioResult;
+}
+
+const _soldierHitState = {
+  owner: null,
+  ownerTeam: null,
+  isVehicleOrdnance: false,
+  allowFF: false,
+  segLen: 0,
+  hitRadSq: 0,
+  curPos: null,
+  hit: false
+};
+
+function checkSoldierHitUnit(u) {
+  const st = _soldierHitState;
+  if (
+    !u ||
+    u.dead ||
+    u.downed ||
+    u === st.owner ||
+    (st.ownerTeam && u.team === st.ownerTeam && (st.isVehicleOrdnance || !st.allowFF))
+  ) {
+    return false;
+  }
+  const ux = u.pos.x - _projPrevPos.x;
+  const uy = u.pos.y + 0.95 - _projPrevPos.y;
+  const uz = u.pos.z - _projPrevPos.z;
+  let projDist = ux * _projSegDir.x + uy * _projSegDir.y + uz * _projSegDir.z;
+  if (projDist < 0) projDist = 0;
+  else if (projDist > st.segLen) projDist = st.segLen;
+  const cx = _projPrevPos.x + _projSegDir.x * projDist;
+  const cy = _projPrevPos.y + _projSegDir.y * projDist;
+  const cz = _projPrevPos.z + _projSegDir.z * projDist;
+  const dSq =
+    (u.pos.x - cx) * (u.pos.x - cx) +
+    (u.pos.y + 0.95 - cy) * (u.pos.y + 0.95 - cy) +
+    (u.pos.z - cz) * (u.pos.z - cz);
+  if (dSq <= st.hitRadSq) {
+    st.hit = true;
+    st.curPos.set(cx, cy, cz);
+    return true;
+  }
+  return false;
+}
+
+function _soldierHitGridVisitor(b) {
+  if (checkSoldierHitUnit(b)) return false;
+}
+
+const _resupplyState = {
+  crate: null,
+  radiusSq: 0,
+  playerUnit: null,
+  resuppliedTeammate: false
+};
+
+function resupplySingleUnit(u) {
+  const st = _resupplyState;
+  const crate = st.crate;
+  if (!u || u.dead || u.downed) return;
+  if (crate.team && u.team !== crate.team) return;
+  if (u.pos.distanceToSquared(crate.pos) > st.radiusSq) return;
+
+  let gaveAmmo = false;
+  if (u.slots) {
+    for (let sIdx = 0; sIdx < u.slots.length; sIdx++) {
+      const slot = u.slots[sIdx];
+      if (slot.reserve < slot.def.reserveAmmo) {
+        const amount = Math.ceil(slot.def.clipSize * 0.5);
+        slot.reserve = Math.min(slot.def.reserveAmmo, slot.reserve + amount);
+        if (slot.mags) {
+          slot.mags.push(Math.min(slot.def.clipSize, amount));
+        }
+        gaveAmmo = true;
+      }
+      if (slot.maxLooseAmmo > 0 && (slot.looseAmmo || 0) < slot.maxLooseAmmo) {
+        const looseAmt = Math.ceil(slot.def.clipSize * 0.75);
+        slot.looseAmmo = Math.min(slot.maxLooseAmmo, (slot.looseAmmo || 0) + looseAmt);
+        gaveAmmo = true;
+      }
+    }
+  }
+  if (typeof u.grenades === 'number' && u.grenades < 2) {
+    u.grenades = Math.min(2, u.grenades + 1);
+    gaveAmmo = true;
+  }
+  if (u.role === 'ENGINEER' && typeof u.rpgRocketsLeft === 'number' && u.rpgRocketsLeft < 2) {
+    u.rpgRocketsLeft = 2;
+    gaveAmmo = true;
+  }
+  const maxDressings = u.maxBandages || (u.role === 'medic' ? 9 : 3);
+  if (typeof u.bandages === 'number' && u.bandages < maxDressings) {
+    u.bandages = Math.min(maxDressings, u.bandages + 2);
+    gaveAmmo = true;
+  }
+  if (typeof u.medicBagSupply === 'number' && u.maxMedicBagSupply > 0 && u.medicBagSupply < u.maxMedicBagSupply) {
+    u.medicBagSupply = Math.min(u.maxMedicBagSupply, u.medicBagSupply + 200);
+    gaveAmmo = true;
+  }
+  if (typeof u.fieldDressings === 'number') {
+    const botMaxDressings = u.maxFieldDressings || (u.role === 'MEDIC' ? 9 : 2);
+    if (u.fieldDressings < botMaxDressings) {
+      u.fieldDressings = Math.min(botMaxDressings, u.fieldDressings + 3);
+      gaveAmmo = true;
+    }
+  }
+  if (gaveAmmo && u !== st.playerUnit) {
+    st.resuppliedTeammate = true;
+  }
+}
+
+function _resupplyGridVisitor(b) {
+  if (b !== _resupplyState.playerUnit) resupplySingleUnit(b);
+}
 
 function extractRGB(col, fallbackR = 0.6, fallbackG = 0.6, fallbackB = 0.6) {
   if (!col) {
@@ -556,56 +697,84 @@ export const ProjectileManager = {
    * destroys `>= 60%` (`remainingRatio <= 0.40`) of story `f`'s weighted structural supports, triggering
    * a progressive collapse of story `f` and ALL stories above `f`!
    */
+  _checkSingleBuildingCollapse(bld, centerGx, centerGz, broadcastFn) {
+    if (!bld || bld.collapsed) return 0;
+    if (
+      centerGx < bld.startGx - 8 ||
+      centerGx > bld.startGx + bld.width + 8 ||
+      centerGz < bld.startGz - 8 ||
+      centerGz > bld.startGz + bld.depth + 8
+    ) {
+      return 0;
+    }
+
+    if (Array.isArray(bld.floorSupportKeys) && bld.floorSupportKeys.length > 0) {
+      const maxActiveFloor =
+        typeof bld.collapsedFromFloor === 'number' ? bld.collapsedFromFloor : bld.floorSupportKeys.length;
+      for (let f = 0; f < maxActiveFloor; f++) {
+        const sKeys = bld.floorSupportKeys[f];
+        if (!Array.isArray(sKeys) || sKeys.length === 0) continue;
+        let intactWeight = 0;
+        for (let i = 0; i < sKeys.length; i++) {
+          if (this.voxels.has(sKeys[i])) intactWeight++;
+        }
+        const ratio = intactWeight / sKeys.length;
+        if (ratio <= TERRAIN.BUILDING_COLLAPSE_THRESHOLD) {
+          if (f === 0) {
+            bld.collapsed = true;
+          }
+          bld.collapsedFromFloor = f;
+          return this.triggerBuildingCollapse(bld, broadcastFn, f);
+        }
+      }
+      return 0;
+    }
+
+    if (!Array.isArray(bld.foundationKeys) || bld.foundationKeys.length === 0) return 0;
+    let remainingFoundation = 0;
+    const fKeys = bld.foundationKeys;
+    for (let i = 0; i < fKeys.length; i++) {
+      if (this.voxels.has(fKeys[i])) remainingFoundation++;
+    }
+
+    const ratio = remainingFoundation / fKeys.length;
+    if (ratio <= TERRAIN.BUILDING_COLLAPSE_THRESHOLD) {
+      bld.collapsed = true;
+      bld.collapsedFromFloor = 0;
+      return this.triggerBuildingCollapse(bld, broadcastFn, 0);
+    }
+    return 0;
+  },
+
   checkBuildingClusterCollapse(centerGx, centerGz, broadcastFn = null) {
     let totalCollapsed = 0;
-    for (let bIdx = 0; bIdx < this.buildings.length; bIdx++) {
-      const bld = this.buildings[bIdx];
-      if (bld.collapsed) continue;
-      if (
-        centerGx < bld.startGx - 8 ||
-        centerGx > bld.startGx + bld.width + 8 ||
-        centerGz < bld.startGz - 8 ||
-        centerGz > bld.startGz + bld.depth + 8
-      ) {
-        continue;
-      }
-
-      if (Array.isArray(bld.floorSupportKeys) && bld.floorSupportKeys.length > 0) {
-        const maxActiveFloor =
-          typeof bld.collapsedFromFloor === 'number' ? bld.collapsedFromFloor : bld.floorSupportKeys.length;
-        for (let f = 0; f < maxActiveFloor; f++) {
-          const sKeys = bld.floorSupportKeys[f];
-          if (!Array.isArray(sKeys) || sKeys.length === 0) continue;
-          let intactWeight = 0;
-          for (let i = 0; i < sKeys.length; i++) {
-            if (this.voxels.has(sKeys[i])) intactWeight++;
-          }
-          const ratio = intactWeight / sKeys.length;
-          if (ratio <= TERRAIN.BUILDING_COLLAPSE_THRESHOLD) {
-            if (f === 0) {
-              bld.collapsed = true;
-            }
-            bld.collapsedFromFloor = f;
-            totalCollapsed += this.triggerBuildingCollapse(bld, broadcastFn, f);
-            break;
+    if (this._spatialFootprintGrid) {
+      const centerWx = centerGx * VOXEL_SIZE;
+      const centerWz = centerGz * VOXEL_SIZE;
+      const searchPad = 11.0;
+      const minCx = Math.max(0, Math.min(SPATIAL_COLS - 1, (centerWx - searchPad - SPATIAL_MIN_X) >> SPATIAL_CELL_SHIFT));
+      const maxCx = Math.max(0, Math.min(SPATIAL_COLS - 1, (centerWx + searchPad - SPATIAL_MIN_X) >> SPATIAL_CELL_SHIFT));
+      const minCz = Math.max(0, Math.min(SPATIAL_ROWS - 1, (centerWz - searchPad - SPATIAL_MIN_Z) >> SPATIAL_CELL_SHIFT));
+      const maxCz = Math.max(0, Math.min(SPATIAL_ROWS - 1, (centerWz + searchPad - SPATIAL_MIN_Z) >> SPATIAL_CELL_SHIFT));
+      const stamp = ++_collapseCheckStamp;
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const rowOff = cz * SPATIAL_COLS;
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          const bucket = this._spatialFootprintGrid[rowOff + cx];
+          if (!bucket) continue;
+          for (let i = 0; i < bucket.length; i++) {
+            const bld = bucket[i];
+            if (!bld || bld._collapseStamp === stamp) continue;
+            bld._collapseStamp = stamp;
+            totalCollapsed += this._checkSingleBuildingCollapse(bld, centerGx, centerGz, broadcastFn);
           }
         }
-        continue;
       }
+      return totalCollapsed;
+    }
 
-      if (!Array.isArray(bld.foundationKeys) || bld.foundationKeys.length === 0) continue;
-      let remainingFoundation = 0;
-      const fKeys = bld.foundationKeys;
-      for (let i = 0; i < fKeys.length; i++) {
-        if (this.voxels.has(fKeys[i])) remainingFoundation++;
-      }
-
-      const ratio = remainingFoundation / fKeys.length;
-      if (ratio <= TERRAIN.BUILDING_COLLAPSE_THRESHOLD) {
-        bld.collapsed = true;
-        bld.collapsedFromFloor = 0;
-        totalCollapsed += this.triggerBuildingCollapse(bld, broadcastFn, 0);
-      }
+    for (let bIdx = 0; bIdx < this.buildings.length; bIdx++) {
+      totalCollapsed += this._checkSingleBuildingCollapse(this.buildings[bIdx], centerGx, centerGz, broadcastFn);
     }
     return totalCollapsed;
   },
@@ -743,7 +912,7 @@ export const ProjectileManager = {
     );
   },
 
-  explodeAt(worldPos, radius = 4.6, maxDamage = 210, onEntityDamage = null, broadcastFn = null) {
+  _damageVoxelsInSphere(worldPos, radius, maxDamage, falloffPad, dmgScale, broadcastFn) {
     const gCenter = this.worldToGrid(worldPos.x, worldPos.y, worldPos.z, _tmpGrid);
     const cgx = gCenter.gx;
     const cgy = gCenter.gy;
@@ -752,7 +921,7 @@ export const ProjectileManager = {
     const rGrid = radius / VOXEL_SIZE + 0.9;
     const rGridSq = rGrid * rGrid;
     const radiusSq = radius * radius;
-    const invFalloffDenom = 1 / (radius + 0.6);
+    const invFalloffDenom = 1 / (radius + falloffPad);
     const wx = worldPos.x;
     const wy = worldPos.y;
     const wz = worldPos.z;
@@ -778,16 +947,21 @@ export const ProjectileManager = {
           if (distSq <= radiusSq) {
             const dist = Math.sqrt(distSq);
             const falloff = 1 - dist * invFalloffDenom;
-            if (this.damageVoxel(gx, gy, gz, maxDamage * falloff * 1.45, broadcastFn, true)) {
+            if (this.damageVoxel(gx, gy, gz, maxDamage * falloff * dmgScale, broadcastFn, true)) {
               destroyedCount++;
             }
           }
         }
       }
     }
+    return destroyedCount;
+  },
+
+  explodeAt(worldPos, radius = 4.6, maxDamage = 210, onEntityDamage = null, broadcastFn = null) {
+    let destroyedCount = this._damageVoxelsInSphere(worldPos, radius, maxDamage, 0.6, 1.45, broadcastFn);
 
     if (destroyedCount > 0) {
-      const collapsed = this.checkStructuralIntegrity(cgx, cgy, cgz, 9, broadcastFn);
+      const collapsed = this.checkStructuralIntegrity(_tmpGrid.gx, _tmpGrid.gy, _tmpGrid.gz, 9, broadcastFn);
       destroyedCount += collapsed;
     }
 
@@ -800,49 +974,10 @@ export const ProjectileManager = {
 
   /** Airstrike area damage — damages voxels in radius (including heavy demolition vs steelBeam) */
   damageAreaVoxels(worldPos, radius = 7, maxDamage = 240) {
-    const gCenter = this.worldToGrid(worldPos.x, worldPos.y, worldPos.z, _tmpGrid);
-    const cgx = gCenter.gx;
-    const cgy = gCenter.gy;
-    const cgz = gCenter.gz;
-    const gRad = Math.ceil(radius / VOXEL_SIZE) + 1;
-    const rGrid = radius / VOXEL_SIZE + 0.9;
-    const rGridSq = rGrid * rGrid;
-    const radiusSq = radius * radius;
-    const invFalloffDenom = 1 / (radius + 0.5);
-    const wx = worldPos.x;
-    const wy = worldPos.y;
-    const wz = worldPos.z;
-    let destroyed = 0;
-
-    for (let dx = -gRad; dx <= gRad; dx++) {
-      const dxSq = dx * dx;
-      for (let dy = -gRad; dy <= gRad; dy++) {
-        const dxySq = dxSq + dy * dy;
-        if (dxySq > rGridSq) continue;
-        for (let dz = -gRad; dz <= gRad; dz++) {
-          if (dxySq + dz * dz > rGridSq) continue;
-          const gx = cgx + dx;
-          const gy = cgy + dy;
-          const gz = cgz + dz;
-          const v = this.getVoxel(gx, gy, gz);
-          if (!v) continue;
-          const vdx = v.pos.x - wx;
-          const vdy = v.pos.y - wy;
-          const vdz = v.pos.z - wz;
-          const distSq = vdx * vdx + vdy * vdy + vdz * vdz;
-          if (distSq <= radiusSq) {
-            const dist = Math.sqrt(distSq);
-            const falloff = 1 - dist * invFalloffDenom;
-            if (this.damageVoxel(gx, gy, gz, maxDamage * falloff, null, true)) {
-              destroyed++;
-            }
-          }
-        }
-      }
-    }
+    const destroyed = this._damageVoxelsInSphere(worldPos, radius, maxDamage, 0.5, 1.0, null);
 
     if (destroyed > 0) {
-      this.checkStructuralIntegrity(cgx, cgy, cgz, 10, null);
+      this.checkStructuralIntegrity(_tmpGrid.gx, _tmpGrid.gy, _tmpGrid.gz, 10, null);
     }
     this.spawnExplosionVisual(worldPos, radius * 0.8);
   },
@@ -1495,28 +1630,12 @@ export const ProjectileManager = {
   },
 
   updateProjectiles(dt, units, onExplosionDamage, broadcastFn, vehicles = []) {
+    if (!this.projectiles || this.projectiles.length === 0) return;
     const listener = units && units[0] && units[0].pos ? units[0] : null;
     const bm =
       this.botManager ||
       (typeof window !== 'undefined' && window.game ? window.game.botManager : null);
     const botGrid = bm && bm.spatialGrid && bm.spatialGrid.count > 0 ? bm.spatialGrid : null;
-
-    const getListenerAudio = (pos) => {
-      if (!listener || !listener.pos) {
-        _audioResult.dist = 0;
-        _audioResult.pan = 0;
-        return _audioResult;
-      }
-      const dx = pos.x - listener.pos.x;
-      const dy = pos.y - listener.pos.y;
-      const dz = pos.z - listener.pos.z;
-      _audioResult.dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      const lenXZ = Math.sqrt(dx * dx + dz * dz) || 1;
-      const rightX = Math.cos(listener.yaw || 0);
-      const rightZ = -Math.sin(listener.yaw || 0);
-      _audioResult.pan = (dx * rightX + dz * rightZ) / lenXZ;
-      return _audioResult;
-    };
 
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const proj = this.projectiles[i];
@@ -1524,7 +1643,7 @@ export const ProjectileManager = {
 
       if (proj.type === 'grenade' && proj.life <= 0) {
         const hitPos = proj.mesh.position.clone();
-        const aud = getListenerAudio(hitPos);
+        const aud = computeListenerAudio(listener, hitPos);
         sound.playExplosion(aud.dist, aud.pan, 1.0);
         this.explodeAt(
           hitPos,
@@ -1670,13 +1789,13 @@ export const ProjectileManager = {
         let guidePoint = proj.saclosTargetPos || null;
         const owner = proj.owner;
         if (!guidePoint && owner && !owner.dead && owner.activeVehicle === proj.sourceVehicle && owner.camera) {
-          const camPos = owner.camera.getWorldPosition(_projCurDir);
-          const camQuat = owner.camera.getWorldQuaternion(new THREE.Quaternion());
-          const camDir = new THREE.Vector3(0, 0, -1).applyQuaternion(camQuat).normalize();
+          const camPos = owner.camera.getWorldPosition(_atgmCamPos);
+          const camQuat = owner.camera.getWorldQuaternion(_atgmCamQuat);
+          const camDir = _atgmCamDir.set(0, 0, -1).applyQuaternion(camQuat).normalize();
           if (typeof owner.computeVehicleAimTarget === 'function') {
             guidePoint = owner.computeVehicleAimTarget(camPos, camDir, proj.sourceVehicle, 950).point;
           } else {
-            guidePoint = camPos.clone().addScaledVector(camDir, 450);
+            guidePoint = _atgmGuidePos.copy(camPos).addScaledVector(camDir, 450);
           }
         }
         if (guidePoint) {
@@ -1885,54 +2004,33 @@ export const ProjectileManager = {
           const hitRadSq = hitRadius * hitRadius;
           const allowFF = Boolean(proj.owner && proj.owner.friendlyFireEnabled);
 
-          const checkSoldierHit = (u) => {
-            if (
-              !u ||
-              u.dead ||
-              u.downed ||
-              u === proj.owner ||
-              (ownerTeam && u.team === ownerTeam && (isVehicleOrdnance || !allowFF))
-            ) {
-              return false;
-            }
-            const ux = u.pos.x - _projPrevPos.x;
-            const uy = u.pos.y + 0.95 - _projPrevPos.y;
-            const uz = u.pos.z - _projPrevPos.z;
-            let projDist = ux * _projSegDir.x + uy * _projSegDir.y + uz * _projSegDir.z;
-            if (projDist < 0) projDist = 0;
-            else if (projDist > segLen) projDist = segLen;
-            const cx = _projPrevPos.x + _projSegDir.x * projDist;
-            const cy = _projPrevPos.y + _projSegDir.y * projDist;
-            const cz = _projPrevPos.z + _projSegDir.z * projDist;
-            const dSq =
-              (u.pos.x - cx) * (u.pos.x - cx) +
-              (u.pos.y + 0.95 - cy) * (u.pos.y + 0.95 - cy) +
-              (u.pos.z - cz) * (u.pos.z - cz);
-            if (dSq <= hitRadSq) {
-              hitSoldier = true;
-              curPos.set(cx, cy, cz);
-              return true;
-            }
-            return false;
-          };
+          _soldierHitState.owner = proj.owner;
+          _soldierHitState.ownerTeam = ownerTeam;
+          _soldierHitState.isVehicleOrdnance = isVehicleOrdnance;
+          _soldierHitState.allowFF = allowFF;
+          _soldierHitState.segLen = segLen;
+          _soldierHitState.hitRadSq = hitRadSq;
+          _soldierHitState.curPos = curPos;
+          _soldierHitState.hit = false;
 
           if (botGrid) {
-            if (units[0] && checkSoldierHit(units[0])) {
+            if (units[0] && checkSoldierHitUnit(units[0])) {
               // Hit player
             } else {
               const minX = (_projPrevPos.x < curPos.x ? _projPrevPos.x : curPos.x) - hitRadius;
               const maxX = (_projPrevPos.x > curPos.x ? _projPrevPos.x : curPos.x) + hitRadius;
               const minZ = (_projPrevPos.z < curPos.z ? _projPrevPos.z : curPos.z) - hitRadius;
               const maxZ = (_projPrevPos.z > curPos.z ? _projPrevPos.z : curPos.z) + hitRadius;
-              botGrid.forEachInAABB(minX, maxX, minZ, maxZ, (b) => {
-                if (checkSoldierHit(b)) return false;
-              });
+              botGrid.forEachInAABB(minX, maxX, minZ, maxZ, _soldierHitGridVisitor);
             }
           } else {
             for (let uIdx = 0; uIdx < units.length; uIdx++) {
-              if (checkSoldierHit(units[uIdx])) break;
+              if (checkSoldierHitUnit(units[uIdx])) break;
             }
           }
+          hitSoldier = _soldierHitState.hit;
+          _soldierHitState.owner = null;
+          _soldierHitState.curPos = null;
         }
       }
 
@@ -1977,7 +2075,7 @@ export const ProjectileManager = {
               : pType === 'rpg'
               ? 185
               : 95);
-          const aud = getListenerAudio(hitPos);
+          const aud = computeListenerAudio(listener, hitPos);
           const soundScale =
             pType === 'autocannon'
               ? 0.42
@@ -2063,12 +2161,14 @@ export const ProjectileManager = {
   },
 
   updateAmmoCrates(dt, units) {
+    if (!this.ammoCrates || this.ammoCrates.length === 0) return;
     // Ammo & Kit Stash Resupply Tick (Squad / BattleBit inspired)
     const playerUnit = units && units[0] ? units[0] : null;
     const bm =
       this.botManager ||
       (typeof window !== 'undefined' && window.game ? window.game.botManager : null);
     const botGrid = bm && bm.spatialGrid && bm.spatialGrid.count > 0 ? bm.spatialGrid : null;
+    const glowRingOpacity = 0.16 + Math.sin(performance.now() * 0.003) * 0.1;
 
     for (let i = this.ammoCrates.length - 1; i >= 0; i--) {
       const crate = this.ammoCrates[i];
@@ -2086,72 +2186,23 @@ export const ProjectileManager = {
       if (crate._resupplyTick >= 2.0) {
         crate._resupplyTick = 0;
         const radius = crate.resupplyRadius || 5.5;
-        const radiusSq = radius * radius;
-        let resuppliedTeammate = false;
-
-        const resupplyUnit = (u) => {
-          if (!u || u.dead || u.downed) return;
-          if (crate.team && u.team !== crate.team) return;
-          if (u.pos.distanceToSquared(crate.pos) > radiusSq) return;
-
-          let gaveAmmo = false;
-          if (u.slots) {
-            for (let sIdx = 0; sIdx < u.slots.length; sIdx++) {
-              const slot = u.slots[sIdx];
-              if (slot.reserve < slot.def.reserveAmmo) {
-                const amount = Math.ceil(slot.def.clipSize * 0.5);
-                slot.reserve = Math.min(slot.def.reserveAmmo, slot.reserve + amount);
-                if (slot.mags) {
-                  slot.mags.push(Math.min(slot.def.clipSize, amount));
-                }
-                gaveAmmo = true;
-              }
-              if (slot.maxLooseAmmo > 0 && (slot.looseAmmo || 0) < slot.maxLooseAmmo) {
-                const looseAmt = Math.ceil(slot.def.clipSize * 0.75);
-                slot.looseAmmo = Math.min(slot.maxLooseAmmo, (slot.looseAmmo || 0) + looseAmt);
-                gaveAmmo = true;
-              }
-            }
-          }
-          if (typeof u.grenades === 'number' && u.grenades < 2) {
-            u.grenades = Math.min(2, u.grenades + 1);
-            gaveAmmo = true;
-          }
-          if (u.role === 'ENGINEER' && typeof u.rpgRocketsLeft === 'number' && u.rpgRocketsLeft < 2) {
-            u.rpgRocketsLeft = 2;
-            gaveAmmo = true;
-          }
-          const maxDressings = u.maxBandages || (u.role === 'medic' ? 9 : 3);
-          if (typeof u.bandages === 'number' && u.bandages < maxDressings) {
-            u.bandages = Math.min(maxDressings, u.bandages + 2);
-            gaveAmmo = true;
-          }
-          if (typeof u.medicBagSupply === 'number' && u.maxMedicBagSupply > 0 && u.medicBagSupply < u.maxMedicBagSupply) {
-            u.medicBagSupply = Math.min(u.maxMedicBagSupply, u.medicBagSupply + 200);
-            gaveAmmo = true;
-          }
-          if (typeof u.fieldDressings === 'number') {
-            const botMaxDressings = u.maxFieldDressings || (u.role === 'MEDIC' ? 9 : 2);
-            if (u.fieldDressings < botMaxDressings) {
-              u.fieldDressings = Math.min(botMaxDressings, u.fieldDressings + 3);
-              gaveAmmo = true;
-            }
-          }
-          if (gaveAmmo && u !== playerUnit) {
-            resuppliedTeammate = true;
-          }
-        };
+        _resupplyState.crate = crate;
+        _resupplyState.radiusSq = radius * radius;
+        _resupplyState.playerUnit = playerUnit;
+        _resupplyState.resuppliedTeammate = false;
 
         if (botGrid && units) {
-          if (playerUnit) resupplyUnit(playerUnit);
-          botGrid.forEachInRadius(crate.pos.x, crate.pos.z, radius, (b) => {
-            if (b !== playerUnit) resupplyUnit(b);
-          });
+          if (playerUnit) resupplySingleUnit(playerUnit);
+          botGrid.forEachInRadius(crate.pos.x, crate.pos.z, radius, _resupplyGridVisitor);
         } else if (units) {
           for (let uIdx = 0; uIdx < units.length; uIdx++) {
-            resupplyUnit(units[uIdx]);
+            resupplySingleUnit(units[uIdx]);
           }
         }
+
+        const resuppliedTeammate = _resupplyState.resuppliedTeammate;
+        _resupplyState.crate = null;
+        _resupplyState.playerUnit = null;
 
         if (
           resuppliedTeammate &&
@@ -2168,7 +2219,7 @@ export const ProjectileManager = {
       }
       // Pulse the glow ring
       if (crate.mesh && crate.mesh.children[3] && crate.mesh.children[3].material) {
-        crate.mesh.children[3].material.opacity = 0.16 + Math.sin(performance.now() * 0.003) * 0.1;
+        crate.mesh.children[3].material.opacity = glowRingOpacity;
       }
     }
   },
@@ -2178,7 +2229,7 @@ export const ProjectileManager = {
    */
   spawnEnemyLootPack(bot) {
     if (!bot) return null;
-    const playerTeam = window.game?.player?.team || 'US';
+    const playerTeam = (typeof window !== 'undefined' ? window.game?.player?.team : null) || 'US';
     if (bot.team === playerTeam) return null;
     if (!this.lootPacks) this.lootPacks = [];
 
@@ -2188,9 +2239,14 @@ export const ProjectileManager = {
 
     while (this.lootPacks.length >= 28) {
       const oldest = this.lootPacks.shift();
-      if (oldest && oldest.mesh) {
-        this.scene.remove(oldest.mesh);
-        disposeNonSharedMeshResources(oldest.mesh);
+      if (oldest) {
+        if (oldest.mesh) {
+          this.scene.remove(oldest.mesh);
+          disposeNonSharedMeshResources(oldest.mesh);
+        }
+        if (oldest.botRef && oldest.botRef.lootPack === oldest) {
+          oldest.botRef.lootPack = null;
+        }
       }
     }
 

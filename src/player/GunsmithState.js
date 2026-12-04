@@ -8,11 +8,11 @@ import {
   CASE_GUN_POOL,
   GOLD_SPECIAL_POOL,
   createWeaponViewModel
-} from '../weapons.js?v=152';
-import { sound } from '../audio.js?v=152';
-import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=152';
-import { events } from '../events.js?v=152';
-import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=152';
+} from '../weapons.js?v=153';
+import { sound } from '../audio.js?v=153';
+import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=153';
+import { events } from '../events.js?v=153';
+import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=153';
 
 const DEFAULT_WEAPON_ATTACHMENTS = {
   muzzle: 'stock',
@@ -583,6 +583,26 @@ export const FIELD_REQUISITIONS = [
     desc: 'Extracts $500 of In-Match Cash directly into your Persistent Personal Warehouse Bank mid-battle.'
   }
 ];
+
+function disposeWeaponViewModel(root) {
+  if (!root || typeof root.traverse !== 'function') return;
+  root.traverse((ch) => {
+    if (!ch.isMesh) return;
+    if (ch.geometry && !ch.geometry.userData?.shared) {
+      ch.geometry.dispose();
+    }
+    if (ch.material) {
+      if (Array.isArray(ch.material)) {
+        for (let i = 0; i < ch.material.length; i++) {
+          const m = ch.material[i];
+          if (m && !m.userData?.shared) m.dispose();
+        }
+      } else if (!ch.material.userData?.shared) {
+        ch.material.dispose();
+      }
+    }
+  });
+}
 
 export const GunsmithMethods = {
   syncTotalCash() {
@@ -3194,6 +3214,17 @@ export const GunsmithMethods = {
     const weaponIds = [primaryId, secondaryId, gadgetId, ...baseLoadout.slice(3)];
 
     const prevSlotIdx = this.currentSlotIndex || 0;
+    if (Array.isArray(this.slots)) {
+      for (let i = 0; i < this.slots.length; i++) {
+        const oldMesh = this.slots[i]?.mesh;
+        if (oldMesh) {
+          if (this.viewModelGroup && oldMesh.parent === this.viewModelGroup) {
+            this.viewModelGroup.remove(oldMesh);
+          }
+          disposeWeaponViewModel(oldMesh);
+        }
+      }
+    }
     this.slots = weaponIds.map((id, idx) => {
       const baseDef = WEAPON_DEFS[id];
       const isPrimary = idx === 0;

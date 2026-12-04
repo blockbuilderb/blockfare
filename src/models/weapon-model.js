@@ -18,7 +18,7 @@
 // ============================================================================
 
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../assets/textures.js?v=152';
+import { TEXTURES } from '../assets/textures.js?v=153';
 
 // Cached shared BLOCKY geometries & flat-shaded materials for 1st-person Operator Arms, Watch & Tactical Gloves
 // Matches 3rd-person blocky voxel-operator limb aesthetic (`soldier-model.js` BoxGeometry limbs, zero round noodle cylinders!)
@@ -143,9 +143,15 @@ export function updateFirstPersonArmShoulders(weaponMesh, overrideWeaponPos = nu
   }
   _ikWepMat.compose(_ikWepPos, weaponMesh.quaternion, _ikScaleOne);
 
+  const ud = weaponMesh.userData;
+  if (ud._cachedLeftArm === undefined) {
+    ud._cachedLeftArm = weaponMesh.getObjectByName('leftArmGroup') || null;
+    ud._cachedRightArm = weaponMesh.getObjectByName('rightArmGroup') || null;
+  }
+
   for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
     const isLeft = sideIdx === 0;
-    const arm = weaponMesh.getObjectByName(isLeft ? 'leftArmGroup' : 'rightArmGroup');
+    const arm = isLeft ? ud._cachedLeftArm : ud._cachedRightArm;
     if (!arm || !arm.visible || !arm.userData || !arm.userData.ikRefs) continue;
     const { forearm, sleeveFold, upperSleeve, elbowPad, wristRig, handGroup } = arm.userData.ikRefs;
 

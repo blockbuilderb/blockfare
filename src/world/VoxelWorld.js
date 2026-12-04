@@ -1,14 +1,14 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../assets/textures.js?v=152';
-import { VOXEL_SIZE, MAT_DEFS } from '../assets/voxel-materials.js?v=152';
-import { getMapDefinition } from '../maps/index.js?v=152';
-import { WEATHER, TERRAIN, MAT_HP, DISTANCES } from '../config.js?v=152';
-import { events, makeEventBridge } from '../events.js?v=152';
-import { TerrainGenerator } from './TerrainGenerator.js?v=152';
-import { BuildingFactory } from './BuildingFactory.js?v=152';
-import { ConquestSystem } from './ConquestSystem.js?v=152';
-import { ProjectileManager } from './ProjectileManager.js?v=152';
-import { WeatherSystem } from './WeatherSystem.js?v=152';
+import { TEXTURES } from '../assets/textures.js?v=153';
+import { VOXEL_SIZE, MAT_DEFS } from '../assets/voxel-materials.js?v=153';
+import { getMapDefinition } from '../maps/index.js?v=153';
+import { WEATHER, TERRAIN, MAT_HP, DISTANCES } from '../config.js?v=153';
+import { events, makeEventBridge } from '../events.js?v=153';
+import { TerrainGenerator } from './TerrainGenerator.js?v=153';
+import { BuildingFactory } from './BuildingFactory.js?v=153';
+import { ConquestSystem } from './ConquestSystem.js?v=153';
+import { ProjectileManager } from './ProjectileManager.js?v=153';
+import { WeatherSystem } from './WeatherSystem.js?v=153';
 
 export { VOXEL_SIZE, MAT_DEFS };
 
@@ -45,6 +45,23 @@ function disposeMaterialSafe(mat) {
     }
   } else if (!mat.userData?.shared) {
     mat.dispose();
+  }
+}
+
+function disposeObjectTree(root) {
+  if (!root) return;
+  if (typeof root.traverse === 'function') {
+    root.traverse((ch) => {
+      if (ch.isMesh || ch.isInstancedMesh || ch.isLine) {
+        if (ch.geometry && !ch.geometry.userData?.shared) ch.geometry.dispose();
+        disposeMaterialSafe(ch.material);
+        if (ch.isInstancedMesh) ch.dispose?.();
+      }
+    });
+  } else if (root.isMesh || root.isInstancedMesh || root.isLine) {
+    if (root.geometry && !root.geometry.userData?.shared) root.geometry.dispose();
+    disposeMaterialSafe(root.material);
+    if (root.isInstancedMesh) root.dispose?.();
   }
 }
 
@@ -1136,8 +1153,7 @@ export class VoxelWorld {
         const p = this.debrisParticles[i];
         if (p && p.mesh) {
           if (this.scene) this.scene.remove(p.mesh);
-          if (p.mesh.geometry && !p.mesh.geometry.userData?.shared) p.mesh.geometry.dispose();
-          disposeMaterialSafe(p.mesh.material);
+          disposeObjectTree(p.mesh);
         }
       }
       this.debrisParticles.length = 0;
@@ -1148,15 +1164,50 @@ export class VoxelWorld {
         const pr = this.projectiles[i];
         if (pr && pr.mesh) {
           if (this.scene) this.scene.remove(pr.mesh);
-          pr.mesh.traverse?.((ch) => {
-            if (ch.isMesh || ch.isLine) {
-              if (ch.geometry && !ch.geometry.userData?.shared) ch.geometry.dispose();
-              disposeMaterialSafe(ch.material);
-            }
-          });
+          disposeObjectTree(pr.mesh);
         }
       }
       this.projectiles.length = 0;
+    }
+
+    if (this.ammoCrates) {
+      for (let i = 0; i < this.ammoCrates.length; i++) {
+        const ac = this.ammoCrates[i];
+        if (ac && ac.mesh) {
+          if (this.scene) this.scene.remove(ac.mesh);
+          disposeObjectTree(ac.mesh);
+        }
+      }
+      this.ammoCrates.length = 0;
+    }
+
+    if (this.lootPacks) {
+      for (let i = 0; i < this.lootPacks.length; i++) {
+        const lp = this.lootPacks[i];
+        if (lp && lp.mesh) {
+          if (this.scene) this.scene.remove(lp.mesh);
+          disposeObjectTree(lp.mesh);
+        }
+        if (lp && lp.botRef && lp.botRef.lootPack === lp) {
+          lp.botRef.lootPack = null;
+        }
+      }
+      this.lootPacks.length = 0;
+    }
+
+    if (this.buildings) {
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (b && b.archMesh) {
+          if (this.scene) this.scene.remove(b.archMesh);
+          disposeObjectTree(b.archMesh);
+        }
+      }
+      this.buildings.length = 0;
+    }
+
+    if (this.buildingKeys) {
+      this.buildingKeys.length = 0;
     }
 
     if (this.flags) {
@@ -1173,26 +1224,14 @@ export class VoxelWorld {
         const obj = this._ownedWorldObjects[i];
         if (!obj) continue;
         if (this.scene && obj.parent === this.scene) this.scene.remove(obj);
-        obj.traverse?.((ch) => {
-          if (ch.isMesh || ch.isInstancedMesh || ch.isLine) {
-            if (ch.geometry && !ch.geometry.userData?.shared) ch.geometry.dispose();
-            disposeMaterialSafe(ch.material);
-            if (ch.isInstancedMesh) ch.dispose?.();
-          }
-        });
+        disposeObjectTree(obj);
       }
       this._ownedWorldObjects.length = 0;
     }
 
     if (this.skyCloudGroup) {
       if (this.scene) this.scene.remove(this.skyCloudGroup);
-      this.skyCloudGroup.traverse?.((ch) => {
-        if (ch.isInstancedMesh || ch.isMesh) {
-          if (ch.geometry && !ch.geometry.userData?.shared) ch.geometry.dispose();
-          disposeMaterialSafe(ch.material);
-          if (ch.isInstancedMesh) ch.dispose?.();
-        }
-      });
+      disposeObjectTree(this.skyCloudGroup);
       this.skyCloudGroup = null;
       this.skyCumulusMat = null;
       this.skyCirrusMat = null;
@@ -1204,11 +1243,20 @@ export class VoxelWorld {
     }
 
     this._heightmap = null;
+    this.containers = [];
+    this.climbableLadders = [];
+    this.elevatedPlatforms = [];
+    this.staticStructureBoxes = [];
     this.skyscraperHullBoxes = [];
+    this._spatialFootprintGrid = null;
     this._rayObstacleGrid = null;
+    this._rayGridPlatsRef = null;
+    this._rayGridHullsRef = null;
     this._rayGridPlatLen = -1;
     this._rayGridHullLen = -1;
     this._staticStructGrid = null;
+    this._staticStructGridRef = null;
+    this._staticStructGridLen = -1;
     this.voxels.clear();
   }
 
@@ -1223,8 +1271,9 @@ export class VoxelWorld {
     if (Array.isArray(this.projectiles)) {
       for (let i = 0; i < this.projectiles.length; i++) {
         const pr = this.projectiles[i];
-        if (pr?.mesh && this.scene) {
-          this.scene.remove(pr.mesh);
+        if (pr?.mesh) {
+          if (this.scene) this.scene.remove(pr.mesh);
+          disposeObjectTree(pr.mesh);
         }
       }
       this.projectiles.length = 0;
@@ -1232,8 +1281,9 @@ export class VoxelWorld {
     if (Array.isArray(this.debrisParticles)) {
       for (let i = 0; i < this.debrisParticles.length; i++) {
         const p = this.debrisParticles[i];
-        if (p?.mesh && this.scene) {
-          this.scene.remove(p.mesh);
+        if (p?.mesh) {
+          if (this.scene) this.scene.remove(p.mesh);
+          disposeObjectTree(p.mesh);
         }
       }
       this.debrisParticles.length = 0;
@@ -1265,38 +1315,52 @@ export class VoxelWorld {
     this.activeLaserDesignations = { US: null, RU: null };
     this.activeCasRequest = null;
 
-    // 2. Remove dropped enemy loot packs, Armory Keys, ammo crates & 3D skyscraper shells
+    // 2. Remove & dispose dropped enemy loot packs, Armory Keys, ammo crates & 3D skyscraper shells
+    const removedOwned = new Set();
     if (Array.isArray(this.lootPacks)) {
       for (let i = 0; i < this.lootPacks.length; i++) {
         const lp = this.lootPacks[i];
-        if (lp?.mesh && this.scene) this.scene.remove(lp.mesh);
+        if (lp?.mesh) {
+          if (this.scene) this.scene.remove(lp.mesh);
+          disposeObjectTree(lp.mesh);
+        }
+        if (lp?.botRef && lp.botRef.lootPack === lp) {
+          lp.botRef.lootPack = null;
+        }
       }
       this.lootPacks.length = 0;
     }
     if (Array.isArray(this.buildingKeys)) {
       for (let i = 0; i < this.buildingKeys.length; i++) {
         const bk = this.buildingKeys[i];
-        if (bk?.mesh && this.scene) this.scene.remove(bk.mesh);
+        if (bk?.mesh) {
+          if (this.scene) this.scene.remove(bk.mesh);
+          disposeObjectTree(bk.mesh);
+          removedOwned.add(bk.mesh);
+        }
       }
       this.buildingKeys.length = 0;
     }
     if (Array.isArray(this.ammoCrates)) {
       for (let i = 0; i < this.ammoCrates.length; i++) {
         const ac = this.ammoCrates[i];
-        if (ac?.mesh && this.scene) this.scene.remove(ac.mesh);
+        if (ac?.mesh) {
+          if (this.scene) this.scene.remove(ac.mesh);
+          disposeObjectTree(ac.mesh);
+          removedOwned.add(ac.mesh);
+        }
       }
       this.ammoCrates.length = 0;
+    }
+    if (removedOwned.size > 0 && Array.isArray(this._ownedWorldObjects)) {
+      this._ownedWorldObjects = this._ownedWorldObjects.filter((obj) => !removedOwned.has(obj));
     }
     if (Array.isArray(this.buildings)) {
       for (let i = 0; i < this.buildings.length; i++) {
         const b = this.buildings[i];
         if (b?.archMesh) {
           if (this.scene) this.scene.remove(b.archMesh);
-          b.archMesh.traverse?.((ch) => {
-            if (ch.isMesh && ch.geometry && !ch.geometry.userData?.shared) {
-              ch.geometry.dispose();
-            }
-          });
+          disposeObjectTree(b.archMesh);
         }
       }
     }
@@ -1332,12 +1396,19 @@ export class VoxelWorld {
     this.skyscraperHullBoxes = [];
     this._spatialFootprintGrid = null;
     this._rayObstacleGrid = null;
+    this._rayGridPlatsRef = null;
+    this._rayGridHullsRef = null;
     this._rayGridPlatLen = -1;
     this._rayGridHullLen = -1;
     this._staticStructGrid = null;
+    this._staticStructGridRef = null;
+    this._staticStructGridLen = -1;
     if (Array.isArray(this.climbableLadders)) {
       this.climbableLadders = this.climbableLadders.filter(
-        (lad) => lad && (lad.buildingId === null || lad.buildingId === undefined)
+        (lad) =>
+          lad &&
+          (lad.buildingId === null || lad.buildingId === undefined) &&
+          lad.label !== 'watchtower_ladder'
       );
     }
 
@@ -1346,7 +1417,7 @@ export class VoxelWorld {
     const isMedieval = this.era === 'medieval';
     const isJurassic = this.era === 'jurassic';
     if (!isJurassic) {
-      const bridgeZs = isMedieval ? [-400, 0, 400] : [-400, 0, 400];
+      const bridgeZs = [-400, 0, 400];
       for (const bz of bridgeZs) {
         const halfSpanZ = bz === 0 ? 17.4 : 7.4;
         const gzMin = Math.round((bz - halfSpanZ) / VOXEL_SIZE);
@@ -1362,10 +1433,18 @@ export class VoxelWorld {
       }
     }
     if (isMedieval && typeof this.buildMedievalCastlesAndFortifications === 'function') {
-      // Rebuild castle walls/keeps without duplicating static 3D terrain props
-      const prevScene = this.scene;
-      this.buildMedievalCastlesAndFortifications();
-      this.scene = prevScene;
+      // Rebuild destructible castle/village/windmill voxels without duplicating static 3D props
+      this.buildMedievalCastlesAndFortifications(true);
+      if (this.mapDef?.watchtowers) {
+        for (const [gx, gz] of this.mapDef.watchtowers) {
+          this.buildWatchtower(gx, gz);
+        }
+      }
+      if (this.mapDef?.ammoCrates) {
+        for (const [wx, wz] of this.mapDef.ammoCrates) {
+          this.addAmmoCrate(wx, wz);
+        }
+      }
     } else if (!isJurassic && this.mapDef) {
       const mapDef = this.mapDef;
       if (mapDef.buildings) {

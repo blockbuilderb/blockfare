@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=152';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=152';
+import { sound } from './audio.js?v=153';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=153';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=152';
+} from './assets/vehicle-defs.js?v=153';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=152';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=152';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=152';
-import { events, makeEventBridge } from './events.js?v=152';
+} from './models/vehicle-model.js?v=153';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=153';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=153';
+import { events, makeEventBridge } from './events.js?v=153';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=152';
+} from './core/StateMachines.js?v=153';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -364,7 +364,47 @@ const COLOR_VORTEX_WHITE = new THREE.Color(0xecf0f1);
 const COLOR_B2_CYAN = new THREE.Color(0x00d2d3);
 const COLOR_FLARE_GOLD = new THREE.Color(0xffd32a);
 const COLOR_MUZZLE_GOLD = new THREE.Color(0xffaa00);
+const COLOR_WRECK_SMOKE = new THREE.Color(0x2d3436);
 const _wingtipOffsetScratch = new THREE.Vector3();
+const _hitInvEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _hitInvQuat = new THREE.Quaternion();
+const _hitLocalScratch = new THREE.Vector3();
+const _vehTmpGrid = { gx: 0, gy: 0, gz: 0 };
+const _bumperLong = new Float64Array(7);
+const _bumperLat = new Float64Array(7);
+const HELI_SKID_OFFSETS = Object.freeze([
+  Object.freeze([1.5, 1.7]),
+  Object.freeze([-1.5, 1.7]),
+  Object.freeze([1.5, -1.7]),
+  Object.freeze([-1.5, -1.7])
+]);
+const AIR_COLLISION_UNIT_OFFSETS = Object.freeze([
+  Object.freeze([0, 0]),
+  Object.freeze([1, 0]),
+  Object.freeze([-1, 0]),
+  Object.freeze([0, 1]),
+  Object.freeze([0, -1])
+]);
+
+function disposeObject3D(root) {
+  if (!root || typeof root.traverse !== 'function') return;
+  root.traverse((obj) => {
+    if (obj.geometry && !obj.geometry.userData?.shared) {
+      obj.geometry.dispose();
+    }
+    const mat = obj.material;
+    if (mat) {
+      if (Array.isArray(mat)) {
+        for (let i = 0; i < mat.length; i++) {
+          const m = mat[i];
+          if (m && !m.userData?.shared) m.dispose();
+        }
+      } else if (!mat.userData?.shared) {
+        mat.dispose();
+      }
+    }
+  });
+}
 
 export class VehicleManager {
   constructor(scene, world) {
@@ -1743,6 +1783,40 @@ export class VehicleManager {
     this.activeWrecks.length = 0;
   }
 
+  dispose() {
+    this.clearAllWrecks();
+    if (Array.isArray(this.vehicles)) {
+      for (let i = 0; i < this.vehicles.length; i++) {
+        const v = this.vehicles[i];
+        if (!v) continue;
+        if (v.npcDriver) {
+          v.npcDriver.drivingVehicle = null;
+          v.npcDriver = null;
+        }
+        if (Array.isArray(v.aiPassengers)) {
+          for (let pi = 0; pi < v.aiPassengers.length; pi++) {
+            if (v.aiPassengers[pi]) v.aiPassengers[pi].ridingVehicle = null;
+          }
+          v.aiPassengers.length = 0;
+        }
+        if (Array.isArray(v.crewSeats)) v.crewSeats.fill(null);
+        v.driver = null;
+        if (v.mesh) {
+          if (this.scene) this.scene.remove(v.mesh);
+          disposeObject3D(v.mesh);
+        }
+      }
+      this.vehicles.length = 0;
+    }
+    this.pilotSupportRequests = { US: [], RU: [] };
+    this.boardableGroundByTeam.US.length = 0;
+    this.boardableGroundByTeam.RU.length = 0;
+    this.activeGroundTargetsByTeam.US.length = 0;
+    this.activeGroundTargetsByTeam.RU.length = 0;
+    this.activeAircraftByTeam.US.length = 0;
+    this.activeAircraftByTeam.RU.length = 0;
+  }
+
   /**
    * 100% Complete Round Reset for VehicleManager:
    * Removes burning wrecks & temporary ride/secret/requisition/emplacement vehicles, clears pilot
@@ -1788,8 +1862,9 @@ export class VehicleManager {
           idStr.startsWith('emplace_')
       );
       if (isTemporarySpawn) {
-        if (v.mesh && this.scene) {
-          this.scene.remove(v.mesh);
+        if (v.mesh) {
+          if (this.scene) this.scene.remove(v.mesh);
+          disposeObject3D(v.mesh);
         }
         this.vehicles.splice(i, 1);
         continue;
@@ -1828,6 +1903,10 @@ export class VehicleManager {
       v.b2LockedUntilKills = isRegularB2 && !this.isB2UnlockedForTeam(v.team);
       v.dead = Boolean(v.b2LockedUntilKills);
       v.respawnTimer = 0;
+      v._killCredited = false;
+      v.shotDownAttacker = null;
+      v.replacementTicketPaid = false;
+      v.replacementFundsPaid = false;
       v.isShotDown = false;
       v.isStalling = false;
       v.aiPilotActive = false;
@@ -3346,6 +3425,29 @@ export class VehicleManager {
     });
   }
 
+  _clearPlayerFromDestroyedVehicle(vehicle, driver) {
+    if (!driver) return;
+    if (Array.isArray(vehicle?.mesh?.userData?.cockpitCanopyParts)) {
+      for (const p of vehicle.mesh.userData.cockpitCanopyParts) {
+        if (p) p.visible = true;
+      }
+    }
+    if (vehicle) vehicle.driver = null;
+    driver.activeVehicle = null;
+    driver.vehicleSeatIndex = 0;
+    driver.sensorMode = 'OFF';
+    driver.nvgActive = false;
+    driver.aircraftLockTarget = null;
+    driver.aircraftLockProgress = 0;
+    driver.aircraftCcipPoint = null;
+    driver.aircraftLeadData = null;
+    driver.aircraftRadarGimbalExceeded = false;
+    if (driver.ccipMarkerMesh) driver.ccipMarkerMesh.visible = false;
+    if (driver._gunshipOrbitVisGroup) driver._gunshipOrbitVisGroup.visible = false;
+    if (driver._runwayAssistVisGroup) driver._runwayAssistVisGroup.visible = false;
+    if (driver.viewModelGroup) driver.viewModelGroup.visible = true;
+  }
+
   /**
    * Finalizes ground impact explosion for an aircraft that was shot down (`isShotDown = true`)
    * and spiraled into the terrain. If the pilot did NOT press [E] to eject before ground impact,
@@ -3425,12 +3527,25 @@ export class VehicleManager {
     );
     this.spawnVehicleWreck(vehicle);
 
+    // Clear crew seats, AI passengers, and any lingering NPC driver on crash impact
+    if (Array.isArray(vehicle.aiPassengers) && vehicle.aiPassengers.length > 0) {
+      for (const pax of vehicle.aiPassengers) {
+        if (pax) pax.ridingVehicle = null;
+      }
+      vehicle.aiPassengers.length = 0;
+    }
+    if (Array.isArray(vehicle.crewSeats)) {
+      vehicle.crewSeats.fill(null);
+    }
+    if (vehicle.npcDriver) {
+      vehicle.npcDriver.drivingVehicle = null;
+      vehicle.npcDriver = null;
+    }
+
     // If the pilot stayed inside the burning plane and failed to press [E] to eject before hitting the ground, they die on impact!
     if (vehicle.driver) {
       const driver = vehicle.driver;
-      vehicle.driver = null;
-      driver.activeVehicle = null;
-      if (driver.viewModelGroup) driver.viewModelGroup.visible = true;
+      this._clearPlayerFromDestroyedVehicle(vehicle, driver);
       events.emit('player:exited-vehicle', { vehicle, reason: 'crashed' });
       driver.pos.copy(vehicle.pos);
       driver.pos.y = this.world.getGroundHeightAt(driver.pos.x, driver.pos.z);
@@ -3837,7 +3952,7 @@ export class VehicleManager {
                   vehicle.eraBlocksIntact--;
                   this.world?.spawnDebris?.(
                     tmpVec3(vehicle.pos.x + fwdX * 2.6, vehicle.pos.y + 1.5, vehicle.pos.z + fwdZ * 2.6),
-                    new THREE.Color(0xff9f1a),
+                    COLOR_ERA_SPARK,
                     5
                   );
                 }
@@ -3854,7 +3969,7 @@ export class VehicleManager {
                   armorNote = `FRONT ERA REACTIVE BLOCK DETONATED (-52% DMG • ${vehicle.eraBlocksIntact} ERA LEFT)`;
                   this.world?.spawnDebris?.(
                     tmpVec3(vehicle.pos.x + fwdX * 2.6, vehicle.pos.y + 1.5, vehicle.pos.z + fwdZ * 2.6),
-                    new THREE.Color(0xff9f1a),
+                    COLOR_ERA_SPARK,
                     5
                   );
                 } else {
@@ -4098,18 +4213,18 @@ export class VehicleManager {
       const refPt = hitPoint || attackerPos;
       let partKey = 'engines';
       if (refPt && vehicle.pos) {
-        const invEuler = new THREE.Euler(
+        _hitInvEuler.set(
           vehicle.pitch || 0,
           vehicle.yaw || 0,
           vehicle.roll || 0,
           'YXZ'
         );
-        const invQuat = new THREE.Quaternion().setFromEuler(invEuler).invert();
-        const localHit = new THREE.Vector3(
+        _hitInvQuat.setFromEuler(_hitInvEuler).invert();
+        const localHit = _hitLocalScratch.set(
           refPt.x - vehicle.pos.x,
           refPt.y - vehicle.pos.y,
           refPt.z - vehicle.pos.z
-        ).applyQuaternion(invQuat);
+        ).applyQuaternion(_hitInvQuat);
 
         if (!hitPoint) {
           // Directional aspect estimation when hit by splash/SAM without exact mesh ray point
@@ -4532,7 +4647,7 @@ export class VehicleManager {
         sound.playMeleeSwing?.(distToListener, 0, true);
         this.world.spawnDebris(
           tmpVec3(vehicle.pos.x, vehicle.pos.y + 1.2, vehicle.pos.z),
-          new THREE.Color(0x8b4513),
+          COLOR_HORSE_DEBRIS,
           6
         );
       } else {
@@ -4554,14 +4669,7 @@ export class VehicleManager {
 
       if (vehicle.driver) {
         const driver = vehicle.driver;
-        if (Array.isArray(vehicle.mesh?.userData?.cockpitCanopyParts)) {
-          for (const p of vehicle.mesh.userData.cockpitCanopyParts) {
-            if (p) p.visible = true;
-          }
-        }
-        vehicle.driver = null;
-        driver.activeVehicle = null;
-        if (driver.viewModelGroup) driver.viewModelGroup.visible = true;
+        this._clearPlayerFromDestroyedVehicle(vehicle, driver);
         events.emit('player:exited-vehicle', { vehicle, reason: 'destroyed' });
         if (vehicle.isAircraft && typeof driver.activateParachuteEject === 'function') {
           driver.activateParachuteEject(vehicle.pos);
@@ -4927,7 +5035,7 @@ export class VehicleManager {
           w.smokeTimer = 0;
           this.world.spawnDebris(
             tmpVec3(w.pos.x, w.pos.y + 1.85, w.pos.z),
-            w.life > 8 ? COLOR_FIRE_ORANGE : new THREE.Color(0x2d3436),
+            w.life > 8 ? COLOR_FIRE_ORANGE : COLOR_WRECK_SMOKE,
             2
           );
         }
@@ -5633,8 +5741,13 @@ export class VehicleManager {
       // Sync unoccupied FOB Motorpool Bikes/ATVs & FOB Emplacements to the FOB's current faction owner!
       if (!v.driver && !v.npcDriver && !v.isAircraft && this.world?.flags) {
         if (v.fobFlagId) {
-          const fobFlag = this.world.flags.find((fl) => fl.id === v.fobFlagId);
-          if (fobFlag) v.team = fobFlag.owner || 'NEUTRAL';
+          const flagsArr = this.world.flags;
+          for (let fi = 0; fi < flagsArr.length; fi++) {
+            if (flagsArr[fi].id === v.fobFlagId) {
+              v.team = flagsArr[fi].owner || 'NEUTRAL';
+              break;
+            }
+          }
         } else if (v.isEmplacement || v.isWarehouseBike || v.type === 'bike' || v.type === 'atv') {
           for (let fi = 0; fi < this.world.flags.length; fi++) {
             const fl = this.world.flags[fi];
@@ -5673,7 +5786,8 @@ export class VehicleManager {
         const gCenter = this.world.worldToGrid(
           v.pos.x,
           this.world.getGroundHeightAt(v.pos.x, v.pos.z) + 0.5,
-          v.pos.z
+          v.pos.z,
+          _vehTmpGrid
         );
         const vUp1 = this.world.voxels.get(this.world.key(gCenter.gx, gCenter.gy + 1, gCenter.gz));
         const vUp2 = this.world.voxels.get(this.world.key(gCenter.gx, gCenter.gy + 2, gCenter.gz));
@@ -6444,14 +6558,12 @@ export class VehicleManager {
         const evaluateHullCandidate = (candX, candZ, allowCrush = true) => {
           const candGroundY = this.world.getGroundHeightAt(candX, candZ);
           if (v.type === 'warhorse') {
-            const horseCheckPts = [
-              [candX, candZ],
-              [candX + fwdX * 0.55, candZ + fwdZ * 0.55]
-            ];
             let maxClimb = 0;
-            for (const [hx, hz] of horseCheckPts) {
+            for (let hi = 0; hi < 2; hi++) {
+              const hx = hi === 0 ? candX : candX + fwdX * 0.55;
+              const hz = hi === 0 ? candZ : candZ + fwdZ * 0.55;
               const hGroundY = this.world.getGroundHeightAt(hx, hz);
-              const g = this.world.worldToGrid(hx, hGroundY + 0.65, hz);
+              const g = this.world.worldToGrid(hx, hGroundY + 0.65, hz, _vehTmpGrid);
               const v0 = this.world.voxels.get(this.world.key(g.gx, g.gy, g.gz));
               const v1 = this.world.voxels.get(this.world.key(g.gx, g.gy + 1, g.gz));
               const v2 = this.world.voxels.get(this.world.key(g.gx, g.gy + 2, g.gz));
@@ -6470,15 +6582,13 @@ export class VehicleManager {
             return { blocked: false, climbY: maxClimb };
           }
 
-          const bumperOffsets = [
-            [0, 0],
-            [halfL + 0.25, 0],
-            [halfL + 0.18, halfW * 0.88],
-            [halfL + 0.18, -halfW * 0.88],
-            [0, halfW * 0.92],
-            [0, -halfW * 0.92],
-            [-halfL * 0.65, 0]
-          ];
+          _bumperLong[0] = 0; _bumperLat[0] = 0;
+          _bumperLong[1] = halfL + 0.25; _bumperLat[1] = 0;
+          _bumperLong[2] = halfL + 0.18; _bumperLat[2] = halfW * 0.88;
+          _bumperLong[3] = halfL + 0.18; _bumperLat[3] = -halfW * 0.88;
+          _bumperLong[4] = 0; _bumperLat[4] = halfW * 0.92;
+          _bumperLong[5] = 0; _bumperLat[5] = -halfW * 0.92;
+          _bumperLong[6] = -halfL * 0.65; _bumperLat[6] = 0;
 
           let maxClimb = 0;
           const canClimbOneBlock =
@@ -6491,15 +6601,16 @@ export class VehicleManager {
             v.type === 'trex_mount' ||
             v.type === 'raptor_mount';
 
-          for (let i = 0; i < bumperOffsets.length; i++) {
-            const [longOff, latOff] = bumperOffsets[i];
+          for (let i = 0; i < 7; i++) {
+            const longOff = _bumperLong[i];
+            const latOff = _bumperLat[i];
             const checkX = candX + fwdX * longOff + rightX * latOff;
             const checkZ = candZ + fwdZ * longOff + rightZ * latOff;
             if (this.world.isInsideStaticStructure && this.world.isInsideStaticStructure(checkX, checkZ, 0.35)) {
               return { blocked: true, climbY: 0 };
             }
             const ptGroundY = this.world.getGroundHeightAt(checkX, checkZ);
-            const g = this.world.worldToGrid(checkX, ptGroundY + 0.65, checkZ);
+            const g = this.world.worldToGrid(checkX, ptGroundY + 0.65, checkZ, _vehTmpGrid);
             const v0 = this.world.voxels.get(this.world.key(g.gx, g.gy, g.gz));
             const v1 = this.world.voxels.get(this.world.key(g.gx, g.gy + 1, g.gz));
             const v2 = this.world.voxels.get(this.world.key(g.gx, g.gy + 2, g.gz));
@@ -6672,7 +6783,7 @@ export class VehicleManager {
           const rightZ = -Math.sin(v.yaw || 0);
           const sampleSupportY = (sx, sz) => {
             const gy = this.world.getGroundHeightAt(sx, sz);
-            const g = this.world.worldToGrid(sx, gy + 0.65, sz);
+            const g = this.world.worldToGrid(sx, gy + 0.65, sz, _vehTmpGrid);
             const v0 = this.world.voxels.get(this.world.key(g.gx, g.gy, g.gz));
             const v1 = this.world.voxels.get(this.world.key(g.gx, g.gy + 1, g.gz));
             if (v0 && !v1 && !v0.isProp) {
@@ -7125,7 +7236,7 @@ export class VehicleManager {
             p.targetVehicle = null;
             this.world.spawnDebris(
               tmpVec3(v.pos.x, v.pos.y - 1.5, v.pos.z),
-              new THREE.Color(v.aircraftRole === 'b2_spirit' ? 0x00d2d3 : 0xffd32a),
+              v.aircraftRole === 'b2_spirit' ? COLOR_B2_CYAN : COLOR_FLARE_GOLD,
               8
             );
             if (v.driver === player && player?.onAwardXp) {
@@ -7171,7 +7282,7 @@ export class VehicleManager {
         v.shotDownSmokeTimer = 0.06;
         this.world.spawnDebris(
           tmpVec3(v.pos.x, v.pos.y, v.pos.z),
-          new THREE.Color(Math.random() < 0.45 ? 0xff5252 : 0x2f3640),
+          Math.random() < 0.45 ? COLOR_SMOKE_RED : COLOR_SMOKE_DARK,
           3
         );
       }
@@ -7860,7 +7971,7 @@ export class VehicleManager {
         }
       }
       if (this.world.voxels && typeof this.world.worldToGrid === 'function') {
-        const g = this.world.worldToGrid(sx, terrY + 0.5, sz);
+        const g = this.world.worldToGrid(sx, terrY + 0.5, sz, _vehTmpGrid);
         const maxDy = Math.min(126, Math.max(8, Math.ceil((refMaxY - terrY) / 1.25)));
         for (let dy = 0; dy <= maxDy; dy++) {
           const vox = this.world.getVoxel
@@ -7879,14 +7990,8 @@ export class VehicleManager {
 
     let bestY = sampleColumn(wx, wz);
     if (sampleSkids) {
-      const offsets = [
-        [1.5, 1.7],
-        [-1.5, 1.7],
-        [1.5, -1.7],
-        [-1.5, -1.7]
-      ];
-      for (let i = 0; i < offsets.length; i++) {
-        const sy = sampleColumn(wx + offsets[i][0], wz + offsets[i][1]);
+      for (let i = 0; i < HELI_SKID_OFFSETS.length; i++) {
+        const sy = sampleColumn(wx + HELI_SKID_OFFSETS[i][0], wz + HELI_SKID_OFFSETS[i][1]);
         if (sy > bestY) bestY = sy;
       }
     }
@@ -7910,26 +8015,19 @@ export class VehicleManager {
     }
 
     if (this.world.voxels && typeof this.world.worldToGrid === 'function') {
-      const sampleOffsets = [
-        [0, 0],
-        [radius, 0],
-        [-radius, 0],
-        [0, radius],
-        [0, -radius]
-      ];
       const yMid = wy + 1.0;
       const yTop = wy + Math.max(1.8, height * 0.8);
-      for (let i = 0; i < sampleOffsets.length; i++) {
-        const sx = wx + sampleOffsets[i][0];
-        const sz = wz + sampleOffsets[i][1];
-        const g1 = this.world.worldToGrid(sx, yMid, sz);
+      for (let i = 0; i < AIR_COLLISION_UNIT_OFFSETS.length; i++) {
+        const sx = wx + AIR_COLLISION_UNIT_OFFSETS[i][0] * radius;
+        const sz = wz + AIR_COLLISION_UNIT_OFFSETS[i][1] * radius;
+        const g1 = this.world.worldToGrid(sx, yMid, sz, _vehTmpGrid);
         const v1 = this.world.getVoxel
           ? this.world.getVoxel(g1.gx, g1.gy, g1.gz)
           : this.world.voxels.get(this.world.key(g1.gx, g1.gy, g1.gz));
         if (v1 && !v1.isProp && yMid < (v1.maxY ?? yMid + 1.25) - 0.15) {
           return { isSkyscraper: false, voxel: v1, point: new THREE.Vector3(sx, yMid, sz) };
         }
-        const g2 = this.world.worldToGrid(sx, yTop, sz);
+        const g2 = this.world.worldToGrid(sx, yTop, sz, _vehTmpGrid);
         const v2 = this.world.getVoxel
           ? this.world.getVoxel(g2.gx, g2.gy, g2.gz)
           : this.world.voxels.get(this.world.key(g2.gx, g2.gy, g2.gz));
@@ -8797,6 +8895,7 @@ export class VehicleManager {
 
     const isGoingToDest = task.phase === 'EN_ROUTE_TO_DEST' || task.phase === 'ARRIVED_AT_DEST';
     const rawGoal = isGoingToDest ? task.destPos : task.pickupPos;
+    if (!rawGoal) return;
 
     // Route cleanly across the nearest bridge if crossing the central river (`|x| < 34`)
     let targetX = rawGoal.x;

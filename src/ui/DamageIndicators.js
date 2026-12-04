@@ -1,12 +1,16 @@
-import { events } from '../events.js?v=152';
+import { events } from '../events.js?v=153';
 
 export const DamageIndicators = {
   flashDamage(isArmorHit = false) {
+    if (!this.damageVignetteEl) return;
     this.damageVignetteEl.style.boxShadow = isArmorHit
       ? 'inset 0 0 95px rgba(243, 156, 18, 0.55)'
       : 'inset 0 0 120px rgba(231, 76, 60, 0.8)';
-    setTimeout(() => {
-      this.damageVignetteEl.style.boxShadow = this.player.bleeding
+    if (this._flashDmgTimeout) clearTimeout(this._flashDmgTimeout);
+    this._flashDmgTimeout = setTimeout(() => {
+      this._flashDmgTimeout = null;
+      if (!this.damageVignetteEl) return;
+      this.damageVignetteEl.style.boxShadow = this.player?.bleeding
         ? 'inset 0 0 85px rgba(192, 57, 43, 0.45)'
         : 'inset 0 0 110px rgba(220, 20, 20, 0)';
     }, 180);
@@ -28,10 +32,10 @@ export const DamageIndicators = {
       if (this._domCache) this._domCache.set('suppression-overlay', el);
     }
     const sup = this.player.suppressionLevel || 0;
-    if (sup > 0.05) {
-      el.style.opacity = String(Math.min(0.85, sup));
-    } else {
-      el.style.opacity = '0';
+    const opStr = sup > 0.05 ? String(Math.min(0.85, sup)) : '0';
+    if (el._lastOpacity !== opStr) {
+      el._lastOpacity = opStr;
+      el.style.opacity = opStr;
     }
   },
 
@@ -268,7 +272,6 @@ export const DamageIndicators = {
           const slot = this._dmgArcPool[i];
           if (slot && slot.visible) {
             slot.root.style.display = 'none';
-            slot.styleOpacity = '0';
             slot.visible = false;
           }
         }

@@ -121,6 +121,7 @@ export function parseStandardMidiBytes(input) {
         }
 
         if (status === 0xff) {
+          if (pos >= end) break;
           const metaType = bytes[pos++];
           const len = readVLQ();
           if (metaType === 0x51 && len === 3 && pos + 3 <= end) {
@@ -135,9 +136,11 @@ export function parseStandardMidiBytes(input) {
           const cmd = status & 0xf0;
           const ch = status & 0x0f;
           if (cmd === 0xc0 || cmd === 0xd0) {
+            if (pos >= end) break;
             const d1 = bytes[pos++] & 0x7f;
             if (cmd === 0xc0) rawEvents.push({ tick, type: 'program', channel: ch, program: d1 });
           } else {
+            if (pos + 1 >= end) break;
             const d1 = bytes[pos++] & 0x7f;
             const d2 = bytes[pos++] & 0x7f;
             if (cmd === 0x90 && d2 > 0) {
@@ -524,17 +527,21 @@ export class MidiSynthEngine {
     const ctx = this.sm?.ctx;
     const bus = this._ensureMusicBus();
     if (!ctx || !bus) return;
+    if (!Number.isFinite(note)) return;
 
-    const start = Math.max(ctx.currentTime, when);
-    const velNorm = Math.max(0.08, Math.min(1.0, velocity / 127));
+    const safeWhen = Number.isFinite(when) ? when : ctx.currentTime;
+    const start = Math.max(ctx.currentTime, safeWhen);
+    const safeVel = Number.isFinite(velocity) ? velocity : 96;
+    const velNorm = Math.max(0.08, Math.min(1.0, safeVel / 127));
 
     if (channel === 9) {
       this._triggerGmDrum(ctx, bus, note, velNorm, start);
       return;
     }
 
-    const freq = midiToFreq(note);
-    const dur = Math.max(0.06, Math.min(8.5, durationSec));
+    const freq = midiToFreq(Math.max(0, Math.min(127, note)));
+    const safeDur = Number.isFinite(durationSec) ? durationSec : 0.35;
+    const dur = Math.max(0.06, Math.min(8.5, safeDur));
 
     // Patch 38: Battlefield Industrial Saturated Sub-Bass
     if (program === 38 || program === 39) {

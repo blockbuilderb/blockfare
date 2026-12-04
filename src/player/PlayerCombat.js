@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=152';
+import { sound } from '../audio.js?v=153';
 import {
   DEV_OPTIONS,
   PLAYER,
@@ -9,22 +9,22 @@ import {
   DEPLOYABLES,
   getAllowedRoleIds,
   resolveRoleForEra
-} from '../config.js?v=152';
-import { events } from '../events.js?v=152';
+} from '../config.js?v=153';
+import { events } from '../events.js?v=153';
 import {
   WEAPON_DEFS,
   ATTACHMENT_CATALOG,
   createWeaponViewModel,
   getWeaponHipOffsetX
-} from '../weapons.js?v=152';
-import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=152';
+} from '../weapons.js?v=153';
+import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=153';
 import {
   evaluateMarksmanShot,
   computeBallisticSolution,
   syncActiveMarksmanTitle,
   saveMarksmanProfile,
   loadMarksmanProfile
-} from './MarksmanSystem.js?v=152';
+} from './MarksmanSystem.js?v=153';
 
 function markShared(asset) {
   if (asset) {
@@ -63,6 +63,26 @@ const _fletchMatUS = markShared(new THREE.MeshBasicMaterial({ color: 0xf5f6fa })
 const _fireConeMat = markShared(
   new THREE.MeshBasicMaterial({ color: 0xff5500, transparent: true, opacity: 0.9 })
 );
+
+function disposeViewModelTree(root) {
+  if (!root || typeof root.traverse !== 'function') return;
+  root.traverse((ch) => {
+    if (!ch.isMesh) return;
+    if (ch.geometry && !ch.geometry.userData?.shared) {
+      ch.geometry.dispose();
+    }
+    if (ch.material) {
+      if (Array.isArray(ch.material)) {
+        for (let i = 0; i < ch.material.length; i++) {
+          const m = ch.material[i];
+          if (m && !m.userData?.shared) m.dispose();
+        }
+      } else if (!ch.material.userData?.shared) {
+        ch.material.dispose();
+      }
+    }
+  });
+}
 
 const _hitArmorColor = new THREE.Color(0x48dbfb);
 const _hitHeadColor = new THREE.Color(0xff2222);
@@ -210,6 +230,8 @@ const _muzzleRight = new THREE.Vector3();
 const _muzzleUp = new THREE.Vector3();
 const _casingPos = new THREE.Vector3();
 const _casingVel = new THREE.Vector3();
+const _lrfOrigin = new THREE.Vector3();
+const _lrfDir = new THREE.Vector3();
 
 export const CombatMethods = {
   getActiveOpticType() {
@@ -482,6 +504,13 @@ export const CombatMethods = {
     const wepAtts = this.getWeaponAttachmentMap
       ? this.getWeaponAttachmentMap(weaponId)
       : this.equippedUpgrades;
+    const prevSlot0Mesh = this.slots?.[0]?.mesh;
+    if (prevSlot0Mesh) {
+      if (this.viewModelGroup && prevSlot0Mesh.parent === this.viewModelGroup) {
+        this.viewModelGroup.remove(prevSlot0Mesh);
+      }
+      disposeViewModelTree(prevSlot0Mesh);
+    }
     this.slots[0] = {
       def,
       clip: def.clipSize,
@@ -3414,9 +3443,9 @@ export const CombatMethods = {
    * otherwise fires along the sightline and automatically locks onto any enemy aircraft in front!
    */
   launchStingerMissile() {
-    const origin = this.camera.getWorldPosition(new THREE.Vector3());
+    const origin = this.camera.getWorldPosition(_lrfOrigin);
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(
-      this.camera.getWorldQuaternion(new THREE.Quaternion())
+      this.camera.getWorldQuaternion(_muzzleQuat)
     );
 
     let lockedTarget = this.stingerLockedTarget;
@@ -3557,13 +3586,16 @@ export const CombatMethods = {
 
     const prevClip = slot3.clip;
     const prevReserve = slot3.reserve;
-    if (slot3.mesh && this.viewModelGroup) {
-      this.viewModelGroup.remove(slot3.mesh);
+    if (slot3.mesh) {
+      if (this.viewModelGroup) {
+        this.viewModelGroup.remove(slot3.mesh);
+      }
+      disposeViewModelTree(slot3.mesh);
     }
 
     const custom = (this.weaponCustomizations && this.weaponCustomizations[targetId]) || {};
     const newMesh = createWeaponViewModel(newDef, this.team, custom);
-    newMesh.visible = this.activeSlot === 2 && !this.activeVehicle;
+    newMesh.visible = this.currentSlotIndex === 2 && !this.activeVehicle;
     if (this.viewModelGroup) {
       this.viewModelGroup.add(newMesh);
     }
@@ -3572,7 +3604,9 @@ export const CombatMethods = {
     slot3.mesh = newMesh;
     slot3.clip = Math.min(newDef.clipSize, Math.max(1, prevClip));
     slot3.reserve = Math.min(newDef.reserveAmmo, Math.max(2, prevReserve));
-    this.loadoutIds[2] = targetId;
+    if (Array.isArray(this.loadoutIds)) {
+      this.loadoutIds[2] = targetId;
+    }
 
     if (typeof this.onActionPopup === 'function') {
       this.onActionPopup(
@@ -3603,8 +3637,11 @@ export const CombatMethods = {
     const newDef = WEAPON_DEFS[targetId];
     if (!newDef) return false;
 
-    if (slot3.mesh && this.viewModelGroup) {
-      this.viewModelGroup.remove(slot3.mesh);
+    if (slot3.mesh) {
+      if (this.viewModelGroup) {
+        this.viewModelGroup.remove(slot3.mesh);
+      }
+      disposeViewModelTree(slot3.mesh);
     }
     const newMesh = createWeaponViewModel(newDef, this.team, {});
     if (this.currentSlotIndex === 2 && !this.activeVehicle && this.viewModelGroup) {
@@ -3664,8 +3701,8 @@ export const CombatMethods = {
   sampleLaserRangefinder(maxRange = 4500) {
     if (!this.world || !this.camera) return null;
     this.camera.updateMatrixWorld(true);
-    const origin = this.camera.getWorldPosition(new THREE.Vector3());
-    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+    const origin = this.camera.getWorldPosition(_lrfOrigin);
+    const dir = _lrfDir.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
 
     let bestDist = maxRange;
     let hitPoint = null;
@@ -3735,7 +3772,7 @@ export const CombatMethods = {
         const perpSq = vx * vx + vy * vy + vz * vz - proj * proj;
         if (perpSq <= hitR * hitR) {
           bestDist = proj;
-          hitPoint = v.pos.clone().add(new THREE.Vector3(0, 1.4, 0));
+          hitPoint = new THREE.Vector3(v.pos.x, v.pos.y + 1.4, v.pos.z);
           targetUnit = v;
           targetLabel = v.name ? v.name.split(' (')[0] : 'ENEMY VEHICLE';
           targetSpeedMps = Math.abs(v.forwardSpeed || 0);

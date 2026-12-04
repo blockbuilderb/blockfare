@@ -10,9 +10,9 @@
 // - Adaptive General MIDI Combat Soundtrack & Orchestral Stingers (MidiSynthEngine)
 // ============================================================================
 
-import { AUDIO_PACK, FLAT_AUDIO_PROFILES } from './audio-pack.js?v=152';
-import { AUDIO } from '../config.js?v=152';
-import { MidiSynthEngine } from './MidiSynthEngine.js?v=152';
+import { AUDIO_PACK, FLAT_AUDIO_PROFILES } from './audio-pack.js?v=153';
+import { AUDIO } from '../config.js?v=153';
+import { MidiSynthEngine } from './MidiSynthEngine.js?v=153';
 
 const AUDIO_STORAGE_KEY = 'bb_audio_settings_v1';
 const SPEED_OF_SOUND = AUDIO.SPEED_OF_SOUND_MPS || 343;
@@ -26,13 +26,16 @@ export class SoundManager {
     this.profiles = FLAT_AUDIO_PROFILES;
     this.buffers = new Map();
     this.loadingStarted = false;
-    this._lastWhizTime = 0;
-    this._lastExplosionTime = 0;
-    this._lastAutocannonImpactTime = 0;
-    this._lastSoldierVoiceTime = 0;
+    this._lastWhizTime = -Infinity;
+    this._lastExplosionTime = -Infinity;
+    this._lastAutocannonImpactTime = -Infinity;
+    this._lastSoldierVoiceTime = -Infinity;
+    this._lastBrrrtQueuedAt = -Infinity;
+    this._lastRwrToneAt = -Infinity;
     this._activeVoices = 0;
     this._sharedNoiseBuffer = null;
     this._sharedNoiseCtx = null;
+    this._warHornTimers = new Set();
 
     // Spatial Environment & Convolution Reverb State
     this._reverbNodes = null;
@@ -346,8 +349,18 @@ export class SoundManager {
     }
   }
 
+  _nowMs() {
+    return typeof performance !== 'undefined' ? performance.now() : Date.now();
+  }
+
   connectToReverbSend(sourceNode, sendAmount = 0.28, startTime = null) {
-    if (!this.ctx || !sourceNode || sendAmount <= 0.01 || this.volumes.reverbEnabled === false) {
+    if (
+      !this.ctx ||
+      !sourceNode ||
+      !Number.isFinite(sendAmount) ||
+      sendAmount <= 0.01 ||
+      this.volumes.reverbEnabled === false
+    ) {
       return null;
     }
     if (!this._reverbNodes || this._reverbCtx !== this.ctx) {
@@ -356,7 +369,7 @@ export class SoundManager {
     if (!this._reverbNodes) return null;
 
     const sendGain = this.ctx.createGain();
-    const t = startTime ?? this.ctx.currentTime;
+    const t = Number.isFinite(startTime) ? startTime : this.ctx.currentTime;
     sendGain.gain.setValueAtTime(Math.min(0.95, sendAmount), t);
     sourceNode.connect(sendGain);
     sendGain.connect(this._reverbNodes.sendInput);
@@ -505,12 +518,12 @@ export class SoundManager {
   }
 
   _bindOneShotCleanup(src, terminalNode, trackVoice = false, extraNode = null) {
-    if (!src) return;
+    if (!src) return () => {};
     if (trackVoice) {
       this._activeVoices++;
     }
     let cleaned = false;
-    src.onended = () => {
+    const cleanup = () => {
       if (cleaned) return;
       cleaned = true;
       if (trackVoice) {
@@ -530,17 +543,40 @@ export class SoundManager {
         src.disconnect();
       } catch (_) {}
     };
+    src.onended = cleanup;
+    return cleanup;
   }
 
-  _bindMultiShotCleanup(sources, terminalNode, trackVoice = false) {
-    let remaining = sources ? sources.length : 0;
-    if (remaining <= 0) return;
+  _bindMultiShotCleanup(sources, terminalNode, trackVoice = false, extraNode = null) {
+    const validSources = Array.isArray(sources) ? sources.filter(Boolean) : [];
+    let remaining = validSources.length;
+    if (remaining <= 0) return () => {};
     if (trackVoice) {
       this._activeVoices++;
     }
     let voiceDone = false;
-    for (let i = 0; i < sources.length; i++) {
-      const s = sources[i];
+    let terminalCleaned = false;
+    const cleanupTerminal = () => {
+      if (trackVoice && !voiceDone) {
+        voiceDone = true;
+        this._activeVoices = Math.max(0, this._activeVoices - 1);
+      }
+      if (!terminalCleaned) {
+        terminalCleaned = true;
+        if (extraNode) {
+          try {
+            extraNode.disconnect();
+          } catch (_) {}
+        }
+        if (terminalNode) {
+          try {
+            terminalNode.disconnect();
+          } catch (_) {}
+        }
+      }
+    };
+    for (let i = 0; i < validSources.length; i++) {
+      const s = validSources[i];
       let oneDone = false;
       s.onended = () => {
         if (oneDone) return;
@@ -550,18 +586,19 @@ export class SoundManager {
         } catch (_) {}
         remaining--;
         if (remaining <= 0) {
-          if (trackVoice && !voiceDone) {
-            voiceDone = true;
-            this._activeVoices = Math.max(0, this._activeVoices - 1);
-          }
-          if (terminalNode) {
-            try {
-              terminalNode.disconnect();
-            } catch (_) {}
-          }
+          cleanupTerminal();
         }
       };
     }
+    return () => {
+      for (let i = 0; i < validSources.length; i++) {
+        try {
+          validSources[i].disconnect();
+        } catch (_) {}
+      }
+      remaining = 0;
+      cleanupTerminal();
+    };
   }
 
   playProfile(
@@ -575,6 +612,13 @@ export class SoundManager {
     occluded = false
   ) {
     if (!this.ctx || !this.masterBus) return false;
+    if (!Number.isFinite(distance)) return false;
+    distance = Math.max(0, distance);
+    if (!Number.isFinite(pan)) pan = 0;
+    if (!Number.isFinite(startTimeOffset)) startTimeOffset = 0;
+    if (!Number.isFinite(volumeMult) || volumeMult <= 0) return false;
+    if (!Number.isFinite(pitchMult) || pitchMult <= 0) pitchMult = 1.0;
+
     const prof = this.profiles[profileKey] || this.profiles.rifle;
     if (!prof) return false;
 
@@ -600,8 +644,9 @@ export class SoundManager {
     const rate = Math.max(0.4, (prof.pitch || 1.0) * jitter * pitchMult);
 
     const dur = Math.min(buf.duration / rate, prof.maxDuration || 0.65);
+    if (!Number.isFinite(dur) || dur <= 0) return false;
     const fade = Math.min(dur * 0.55, prof.fadeOut || 0.12);
-    const fadeStart = Math.max(0.01, dur - fade);
+    const fadeStart = Math.max(0.001, Math.min(dur * 0.9, dur - fade));
 
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
@@ -646,9 +691,14 @@ export class SoundManager {
       reverbNode = this.connectToReverbSend(terminalNode, baseReverb * distWetBoost, now);
     }
 
-    this._bindOneShotCleanup(src, terminalNode, trackVoice, reverbNode);
-    src.start(now, 0, dur + 0.01);
-    src.stop(now + dur + 0.015);
+    const cleanup = this._bindOneShotCleanup(src, terminalNode, trackVoice, reverbNode);
+    try {
+      src.start(now, 0, dur + 0.01);
+      src.stop(now + dur + 0.015);
+    } catch (_) {
+      cleanup();
+      return false;
+    }
     return true;
   }
 
@@ -727,7 +777,8 @@ export class SoundManager {
     const catMult = this.getCategoryMult('weapons');
     if (catMult <= 0.01) return;
 
-    const t0 = this.ctx.currentTime + delaySec + Math.random() * 0.05;
+    const safeDelay = Number.isFinite(delaySec) ? Math.max(0, delaySec) : 0.24;
+    const t0 = this.ctx.currentTime + safeDelay + Math.random() * 0.05;
     if (isShell12G) {
       // Plastic/brass 12-gauge hull hollow bounce
       const osc = this.ctx.createOscillator();
@@ -787,7 +838,9 @@ export class SoundManager {
     this.init();
     if (!this.ctx || !this.masterBus) return;
     const maxDist = isCrossbow ? 62 : 48;
-    if (distance >= maxDist) return;
+    if (!Number.isFinite(distance) || distance >= maxDist) return;
+    distance = Math.max(0, distance);
+    if (!Number.isFinite(pan)) pan = 0;
     if (this._activeVoices > AUDIO.MAX_ACTIVE_VOICES && distance > 18) return;
 
     const catMult = this.getCategoryMult('weapons');
@@ -835,32 +888,42 @@ export class SoundManager {
     noiseSrc.connect(bp);
     bp.connect(whooshGain);
 
+    let cleanupMain = null;
+    let cleanupNoise = null;
     if (typeof this.ctx.createStereoPanner === 'function' && Math.abs(pan) > 0.01) {
       const panner = this.ctx.createStereoPanner();
       panner.pan.setValueAtTime(Math.max(-0.9, Math.min(0.9, pan)), now);
       stringGain.connect(panner);
       whooshGain.connect(panner);
       panner.connect(this.masterBus);
-      this._bindMultiShotCleanup([stringOsc, noiseSrc], panner, true);
+      cleanupMain = this._bindMultiShotCleanup([stringOsc, noiseSrc], panner, true);
     } else {
       stringGain.connect(this.masterBus);
       whooshGain.connect(this.masterBus);
-      this._bindOneShotCleanup(stringOsc, stringGain, true);
-      this._bindOneShotCleanup(noiseSrc, whooshGain, false);
+      cleanupMain = this._bindOneShotCleanup(stringOsc, stringGain, true);
+      cleanupNoise = this._bindOneShotCleanup(noiseSrc, whooshGain, false);
     }
 
     const noiseOffset = Math.random() * Math.max(0, 1.0 - whooshDur - 0.02);
-    stringOsc.start(now);
-    stringOsc.stop(now + (isCrossbow ? 0.1 : 0.125));
-    noiseSrc.start(now, noiseOffset, whooshDur);
-    noiseSrc.stop(now + whooshDur + 0.01);
+    try {
+      stringOsc.start(now);
+      stringOsc.stop(now + (isCrossbow ? 0.1 : 0.125));
+      noiseSrc.start(now, noiseOffset, whooshDur);
+      noiseSrc.stop(now + whooshDur + 0.01);
+    } catch (_) {
+      cleanupMain?.();
+      cleanupNoise?.();
+    }
   }
 
   playMeleeSwing(distance = 0, pan = 0, isHeavy = false) {
     this.init();
     if (!this.ctx || !this.masterBus) return;
     const maxDist = 28;
-    if (distance >= maxDist) return;
+    if (!Number.isFinite(distance) || distance >= maxDist) return;
+    distance = Math.max(0, distance);
+    if (!Number.isFinite(pan)) pan = 0;
+    if (this._activeVoices > AUDIO.MAX_ACTIVE_VOICES && distance > 12) return;
 
     const catMult = this.getCategoryMult('weapons');
     if (catMult <= 0.001) return;
@@ -910,7 +973,10 @@ export class SoundManager {
     this.init();
     if (!this.ctx || !this.masterBus) return;
     const maxDist = 42;
-    if (distance >= maxDist) return;
+    if (!Number.isFinite(distance) || distance >= maxDist) return;
+    distance = Math.max(0, distance);
+    if (!Number.isFinite(pan)) pan = 0;
+    if (this._activeVoices > AUDIO.MAX_ACTIVE_VOICES && distance > 12) return;
 
     const catMult = Math.max(0.25, this.getCategoryMult('weapons'));
     const distRatio = Math.min(1, Math.max(0, distance / maxDist));
@@ -984,9 +1050,11 @@ export class SoundManager {
     this.init();
     if (!this.ctx || !this.masterBus) return;
     const maxDist = kind === 'pain' ? 48 : 82;
-    if (distance >= maxDist) return;
+    if (!Number.isFinite(distance) || distance >= maxDist) return;
+    distance = Math.max(0, distance);
+    if (!Number.isFinite(pan)) pan = 0;
 
-    const nowPerf = performance.now();
+    const nowPerf = this._nowMs();
     const minCooldown = force ? 60 : distance < 16 ? 180 : 380;
     if (!force && nowPerf - (this._lastSoldierVoiceTime || 0) < minCooldown) return;
     this._lastSoldierVoiceTime = nowPerf;
@@ -1172,26 +1240,27 @@ export class SoundManager {
     hornFilter.connect(hornGain);
     hornGain.connect(this.masterBus);
     const revNode = this.connectToReverbSend(hornGain, 0.45, now);
-    this._bindMultiShotCleanup([hornOsc1, hornOsc2], hornGain, false);
-    if (revNode) {
-      setTimeout(() => {
-        try {
-          revNode.disconnect();
-        } catch (_) {}
-      }, Math.ceil((dur + 0.2) * 1000));
-    }
+    this._bindMultiShotCleanup([hornOsc1, hornOsc2], hornGain, false, revNode);
 
     hornOsc1.start(now);
     hornOsc2.start(now);
     hornOsc1.stop(now + dur + 0.02);
     hornOsc2.stop(now + dur + 0.02);
 
+    for (const id of this._warHornTimers) {
+      clearTimeout(id);
+    }
+    this._warHornTimers.clear();
+
     const voiceKind =
       mode === 'charge' ? 'battle_cry' : mode === 'defend' ? 'shield_wall' : 'retreat';
     [-0.45, 0.38, -0.15].forEach((p, idx) => {
-      setTimeout(() => {
+      const tid = setTimeout(() => {
+        this._warHornTimers.delete(tid);
         this.playMedievalSoldierVoice(voiceKind, 6 + idx * 4, p, true);
       }, 180 + idx * 115);
+      if (tid && typeof tid.unref === 'function') tid.unref();
+      this._warHornTimers.add(tid);
     });
   }
 
@@ -1256,6 +1325,9 @@ export class SoundManager {
   playGunshot(type = 'rifle', distance = 0, pan = 0, isSilenced = false, wepDef = null, occluded = false) {
     this.init();
     if (!this.ctx || !this.masterBus) return;
+    if (!Number.isFinite(distance)) return;
+    distance = Math.max(0, distance);
+    if (!Number.isFinite(pan)) pan = 0;
 
     // Strict Era Guard: In Medieval or Jurassic Era, NEVER play modern firearm gunshot sounds!
     const activeEra = (typeof window !== 'undefined' && (window.game?.world?.era || window.game?.activeEra)) || 'modern';
@@ -1265,12 +1337,13 @@ export class SoundManager {
     }
 
     if (this._activeVoices > AUDIO.MAX_ACTIVE_VOICES && distance > AUDIO.VOICE_CULL_DIST) return;
+    if (this._activeVoices > AUDIO.MAX_ACTIVE_VOICES * 2 && distance > 1) return;
 
     const catMult = this.getCategoryMult('weapons');
     if (catMult <= 0.001) return;
 
     if (distance <= 35) {
-      const wallMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const wallMs = this._nowMs();
       this._combatPulseUntilMs = Math.max(this._combatPulseUntilMs, wallMs + 6500);
     }
 
@@ -1291,13 +1364,17 @@ export class SoundManager {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(320, now);
       osc.frequency.exponentialRampToValueAtTime(68, now + 0.065);
-      gain.gain.setValueAtTime(0.24 * atten * catMult, now);
+      gain.gain.setValueAtTime(Math.max(0.0015, 0.24 * atten * catMult), now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.072);
       osc.connect(gain);
       gain.connect(this.masterBus);
-      this._bindOneShotCleanup(osc, gain, !playedSil);
-      osc.start(now);
-      osc.stop(now + 0.075);
+      const cleanup = this._bindOneShotCleanup(osc, gain, !playedSil);
+      try {
+        osc.start(now);
+        osc.stop(now + 0.075);
+      } catch (_) {
+        cleanup();
+      }
       return;
     }
 
@@ -1372,7 +1449,9 @@ export class SoundManager {
   playTankCannon(distance = 0, pan = 0) {
     this.init();
     if (!this.ctx || !this.masterBus) return;
-    if (distance >= AUDIO.TANK_CANNON_MAX_DIST) return;
+    if (!Number.isFinite(distance) || distance >= AUDIO.TANK_CANNON_MAX_DIST) return;
+    distance = Math.max(0, distance);
+    if (!Number.isFinite(pan)) pan = 0;
 
     const catMult = this.getCategoryMult('explosions');
     if (catMult <= 0.001) return;
@@ -1432,9 +1511,12 @@ export class SoundManager {
     if (!this.ctx || !this.masterBus) return;
     const catMult = this.getCategoryMult('explosions');
     if (catMult <= 0.001) return;
-    if (distance >= AUDIO.AUTOCANNON_IMPACT_MAX_DIST) return;
+    if (!Number.isFinite(distance) || distance >= AUDIO.AUTOCANNON_IMPACT_MAX_DIST) return;
+    distance = Math.max(0, distance);
+    if (!Number.isFinite(pan)) pan = 0;
+    if (!Number.isFinite(scale) || scale <= 0) scale = 0.5;
 
-    const nowPerf = performance.now();
+    const nowPerf = this._nowMs();
     if (nowPerf - this._lastAutocannonImpactTime < AUDIO.AUTOCANNON_COOLDOWN_MS && distance > 12) {
       return;
     }
@@ -1447,6 +1529,8 @@ export class SoundManager {
     if (!this.ctx || !this.masterBus) return;
     const catMult = this.getCategoryMult('explosions');
     if (catMult <= 0.001) return;
+    if (!Number.isFinite(distance)) return;
+    distance = Math.max(0, distance);
 
     const distRatio = Math.min(1, Math.max(0, distance / 420));
     const atten = Math.pow(1 - distRatio, 1.35);
@@ -1474,10 +1558,13 @@ export class SoundManager {
   playBulletWhiz(distance = 8, pan = 0) {
     this.init();
     if (!this.ctx || !this.masterBus) return;
+    if (!Number.isFinite(distance)) return;
+    distance = Math.max(0, distance);
+    if (!Number.isFinite(pan)) pan = 0;
     const catMult = this.getCategoryMult('weapons');
     if (catMult <= 0.001) return;
 
-    const nowPerf = performance.now();
+    const nowPerf = this._nowMs();
     if (nowPerf - this._lastWhizTime < AUDIO.WHIZ_COOLDOWN_MS) return;
     this._lastWhizTime = nowPerf;
     this._combatPulseUntilMs = Math.max(this._combatPulseUntilMs, nowPerf + 8500);
@@ -1494,7 +1581,7 @@ export class SoundManager {
     whipOsc.type = proximity > 0.55 ? 'sawtooth' : 'triangle';
     whipOsc.frequency.setValueAtTime(2800 + proximity * 1100, now);
     whipOsc.frequency.exponentialRampToValueAtTime(480, now + 0.095);
-    const whipAmp = (played ? 0.14 : 0.28) * volScale;
+    const whipAmp = Math.max(0.001, (played ? 0.14 : 0.28) * volScale);
     whipGain.gain.setValueAtTime(whipAmp, now);
     whipGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.1);
     whipOsc.connect(whipGain);
@@ -1534,6 +1621,10 @@ export class SoundManager {
   playExplosion(distance = 0, pan = 0, scale = 1.0) {
     this.init();
     if (!this.ctx || !this.masterBus) return;
+    if (!Number.isFinite(distance)) return;
+    distance = Math.max(0, distance);
+    if (!Number.isFinite(pan)) pan = 0;
+    if (!Number.isFinite(scale) || scale <= 0) scale = 1.0;
     const catMult = this.getCategoryMult('explosions');
     if (catMult <= 0.001) return;
 
@@ -1544,7 +1635,7 @@ export class SoundManager {
 
     const maxDist = AUDIO.EXPLOSION_MAX_DIST || 900;
     if (distance >= maxDist) return;
-    const nowPerf = performance.now();
+    const nowPerf = this._nowMs();
     if (nowPerf - this._lastExplosionTime < AUDIO.EXPLOSION_COOLDOWN_MS && distance > 18) return;
     this._lastExplosionTime = nowPerf;
     if (distance < 140) {
@@ -1747,11 +1838,14 @@ export class SoundManager {
   playDelayedA10Brrrt(distance = 0, pan = 0) {
     this.init();
     if (!this.ctx || !this.masterBus) return;
+    if (!Number.isFinite(distance) || distance > 1800) return;
+    distance = Math.max(0, distance);
+    if (!Number.isFinite(pan)) pan = 0;
     const catMult = this.getCategoryMult('weapons');
-    if (catMult <= 0.001 || distance > 1800) return;
+    if (catMult <= 0.001) return;
 
-    const nowPerf = performance.now();
-    if (nowPerf - (this._lastBrrrtQueuedAt || 0) < 380) return;
+    const nowPerf = this._nowMs();
+    if (nowPerf - this._lastBrrrtQueuedAt < 380) return;
     this._lastBrrrtQueuedAt = nowPerf;
 
     const speedOfSoundDelaySec = Math.min(3.2, Math.max(0, distance / SPEED_OF_SOUND));
@@ -1798,7 +1892,7 @@ export class SoundManager {
     }
 
     const revNode = this.connectToReverbSend(termNode, 0.45, startAt);
-    this._bindOneShotCleanup(oscLow, termNode, false, revNode);
+    this._bindMultiShotCleanup([oscLow, oscHarm], termNode, false, revNode);
     oscLow.start(startAt);
     oscHarm.start(startAt);
     oscLow.stop(startAt + dur + 0.02);
@@ -1813,8 +1907,8 @@ export class SoundManager {
 
     const isInbound = mode === 'missile_inbound';
     const minIntervalMs = isInbound ? 160 : 560;
-    const nowPerf = performance.now();
-    if (nowPerf - (this._lastRwrToneAt || 0) < minIntervalMs) return;
+    const nowPerf = this._nowMs();
+    if (nowPerf - this._lastRwrToneAt < minIntervalMs) return;
     this._lastRwrToneAt = nowPerf;
 
     const now = this.ctx.currentTime;
@@ -1859,17 +1953,18 @@ export class SoundManager {
   playCasePinTick(speedNorm = 0.5, isGoldTile = false) {
     this.init();
     if (!this.ctx || !this.masterBus) return;
+    const safeSpeed = Number.isFinite(speedNorm) ? Math.max(0, Math.min(1, speedNorm)) : 0.5;
     const catMult = Math.max(0.25, this.getCategoryMult('radio'));
     const now = this.ctx.currentTime;
 
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = isGoldTile ? 'sine' : 'triangle';
-    const baseFreq = isGoldTile ? 1480 : 940 + speedNorm * 380;
+    const baseFreq = isGoldTile ? 1480 : 940 + safeSpeed * 380;
     osc.frequency.setValueAtTime(baseFreq, now);
     osc.frequency.exponentialRampToValueAtTime(220, now + 0.032);
 
-    const vol = (0.11 + (1 - speedNorm) * 0.08) * catMult;
+    const vol = (0.11 + (1 - safeSpeed) * 0.08) * catMult;
     gain.gain.setValueAtTime(vol, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.036);
     osc.connect(gain);
@@ -1916,6 +2011,7 @@ export class SoundManager {
 
   playFallbackDryShot(vol = 0.35, distance = 0) {
     if (!this.ctx || !this.masterBus) return;
+    if (!Number.isFinite(vol) || vol <= 0) return;
     const catMult = this.getCategoryMult('weapons');
     if (catMult <= 0.001) return;
 
@@ -1929,7 +2025,7 @@ export class SoundManager {
     bp.type = 'bandpass';
     bp.frequency.value = distance > 40 ? 900 : 1400;
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(vol * 0.45 * catMult, now);
+    g.gain.setValueAtTime(Math.max(0.002, vol * 0.45 * catMult), now);
     g.gain.exponentialRampToValueAtTime(0.002, now + dur);
     src.connect(bp);
     bp.connect(g);
@@ -1946,7 +2042,9 @@ export class SoundManager {
   // ==========================================================================
   _ensureAircraftEngineGraph() {
     if (!this.ctx || !this.masterBus) return null;
-    if (this._airEngineNodes) return this._airEngineNodes;
+    if (this._airEngineNodes && this._airEngineCtx === this.ctx) return this._airEngineNodes;
+    this._airEngineCtx = this.ctx;
+    this._airParamCache = Object.create(null);
 
     const now = this.ctx.currentTime;
     const noiseBuf = this._createNoiseBuffer(2.0);
@@ -2063,6 +2161,7 @@ export class SoundManager {
 
   _setAirParam(param, key, target, now, tc) {
     if (!param) return;
+    if (!Number.isFinite(target) || !Number.isFinite(now) || !Number.isFinite(tc)) return;
     if (!this._airParamCache) this._airParamCache = Object.create(null);
     const prev = this._airParamCache[key];
     const tol = Math.max(0.0005, Math.abs(target) * 0.008);
@@ -2275,7 +2374,8 @@ export class SoundManager {
 
   _ensureGroundEngineGraph() {
     if (!this.ctx || !this.masterBus) return null;
-    if (this._groundEngineNodes) return this._groundEngineNodes;
+    if (this._groundEngineNodes && this._groundEngineCtx === this.ctx) return this._groundEngineNodes;
+    this._groundEngineCtx = this.ctx;
 
     const ctx = this.ctx;
     const noiseBuf = this._createNoiseBuffer(2.0);
@@ -2395,6 +2495,7 @@ export class SoundManager {
 
   _setGroundParam(audioParam, key, targetVal, now, timeConst = 0.055) {
     if (!audioParam || !this._groundEngineNodes) return;
+    if (!Number.isFinite(targetVal) || !Number.isFinite(now) || !Number.isFinite(timeConst)) return;
     const cache = this._groundEngineNodes.cache;
     const prev = cache[key];
     if (prev !== undefined && Math.abs(prev - targetVal) < 0.0015) return;

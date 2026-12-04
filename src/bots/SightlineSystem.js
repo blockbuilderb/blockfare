@@ -1,5 +1,5 @@
-import { BOT } from '../config.js?v=152';
-import { tmpVec3 } from '../utils/VectorPool.js?v=152';
+import { BOT } from '../config.js?v=153';
+import { tmpVec3 } from '../utils/VectorPool.js?v=153';
 
 /**
  * Multi-Ray "Vision Tube" Sightline Check:
@@ -79,22 +79,19 @@ export function hasClearSightline(bot, targetPos, checkFov = true, targetUnit = 
     }
   }
 
+  const dir = tmpVec3(dx / dist, dy / dist, dz / dist);
+  const rayLen = Math.max(0.5, dist - 0.55);
+
   // 2B. Persistent 3D Burning Vehicle Wreck physical cover occlusion check (20s post-destruction hull cover!)
   const vmRef =
     this.vehicleManager ||
     this.world?.vehicleManager ||
     (typeof window !== 'undefined' ? window.game?.vehicleManager : null);
   if (vmRef && typeof vmRef.raycastWreckCover === 'function') {
-    const dirNormX = dx / dist;
-    const dirNormY = dy / dist;
-    const dirNormZ = dz / dist;
-    if (vmRef.raycastWreckCover(eyePos, tmpVec3(dirNormX, dirNormY, dirNormZ), Math.max(0.5, dist - 0.55))) {
+    if (vmRef.raycastWreckCover(eyePos, dir, rayLen)) {
       return false;
     }
   }
-
-  const dir = tmpVec3(dx / dist, dy / dist, dz / dist);
-  const rayLen = Math.max(0.5, dist - 0.55);
 
   // 3. Center thick ray (0.22m radius padding blocks hairline cracks & diagonal wall seams)
   const centerHit = this.world.raycastVoxel(eyePos, dir, rayLen, 0.22);
@@ -148,6 +145,9 @@ export function canBotSeeTarget(bot, targetKey, targetPos, checkFov = true, targ
     cached.time = now;
     cached.exp = now + ttl;
   } else {
+    if (bot._losCache.size >= 64) {
+      bot._losCache.clear();
+    }
     bot._losCache.set(targetKey, { blocked: !vis, vis, stanceTag, time: now, exp: now + ttl });
   }
   return vis;

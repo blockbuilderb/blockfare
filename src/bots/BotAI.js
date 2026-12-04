@@ -1,9 +1,9 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=152';
-import { BOT } from '../config.js?v=152';
-import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=152';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=152';
-import { events } from '../events.js?v=152';
+import { sound } from '../audio.js?v=153';
+import { BOT } from '../config.js?v=153';
+import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=153';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=153';
+import { events } from '../events.js?v=153';
 
 const BACKBLAST_COLOR = new THREE.Color(0x95a5a6);
 
@@ -107,6 +107,58 @@ const WEDGE_FORMATION_SLOTS = [
   [-8.0, 5.2, 1]     // 8: Recon Marksman / Rear Overwatch
 ];
 
+const _squadOffsetOut = { offX: 0, offZ: 0, fireteam: 0 };
+const _squadTargetCounts = [];
+const TREBUCHET_STATION_OFFSETS = [
+  [-2.35, 1.9],
+  [2.35, 1.9],
+  [0, 3.1]
+];
+const DEFENDER_TACTIC_STYLES = ['ANCHOR_CROUCH', 'COVER_PEEK', 'ANCHOR_CROUCH'];
+const COMBAT_TACTIC_STYLES = ['ANCHOR_CROUCH', 'COVER_PEEK', 'ADVANCE_PAUSE', 'FLANK_RUSH', 'HOLD_STAND'];
+const ESCAPE_ANGLES = [0, Math.PI * 0.5, -Math.PI * 0.5, Math.PI, Math.PI * 0.25, -Math.PI * 0.25];
+const DETOUR_PROBE_DISTS = [2.1, 3.8, 5.6];
+const FAN_BASE_OFFSETS = [0.52, -0.52, 1.05, -1.05, 1.58, -1.58, 2.15, -2.15];
+
+function wrapAngleDiff(diff) {
+  if (!Number.isFinite(diff)) return 0;
+  let d = (diff + Math.PI) % (Math.PI * 2);
+  if (d < 0) d += Math.PI * 2;
+  return d - Math.PI;
+}
+
+function setBotDetourWaypoint(bot, x, z, timer) {
+  let wp = bot._detourBuf;
+  if (!wp) {
+    wp = { x, z, timer };
+    bot._detourBuf = wp;
+  } else {
+    wp.x = x;
+    wp.z = z;
+    wp.timer = timer;
+  }
+  bot._detourWaypoint = wp;
+}
+
+const _enemyScanCtx = {
+  mgr: null,
+  bot: null,
+  nearestDistSq: 0,
+  nearestEnemy: null
+};
+
+function _onEnemyScanCandidate(other, dSq2D) {
+  if (dSq2D >= _enemyScanCtx.nearestDistSq) return;
+  const bot = _enemyScanCtx.bot;
+  if (other.dead || other.downed || other.drivingVehicle || other.team === bot.team) return;
+  const dy = other.pos.y - bot.pos.y;
+  const dSq = dSq2D + dy * dy;
+  if (dSq < _enemyScanCtx.nearestDistSq && _enemyScanCtx.mgr.canBotSeeTarget(bot, other.id, other.pos, true, other)) {
+    _enemyScanCtx.nearestDistSq = dSq;
+    _enemyScanCtx.nearestEnemy = setBotEnemyRef(bot, other.pos, false, false, other);
+  }
+}
+
 function computeOrientedSquadOffset(bot, fwdX, fwdZ, spacingMode = 'FAN_OUT', urbanCorridor = false) {
   const slotIdx = (bot.squadMemberIndex || 0) % 9;
   const tpl = WEDGE_FORMATION_SLOTS[slotIdx] || WEDGE_FORMATION_SLOTS[1];
@@ -117,11 +169,10 @@ function computeOrientedSquadOffset(bot, fwdX, fwdZ, spacingMode = 'FAN_OUT', ur
   const rightOff = tpl[1] * scale * latCompress;
   const rightX = -fwdZ;
   const rightZ = fwdX;
-  return {
-    offX: fwdX * fwdOff + rightX * rightOff,
-    offZ: fwdZ * fwdOff + rightZ * rightOff,
-    fireteam: bot.role === 'SUPPORT' || bot.role === 'RECON' ? 0 : tpl[2]
-  };
+  _squadOffsetOut.offX = fwdX * fwdOff + rightX * rightOff;
+  _squadOffsetOut.offZ = fwdZ * fwdOff + rightZ * rightOff;
+  _squadOffsetOut.fireteam = bot.role === 'SUPPORT' || bot.role === 'RECON' ? 0 : tpl[2];
+  return _squadOffsetOut;
 }
 
 export function updateSquadSections(dt) {
@@ -137,7 +188,10 @@ export function updateSquadSections(dt) {
     if (sec.smokeCooldown > 0) sec.smokeCooldown = Math.max(0, sec.smokeCooldown - dt);
     if (
       sec.sharedEnemyUnit &&
-      (sec.sharedEnemyUnit.dead || sec.sharedEnemyUnit.downed || sec.contactTimer <= 0)
+      (sec.sharedEnemyUnit.dead ||
+        sec.sharedEnemyUnit.downed ||
+        sec.sharedEnemyUnit.drivingVehicle ||
+        sec.contactTimer <= 0)
     ) {
       sec.sharedEnemyUnit = null;
     }
@@ -156,7 +210,20 @@ export function updateSquadSections(dt) {
       continue;
     }
     const secIdx = Math.floor((b.squadMemberIndex || 0) / 9);
-    const secKey = `${b.team}_${b.squad || 'ALPHA'}_${secIdx}`;
+    const bSquad = b.squad || 'ALPHA';
+    let secKey = b._secKey;
+    if (
+      !secKey ||
+      b._secKeyTeam !== b.team ||
+      b._secKeySquad !== bSquad ||
+      b._secKeyIdx !== secIdx
+    ) {
+      secKey = `${b.team}_${bSquad}_${secIdx}`;
+      b._secKey = secKey;
+      b._secKeyTeam = b.team;
+      b._secKeySquad = bSquad;
+      b._secKeyIdx = secIdx;
+    }
     let sec = this.squadSections.get(secKey);
     if (!sec) {
       const hashChar = (b.squad || 'A').charCodeAt(0) + secIdx;
@@ -484,9 +551,14 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
     sc.life -= dt;
     if (sc.life <= 0) {
       this.scene.remove(sc.group);
+      if (sc.material && !sc.material.userData?.shared) {
+        sc.material.dispose();
+      }
       for (const p of sc.puffs) {
         if (p.geometry && !p.geometry.userData?.shared) p.geometry.dispose();
-        if (p.material && !p.material.userData?.shared) p.material.dispose();
+        if (p.material && p.material !== sc.material && !p.material.userData?.shared) {
+          p.material.dispose();
+        }
       }
       this.smokeClouds.splice(i, 1);
     } else {
@@ -494,8 +566,12 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
       const scale = 1.0 + progress * 1.15;
       sc.group.scale.set(scale, 1.0 + progress * 0.7, scale);
       const fade = sc.life < 2.0 ? (sc.life / 2.0) * 0.65 : 0.65;
-      for (const p of sc.puffs) {
-        p.material.opacity = fade;
+      if (sc.material) {
+        sc.material.opacity = fade;
+      } else {
+        for (const p of sc.puffs) {
+          p.material.opacity = fade;
+        }
       }
     }
   }
@@ -509,6 +585,39 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
     }
     if (this._garrisonAlertCooldown.RU > 0) {
       this._garrisonAlertCooldown.RU = Math.max(0, this._garrisonAlertCooldown.RU - dt);
+    }
+  }
+  // Decay Force Commander & Squad Leader order timers so expired orders release garrisons & respawn inheritance
+  if (this.commanderOrders) {
+    if (this.commanderOrders.US && typeof this.commanderOrders.US.timer === 'number') {
+      this.commanderOrders.US.timer -= dt;
+      if (this.commanderOrders.US.timer <= 0) this.commanderOrders.US = null;
+    }
+    if (this.commanderOrders.RU && typeof this.commanderOrders.RU.timer === 'number') {
+      this.commanderOrders.RU.timer -= dt;
+      if (this.commanderOrders.RU.timer <= 0) this.commanderOrders.RU = null;
+    }
+  }
+  if (this.squadOrders) {
+    const usSqOrders = this.squadOrders.US;
+    if (usSqOrders) {
+      for (const sqId in usSqOrders) {
+        const ord = usSqOrders[sqId];
+        if (ord && typeof ord.timer === 'number') {
+          ord.timer -= dt;
+          if (ord.timer <= 0) usSqOrders[sqId] = null;
+        }
+      }
+    }
+    const ruSqOrders = this.squadOrders.RU;
+    if (ruSqOrders) {
+      for (const sqId in ruSqOrders) {
+        const ord = ruSqOrders[sqId];
+        if (ord && typeof ord.timer === 'number') {
+          ord.timer -= dt;
+          if (ord.timer <= 0) ruSqOrders[sqId] = null;
+        }
+      }
     }
   }
 
@@ -581,11 +690,15 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
     playerInAircraft ? Math.max(1450, 380 * opticZoomMag) : 185 * opticZoomMag
   ) ** 2;
 
+  const frameNowMs = performance.now();
+
   for (let bIdx = 0; bIdx < this.bots.length; bIdx++) {
     const bot = this.bots[bIdx];
     bot._raycastsThisFrame = 0;
     const parts = bot.parts || bot.mesh.userData.parts;
-    bot.inPlayerSquad = bot.team === player.team && bot.squad === (player.squad || 'ALPHA');
+    bot.inPlayerSquad = Boolean(
+      player && bot.team === player.team && bot.squad === (player.squad || 'ALPHA')
+    );
 
     if (bot.spottedTimer > 0) {
       bot.spottedTimer = Math.max(0, bot.spottedTimer - dt);
@@ -615,6 +728,24 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
       if (bot.drivingVehicle) {
         if (bot.drivingVehicle.npcDriver === bot) bot.drivingVehicle.npcDriver = null;
         bot.drivingVehicle = null;
+      }
+      if (bot.ridingVehicle) {
+        if (Array.isArray(bot.ridingVehicle.aiPassengers)) {
+          const pIdx = bot.ridingVehicle.aiPassengers.indexOf(bot);
+          if (pIdx >= 0) bot.ridingVehicle.aiPassengers.splice(pIdx, 1);
+        }
+        bot.ridingVehicle = null;
+      }
+      if (bot._seekingVehicleRef) {
+        if (bot._seekingVehicleRef.claimedByBot === bot) bot._seekingVehicleRef.claimedByBot = null;
+        bot._seekingVehicleRef = null;
+      }
+      if (bot.parachuting || (bot.parachuteMesh && bot.parachuteMesh.visible)) {
+        bot.parachuting = false;
+        if (bot.parachuteMesh) bot.parachuteMesh.visible = false;
+      }
+      if (bot.assignedTrebuchet) {
+        bot.assignedTrebuchet = null;
       }
 
       // 3D Explosive Ragdoll Blast Flight & Ground Bounce for Beyond-Rescue ("Dead-Dead") Casualties!
@@ -710,7 +841,17 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
         bot._alreadyBledTicket = false;
         bot._losCache?.clear();
         bot.hp = bot.maxHp || BOT.HP;
-        bot.hasHelmet = true;
+        if (bot.limbHealth) {
+          bot.limbHealth.head = 100;
+          bot.limbHealth.thorax = 100;
+          bot.limbHealth.leftArm = 100;
+          bot.limbHealth.rightArm = 100;
+          bot.limbHealth.leftLeg = 100;
+          bot.limbHealth.rightLeg = 100;
+        }
+        bot.armFractured = false;
+        bot.legFractured = false;
+        bot.hasHelmet = !bot.isDinosaur;
         bot.armorHp = BOT.ARMOR_HP;
         bot.matchCash =
           bot.commandRank === 'COMMANDER'
@@ -729,7 +870,37 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
         bot.weaponReadyTimer = 0;
         bot.aimRaiseProgress = 0.25;
         bot.transitionState = 'ACTIVE';
-        parts.helmet.visible = true;
+        bot.isProne = false;
+        bot.proneAmount = 0;
+        bot.isCrouching = false;
+        bot.crouchAmount = 0;
+        bot.leanDir = 0;
+        bot.leanAmount = 0;
+        bot.suppressionLevel = 0;
+        bot.underFireTimer = 0;
+        bot.flinchTimer = 0;
+        bot.muzzleFlashTimer = 0;
+        bot.recoilKick = 0;
+        bot.autoRetreatTimer = 0;
+        bot.inShieldWall = false;
+        bot.healTarget = null;
+        bot._cachedEnemy = null;
+        bot._cachedArmorTarget = null;
+        bot._seekingVehicleRef = null;
+        bot._detourWaypoint = null;
+        bot._cachedSteerAngle = null;
+        bot._unstuckSlideTimer = 0;
+        bot._defendedFlagRef = null;
+        bot.inFriendlyForwardBase = false;
+        bot.assignedTrebuchet = null;
+        bot.parachuting = false;
+        if (bot.usingRpg) {
+          bot.usingRpg = false;
+          if (parts?.gunGroup && !bot.isDinosaur) parts.gunGroup.visible = true;
+          if (parts?.rpgShoulderGroup) parts.rpgShoulderGroup.visible = false;
+          if (parts?.rpgBackTube) parts.rpgBackTube.visible = true;
+        }
+        if (parts?.helmet && !bot.isDinosaur) parts.helmet.visible = true;
         bot.mesh.rotation.set(0, bot.yaw, 0);
         const spawnInfo = this.pickSpawnPosition(bot.team, bot.squad, true, bot.subFaction);
         bot.pos.copy(spawnInfo.pos);
@@ -905,9 +1076,11 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
           bot.rescuer.rescueState === 'APPROACH' ||
           bot.rescuer.rescueState === 'DRAG' ||
           bot.rescuer.rescueState === 'REVIVE');
-      const beingSavedByPlayer =
-        player.draggedBot === bot ||
-        (player.reviveTargetBot === bot && player.keys && player.keys['KeyF']);
+      const beingSavedByPlayer = Boolean(
+        player &&
+          (player.draggedBot === bot ||
+            (player.reviveTargetBot === bot && player.keys && player.keys['KeyF']))
+      );
       if (!beingSavedByBot && !beingSavedByPlayer) {
         bot.bleedOutTimer -= dt;
       }
@@ -981,14 +1154,9 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
       } else {
         const treb = bot.assignedTrebuchet;
         const slotIdx = bot.trebuchetCrewSlot || 0;
-        const stationOffsets = [
-          [-2.35, 1.9],
-          [2.35, 1.9],
-          [0, 3.1]
-        ];
-        const [ox, oz] = stationOffsets[slotIdx % stationOffsets.length];
-        const stationX = treb.pos.x + ox;
-        const stationZ = treb.pos.z + oz;
+        const stationOff = TREBUCHET_STATION_OFFSETS[slotIdx % TREBUCHET_STATION_OFFSETS.length];
+        const stationX = treb.pos.x + stationOff[0];
+        const stationZ = treb.pos.z + stationOff[1];
         const dxT = stationX - bot.pos.x;
         const dzT = stationZ - bot.pos.z;
         const distToStation = Math.hypot(dxT, dzT);
@@ -1016,10 +1184,8 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
               ? Math.min(gYt, bot.pos.y + 7.5 * dt)
               : gYt;
           const desYawT = Math.atan2(dxT, dzT);
-          let yDiffT = desYawT - (bot.yaw || 0);
-          while (yDiffT > Math.PI) yDiffT -= Math.PI * 2;
-          while (yDiffT < -Math.PI) yDiffT += Math.PI * 2;
-          bot.yaw = (bot.yaw || 0) + THREE.MathUtils.clamp(yDiffT, -5.2 * dt, 5.2 * dt);
+          const yDiffT = wrapAngleDiff(desYawT - (bot.yaw || 0));
+          bot.yaw = wrapAngleDiff((bot.yaw || 0) + THREE.MathUtils.clamp(yDiffT, -5.2 * dt, 5.2 * dt));
           bot.animPhase = (bot.animPhase || 0) + dt * Math.max(4.0, Math.hypot(bot.velX, bot.velZ) * 1.85);
         } else {
           // Crewman is at the Trebuchet winch / boulder sling: brake smoothly, face frame & crank the winch!
@@ -1028,10 +1194,8 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
           bot.pos.x += bot.velX * dt;
           bot.pos.z += bot.velZ * dt;
           const desYawT = Math.atan2(treb.pos.x - bot.pos.x, treb.pos.z - bot.pos.z);
-          let yDiffT = desYawT - (bot.yaw || 0);
-          while (yDiffT > Math.PI) yDiffT -= Math.PI * 2;
-          while (yDiffT < -Math.PI) yDiffT += Math.PI * 2;
-          bot.yaw = (bot.yaw || 0) + THREE.MathUtils.clamp(yDiffT, -5.2 * dt, 5.2 * dt);
+          const yDiffT = wrapAngleDiff(desYawT - (bot.yaw || 0));
+          bot.yaw = wrapAngleDiff((bot.yaw || 0) + THREE.MathUtils.clamp(yDiffT, -5.2 * dt, 5.2 * dt));
           bot.animPhase = (bot.animPhase || 0) + dt * 6.5;
           if (parts.upperBody && parts.weaponRig) {
             const crankWave = Math.sin(bot.animPhase);
@@ -1216,31 +1380,41 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
               Math.hypot(fl.pos.x - bot.pos.x, fl.pos.z - bot.pos.z) < distCurFlag * 0.62
           );
         if (!curFlag || (curFlag.owner === bot.team && !curFlag.contested) || hasMuchCloserNeutral) {
-          const candidateFlags = this.world.flags
-            .map((f, idx) => ({ f, idx }))
-            .filter((item) => item.f.owner !== bot.team || item.f.contested);
-          if (candidateFlags.length > 0) {
-            // Distribute squads across frontline unowned/contested flags weighted by distance & avoid all 6 squads piling onto 1 flag
-            const squadTargetingCounts = new Array(this.world.flags.length).fill(0);
-            const teamSLs = this.squadLeaders?.[bot.team] || {};
-            for (const sqKey of Object.keys(teamSLs)) {
+          // Distribute squads across frontline unowned/contested flags weighted by distance & avoid all squads piling onto 1 flag
+          const flagLen = this.world.flags.length;
+          _squadTargetCounts.length = flagLen;
+          for (let fi = 0; fi < flagLen; fi++) _squadTargetCounts[fi] = 0;
+          const teamSLs = this.squadLeaders?.[bot.team];
+          if (teamSLs) {
+            for (const sqKey in teamSLs) {
               if (sqKey === bot.squad) continue;
               const otherSl = teamSLs[sqKey];
-              if (otherSl && !otherSl.dead && typeof otherSl.targetFlagIndex === 'number') {
-                squadTargetingCounts[otherSl.targetFlagIndex] =
-                  (squadTargetingCounts[otherSl.targetFlagIndex] || 0) + 1;
+              if (
+                otherSl &&
+                !otherSl.dead &&
+                typeof otherSl.targetFlagIndex === 'number' &&
+                otherSl.targetFlagIndex >= 0 &&
+                otherSl.targetFlagIndex < flagLen
+              ) {
+                _squadTargetCounts[otherSl.targetFlagIndex]++;
               }
             }
-            candidateFlags.sort((a, b) => {
-              const dA =
-                Math.hypot(a.f.pos.x - bot.pos.x, a.f.pos.z - bot.pos.z) +
-                (squadTargetingCounts[a.idx] || 0) * 185;
-              const dB =
-                Math.hypot(b.f.pos.x - bot.pos.x, b.f.pos.z - bot.pos.z) +
-                (squadTargetingCounts[b.idx] || 0) * 185;
-              return dA - dB;
-            });
-            bot.targetFlagIndex = candidateFlags[0].idx;
+          }
+          let bestFlagIdx = -1;
+          let bestFlagScore = Infinity;
+          for (let fi = 0; fi < flagLen; fi++) {
+            const fl = this.world.flags[fi];
+            if (fl.owner === bot.team && !fl.contested) continue;
+            const score =
+              Math.hypot(fl.pos.x - bot.pos.x, fl.pos.z - bot.pos.z) +
+              _squadTargetCounts[fi] * 185;
+            if (score < bestFlagScore) {
+              bestFlagScore = score;
+              bestFlagIdx = fi;
+            }
+          }
+          if (bestFlagIdx >= 0) {
+            bot.targetFlagIndex = bestFlagIdx;
           }
         }
         const slFlag = this.world.flags[bot.targetFlagIndex];
@@ -1366,7 +1540,6 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
       }
     }
 
-    bot._raycastsThisFrame = 0;
     bot._armorScanTimer = (bot._armorScanTimer || 0) - dt;
     let nearestArmor = null;
     let nearestArmorDistSq = BOT.ENGAGE_RANGE_RPG_CHECK * BOT.ENGAGE_RANGE_RPG_CHECK;
@@ -1520,7 +1693,7 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
         distSqCam > 240 * 240 && offFrustum
           ? 0.58 + Math.random() * 0.34
           : 0.28 + Math.random() * 0.22;
-      if (!player.dead && !player.downed && player.team !== bot.team) {
+      if (player && !player.dead && !player.downed && player.team !== bot.team) {
         const dSq = bot.pos.distanceToSquared(player.pos);
         if (player.activeVehicle && !player.activeVehicle.dead) {
           const pVeh = player.activeVehicle;
@@ -1551,16 +1724,16 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
       const enemyTeam = bot.team === 'US' ? 'RU' : 'US';
       const enemyGrid = this.teamGrid && this.teamGrid[enemyTeam];
       if (enemyGrid) {
-        enemyGrid.forEachRingOrder(bot.pos.x, bot.pos.z, maxEngage, (other, dSq2D) => {
-          if (dSq2D >= nearestDistSq) return;
-          if (other.dead || other.downed || other.drivingVehicle || other.team === bot.team) return;
-          const dy = other.pos.y - bot.pos.y;
-          const dSq = dSq2D + dy * dy;
-          if (dSq < nearestDistSq && this.canBotSeeTarget(bot, other.id, other.pos, true, other)) {
-            nearestDistSq = dSq;
-            nearestEnemy = setBotEnemyRef(bot, other.pos, false, false, other);
-          }
-        });
+        _enemyScanCtx.mgr = this;
+        _enemyScanCtx.bot = bot;
+        _enemyScanCtx.nearestDistSq = nearestDistSq;
+        _enemyScanCtx.nearestEnemy = nearestEnemy;
+        enemyGrid.forEachRingOrder(bot.pos.x, bot.pos.z, maxEngage, _onEnemyScanCandidate);
+        nearestDistSq = _enemyScanCtx.nearestDistSq;
+        nearestEnemy = _enemyScanCtx.nearestEnemy;
+        _enemyScanCtx.mgr = null;
+        _enemyScanCtx.bot = null;
+        _enemyScanCtx.nearestEnemy = null;
       } else {
         const enemyList =
           this.aliveByTeam && this.aliveByTeam[enemyTeam] ? this.aliveByTeam[enemyTeam] : this.bots;
@@ -1626,10 +1799,12 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
     const targetFlag = this.world.flags[bot.targetFlagIndex];
     const goal = seekingVehicle
       ? tmpVec3Copy(seekingVehicle.pos)
-      : tmpVec3Copy(targetFlag.pos).add(bot.waypointOffset);
+      : targetFlag
+      ? tmpVec3Copy(targetFlag.pos).add(bot.waypointOffset)
+      : tmpVec3Copy(bot.pos);
 
     let hasDynamicGoal = false;
-    if (!seekingVehicle && bot.playerOrderTimer > 0 && !player.dead) {
+    if (!seekingVehicle && bot.playerOrderTimer > 0 && player && !player.dead) {
       if (bot.playerOrderMode === 'FOLLOW') {
         goal.copy(player.pos).add(bot.waypointOffset);
         hasDynamicGoal = true;
@@ -1789,7 +1964,7 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
       }
     }
 
-    if (bot.team === player.team && !player.dead && bot.chatCooldown <= 0 && this.globalCommsCooldown <= 0) {
+    if (player && bot.team === player.team && !player.dead && bot.chatCooldown <= 0 && this.globalCommsCooldown <= 0) {
       const distToPlayer = bot.pos.distanceTo(player.pos);
       if (distToPlayer <= 45 || bot.inPlayerSquad) {
         if (bot.playerOrderMode === 'RETREAT' || (bot.autoRetreatTimer || 0) > 0) {
@@ -1830,20 +2005,22 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
             nearestEnemy.pos.z - bot.pos.z
           );
           const eRole = nearestEnemy.unit && nearestEnemy.unit.role ? nearestEnemy.unit.role : 'INFANTRY';
-          const medievalCallouts = [
-            `⚔️ "FOR THE KING! CHARGE!" — Engaging enemy ${eRole} ${cDir} (${Math.round(Math.sqrt(nearestDistSq))}m)!`,
-            `🛡️ "SHIELD WALL! HOLD THE LINE!" — Enemy ${eRole} advancing ${cDir} (${Math.round(Math.sqrt(nearestDistSq))}m)!`,
-            `🏹 "ARCHERS, LOOSE!" — Target ${cDir} at ${Math.round(Math.sqrt(nearestDistSq))}m!`,
-            `⚔️ "STEEL AND BLOOD! BREAK THEIR RANKS!" — Clashing ${cDir} (${Math.round(Math.sqrt(nearestDistSq))}m)!`
-          ];
-          this.emitBotComms(
-            bot,
-            player,
-            isMedievalEra
-              ? medievalCallouts[Math.floor(Math.random() * medievalCallouts.length)]
-              : `Contact ${cDir}, ${Math.round(Math.sqrt(nearestDistSq))}m! Engaging enemy ${eRole}!`,
-            'COMBAT'
-          );
+          const distM = Math.round(Math.sqrt(nearestDistSq));
+          let combatMsg;
+          if (isMedievalEra) {
+            const pick = Math.floor(Math.random() * 4);
+            combatMsg =
+              pick === 0
+                ? `⚔️ "FOR THE KING! CHARGE!" — Engaging enemy ${eRole} ${cDir} (${distM}m)!`
+                : pick === 1
+                ? `🛡️ "SHIELD WALL! HOLD THE LINE!" — Enemy ${eRole} advancing ${cDir} (${distM}m)!`
+                : pick === 2
+                ? `🏹 "ARCHERS, LOOSE!" — Target ${cDir} at ${distM}m!`
+                : `⚔️ "STEEL AND BLOOD! BREAK THEIR RANKS!" — Clashing ${cDir} (${distM}m)!`;
+          } else {
+            combatMsg = `Contact ${cDir}, ${distM}m! Engaging enemy ${eRole}!`;
+          }
+          this.emitBotComms(bot, player, combatMsg, 'COMBAT');
         } else if (bot.playerOrderTimer > 0 && bot.playerOrderMode === 'FOLLOW' && distToPlayer < 16) {
           this.emitBotComms(
             bot,
@@ -1853,7 +2030,7 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
               : 'Right on your six Lead, watching your flank!',
             'ORDER'
           );
-        } else if (bot.pos.distanceTo(targetFlag.pos) < 24 && targetFlag.owner !== bot.team) {
+        } else if (targetFlag && bot.pos.distanceTo(targetFlag.pos) < 24 && targetFlag.owner !== bot.team) {
           this.emitBotComms(
             bot,
             player,
@@ -1932,26 +2109,44 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
           if (!alignedEastWestGate && !alignedNorthSouthGate) {
             // Pick the closest of the 4 Gatehouse Archways (West, East, North, South)
             const gateOffset = botInside ? -3.8 : 4.2;
-            const gates = [
-              { x: site.cx - (wallHalfX + gateOffset), z: site.cz }, // West Gate
-              { x: site.cx + (wallHalfX + gateOffset), z: site.cz }, // East Gate
-              { x: site.cx, z: site.cz - (wallHalfZ + gateOffset) }, // North Gate
-              { x: site.cx, z: site.cz + (wallHalfZ + gateOffset) }  // South Gate
-            ];
-            let bestGate = gates[0];
-            let bestScore = Infinity;
-            for (let g = 0; g < gates.length; g++) {
-              const gt = gates[g];
-              const dBot = Math.hypot(gt.x - bot.pos.x, gt.z - bot.pos.z);
-              const dGoal = Math.hypot(goal.x - gt.x, goal.z - gt.z);
-              const score = dBot + dGoal * 0.65;
-              if (score < bestScore) {
-                bestScore = score;
-                bestGate = gt;
-              }
+            const gX0 = site.cx - (wallHalfX + gateOffset);
+            const gZ0 = site.cz;
+            let bestGateX = gX0;
+            let bestGateZ = gZ0;
+            let bestScore =
+              Math.hypot(gX0 - bot.pos.x, gZ0 - bot.pos.z) +
+              Math.hypot(goal.x - gX0, goal.z - gZ0) * 0.65;
+
+            const gX1 = site.cx + (wallHalfX + gateOffset);
+            const s1 =
+              Math.hypot(gX1 - bot.pos.x, gZ0 - bot.pos.z) +
+              Math.hypot(goal.x - gX1, goal.z - gZ0) * 0.65;
+            if (s1 < bestScore) {
+              bestScore = s1;
+              bestGateX = gX1;
+              bestGateZ = gZ0;
             }
-            goal.x = bestGate.x;
-            goal.z = bestGate.z;
+
+            const gZ2 = site.cz - (wallHalfZ + gateOffset);
+            const s2 =
+              Math.hypot(site.cx - bot.pos.x, gZ2 - bot.pos.z) +
+              Math.hypot(goal.x - site.cx, goal.z - gZ2) * 0.65;
+            if (s2 < bestScore) {
+              bestScore = s2;
+              bestGateX = site.cx;
+              bestGateZ = gZ2;
+            }
+
+            const gZ3 = site.cz + (wallHalfZ + gateOffset);
+            const s3 =
+              Math.hypot(site.cx - bot.pos.x, gZ3 - bot.pos.z) +
+              Math.hypot(goal.x - site.cx, goal.z - gZ3) * 0.65;
+            if (s3 < bestScore) {
+              bestGateX = site.cx;
+              bestGateZ = gZ3;
+            }
+            goal.x = bestGateX;
+            goal.z = bestGateZ;
           }
           break;
         }
@@ -2010,11 +2205,9 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
           // Real-life & Tactical Shooter Entrenched Defender Stance:
           // Garrison & Forward Base defenders stay behind cover/sandbags (`ANCHOR_CROUCH` / `COVER_PEEK`)
           // instead of rushing out of the base perimeter!
-          const defStyles = ['ANCHOR_CROUCH', 'COVER_PEEK', 'ANCHOR_CROUCH'];
-          bot.tactic = defStyles[Math.floor(Math.random() * defStyles.length)];
+          bot.tactic = DEFENDER_TACTIC_STYLES[Math.floor(Math.random() * DEFENDER_TACTIC_STYLES.length)];
         } else if (Math.random() < 0.25) {
-          const styles = ['ANCHOR_CROUCH', 'COVER_PEEK', 'ADVANCE_PAUSE', 'FLANK_RUSH', 'HOLD_STAND'];
-          bot.tactic = styles[Math.floor(Math.random() * styles.length)];
+          bot.tactic = COMBAT_TACTIC_STYLES[Math.floor(Math.random() * COMBAT_TACTIC_STYLES.length)];
         }
       }
 
@@ -2026,6 +2219,7 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
           nearestEnemy.unit.spottedTimer = Math.max(nearestEnemy.unit.spottedTimer || 0, 6.0);
         }
         if (
+          player &&
           bot.team === player.team &&
           !player.dead &&
           this.globalCommsCooldown <= 0 &&
@@ -2297,7 +2491,7 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
         bot.playerOrderTimer > 0 && (bot.playerOrderMode === 'FOLLOW' || bot.playerOrderMode === 'HOLD');
       const isCloseMode = bot.spacingMode === 'STAY_CLOSE';
       const anchorCenter =
-        bot.playerOrderMode === 'HOLD' ? bot.playerOrderPos : player.pos;
+        bot.playerOrderMode === 'HOLD' ? bot.playerOrderPos : player ? player.pos : null;
       const distToAnchor =
         isFollowOrHold && anchorCenter ? Math.hypot(bot.pos.x - anchorCenter.x, bot.pos.z - anchorCenter.z) : 999;
       const distToSL =
@@ -2495,16 +2689,15 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
           bot._unstuckDirX = rx / rLen;
           bot._unstuckDirZ = rz / rLen;
           bot._unstuckSlideTimer = Math.min(1.25, Math.max(0.28, rLen / 4.2));
-          bot._detourWaypoint = { x: pushedOut.x, z: pushedOut.z, timer: 2.4 };
+          setBotDetourWaypoint(bot, pushedOut.x, pushedOut.z, 2.4);
         }
       }
 
       // Check if soldier's center head/chest column overlaps a wall voxel; slide smoothly outward via velocity!
       const gCenterHead = this.world.worldToGrid(bot.pos.x, bot.pos.y + 1.75, bot.pos.z);
       if (this.world.voxels.has(this.world.key(gCenterHead.gx, gCenterHead.gy, gCenterHead.gz))) {
-        const escapeAngles = [0, Math.PI * 0.5, -Math.PI * 0.5, Math.PI, Math.PI * 0.25, -Math.PI * 0.25];
-        for (let aIdx = 0; aIdx < escapeAngles.length; aIdx++) {
-          const ang = (bot.yaw || 0) + Math.PI + escapeAngles[aIdx];
+        for (let aIdx = 0; aIdx < ESCAPE_ANGLES.length; aIdx++) {
+          const ang = (bot.yaw || 0) + Math.PI + ESCAPE_ANGLES[aIdx];
           const ux = Math.sin(ang);
           const uz = Math.cos(ang);
           const tx = bot.pos.x + ux * 1.85;
@@ -2514,7 +2707,7 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
             bot._unstuckDirX = ux;
             bot._unstuckDirZ = uz;
             bot._unstuckSlideTimer = 0.45;
-            bot._detourWaypoint = { x: tx, z: tz, timer: 2.0 };
+            setBotDetourWaypoint(bot, tx, tz, 2.0);
             break;
           }
         }
@@ -2585,7 +2778,8 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
           if (Array.isArray(this.world.buildings)) {
             let hitBld = null;
             const sGrid = this.world._spatialFootprintGrid;
-            for (const stepDist of [2.1, 3.8, 5.6]) {
+            for (let pi = 0; pi < DETOUR_PROBE_DISTS.length; pi++) {
+              const stepDist = DETOUR_PROBE_DISTS[pi];
               const px = bot.pos.x + Math.sin(baseAngle) * stepDist;
               const pz = bot.pos.z + Math.cos(baseAngle) * stepDist;
               if (sGrid) {
@@ -2629,16 +2823,13 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
 
             if (hitBld) {
               const pad = 3.35;
-              const corners = [
-                [hitBld.minWx - pad, hitBld.minWz - pad],
-                [hitBld.maxWx + pad, hitBld.minWz - pad],
-                [hitBld.minWx - pad, hitBld.maxWz + pad],
-                [hitBld.maxWx + pad, hitBld.maxWz + pad]
-              ];
-              let bestCorner = null;
+              let bestCornerX = 0;
+              let bestCornerZ = 0;
+              let hasBestCorner = false;
               let bestCornerCost = Infinity;
               for (let ci = 0; ci < 4; ci++) {
-                const [cx, cz] = corners[ci];
+                const cx = (ci & 1) === 0 ? hitBld.minWx - pad : hitBld.maxWx + pad;
+                const cz = ci < 2 ? hitBld.minWz - pad : hitBld.maxWz + pad;
                 const dBot = Math.hypot(cx - bot.pos.x, cz - bot.pos.z);
                 if (dBot < 1.5) continue;
                 // Reject corners where the midpoint from bot -> corner cuts right through this building's interior!
@@ -2654,16 +2845,19 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
                 const cost = dBot + dGoal * 0.88;
                 if (cost < bestCornerCost && !this.isPointBlocked(cx, bot.pos.y, cz, 0.2)) {
                   bestCornerCost = cost;
-                  bestCorner = [cx, cz];
+                  bestCornerX = cx;
+                  bestCornerZ = cz;
+                  hasBestCorner = true;
                 }
               }
-              if (bestCorner) {
-                bot._detourWaypoint = {
-                  x: bestCorner[0],
-                  z: bestCorner[1],
-                  timer: Math.min(7.0, Math.max(2.6, Math.hypot(bestCorner[0] - bot.pos.x, bestCorner[1] - bot.pos.z) / 2.2))
-                };
-                const ang = Math.atan2(bestCorner[0] - bot.pos.x, bestCorner[1] - bot.pos.z);
+              if (hasBestCorner) {
+                setBotDetourWaypoint(
+                  bot,
+                  bestCornerX,
+                  bestCornerZ,
+                  Math.min(7.0, Math.max(2.6, Math.hypot(bestCornerX - bot.pos.x, bestCornerZ - bot.pos.z) / 2.2))
+                );
+                const ang = Math.atan2(bestCornerX - bot.pos.x, bestCornerZ - bot.pos.z);
                 bot._cachedSteerAngle = ang;
                 bot.avoidanceTimer = Math.max(bot.avoidanceTimer || 0, 1.4);
                 foundDetour = true;
@@ -2673,19 +2867,10 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
 
           if (!foundDetour) {
             const sign = bot.avoidanceSign || 1;
-            const fanOffsets = [
-              0.52 * sign,
-              -0.52 * sign,
-              1.05 * sign,
-              -1.05 * sign,
-              1.58 * sign,
-              -1.58 * sign,
-              2.15 * sign,
-              -2.15 * sign
-            ];
             let chosenAngle = baseAngle + 1.58 * sign;
-            for (let fIdx = 0; fIdx < fanOffsets.length; fIdx++) {
-              const testAngle = baseAngle + fanOffsets[fIdx];
+            for (let fIdx = 0; fIdx < FAN_BASE_OFFSETS.length; fIdx++) {
+              const offset = FAN_BASE_OFFSETS[fIdx] * sign;
+              const testAngle = baseAngle + offset;
               const nearClear = !this.isPointBlocked(
                 bot.pos.x + Math.sin(testAngle) * 2.35,
                 bot.pos.y,
@@ -2695,7 +2880,7 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
               if (nearClear) {
                 chosenAngle = testAngle;
                 if (bot.avoidanceTimer <= 0) {
-                  bot.avoidanceSign = Math.sign(fanOffsets[fIdx]) || 1;
+                  bot.avoidanceSign = Math.sign(offset) || 1;
                   bot.avoidanceTimer = 1.6;
                 }
                 break;
@@ -2753,7 +2938,7 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
 
     // AI Mounted Knight Cavalry Trample: Warhorses charging at canter/gallop (>= 4.8 m/s) run over enemy foot soldiers!
     if (bot.isMountedKnight && actualSpeed >= 4.8) {
-      const nowMs = performance.now();
+      const nowMs = frameNowMs;
       const moveDirX = bot.velX / actualSpeed;
       const moveDirZ = bot.velZ / actualSpeed;
       const trampleDmg = Math.round(THREE.MathUtils.clamp(45 + actualSpeed * 10.5, 65, 145));
@@ -2925,11 +3110,12 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
             if (dLen > 0.25) {
               const ux = dxD / dLen;
               const uz = dzD / dLen;
-              bot._detourWaypoint = {
-                x: detourX,
-                z: detourZ,
-                timer: Math.min(5.5, Math.max(1.8, dLen / 3.2))
-              };
+              setBotDetourWaypoint(
+                bot,
+                detourX,
+                detourZ,
+                Math.min(5.5, Math.max(1.8, dLen / 3.2))
+              );
               bot._cachedSteerAngle = Math.atan2(ux, uz);
               // Smooth velocity steer away from obstruction (never teleports `bot.pos`!)
               bot._unstuckDirX = ux;
@@ -3043,9 +3229,7 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
       const dz = nearestEnemy.pos.z - bot.pos.z;
       const horizDist = Math.max(1, Math.hypot(dx, dz));
       const desiredYaw = Math.atan2(dx, dz);
-      let diff = desiredYaw - bot.yaw;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
+      const diff = wrapAngleDiff(desiredYaw - bot.yaw);
 
       // Realistic Angular Turn Velocity Cap (rad/s) — prevents instant 180-degree snap turns!
       // Entrenched Forward Base defenders have +30% faster sector tracking from prepared positions!
@@ -3057,7 +3241,7 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
             : BOT.TURN_RATE_NORMAL;
       const maxTurnRate = bot.inFriendlyForwardBase ? baseTurnRate * 1.3 : baseTurnRate;
       const maxTurnStep = maxTurnRate * dt;
-      bot.yaw += THREE.MathUtils.clamp(diff, -maxTurnStep, maxTurnStep);
+      bot.yaw = wrapAngleDiff(bot.yaw + THREE.MathUtils.clamp(diff, -maxTurnStep, maxTurnStep));
 
       const remainingDiff = Math.abs(diff) - Math.min(Math.abs(diff), maxTurnStep);
       const targetPitch = THREE.MathUtils.clamp(-Math.atan2(dy, horizDist), -0.55, 0.55);
@@ -3109,18 +3293,14 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
       bot.aimPitch *= 0.9;
       if (actualSpeed > 0.25) {
         const desiredYaw = Math.atan2(bot.velX, bot.velZ);
-        let diff = desiredYaw - bot.yaw;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
+        const diff = wrapAngleDiff(desiredYaw - bot.yaw);
         const maxMoveTurn = (isGettingUp || isEquippingWeapon ? 2.0 : 2.8) * dt;
-        bot.yaw += THREE.MathUtils.clamp(diff, -maxMoveTurn, maxMoveTurn);
+        bot.yaw = wrapAngleDiff(bot.yaw + THREE.MathUtils.clamp(diff, -maxMoveTurn, maxMoveTurn));
       } else if (typeof bot._idleWatchYaw === 'number') {
         // Gentle calm sector scanning when standing/kneeling on base watch (zero twitch!)
-        let diff = bot._idleWatchYaw - bot.yaw;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
+        const diff = wrapAngleDiff(bot._idleWatchYaw - bot.yaw);
         const maxIdleTurn = 1.15 * dt;
-        bot.yaw += THREE.MathUtils.clamp(diff, -maxIdleTurn, maxIdleTurn);
+        bot.yaw = wrapAngleDiff(bot.yaw + THREE.MathUtils.clamp(diff, -maxIdleTurn, maxIdleTurn));
       }
     }
 
@@ -3132,9 +3312,7 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
     let walkDirSign = 1;
     if (actualSpeed > 0.25) {
       const velAngle = Math.atan2(bot.velX, bot.velZ);
-      let relAngle = velAngle - bot.yaw;
-      while (relAngle > Math.PI) relAngle -= Math.PI * 2;
-      while (relAngle < -Math.PI) relAngle += Math.PI * 2;
+      let relAngle = wrapAngleDiff(velAngle - bot.yaw);
       if (Math.abs(relAngle) > Math.PI * 0.62) {
         walkDirSign = -1;
         relAngle += relAngle > 0 ? -Math.PI : Math.PI;
@@ -3240,7 +3418,7 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
       parts.rightLeg.rotation.z = 0;
       // Standing OR True Asymmetric One-Knee-on-the-Ground Marksmanship Pose:
       // Left leg planted forward at ~90° bracing the lead arm; right thigh vertical & right shin bent 90° flat on ground!
-      const idleBreath = Math.sin(performance.now() * 0.0024 + bIdx * 1.7) * 0.012;
+      const idleBreath = Math.sin(frameNowMs * 0.0024 + bIdx * 1.7) * 0.012;
       parts.leftLeg.rotation.x = THREE.MathUtils.lerp(
         parts.leftLeg.rotation.x,
         -cr * 1.18,
@@ -3286,6 +3464,19 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
     parts.upperBody.rotation.y = isSprintingOut ? Math.sin(bot.animPhase) * 0.1 : 0;
     parts.upperBody.rotation.z = -bot.leanAmount * 0.24 * (1 - pr);
 
+    // Dynamic Cape / Cloak Billow & Sprint Sway (zero cost if soldier has no cape)
+    if (parts.capePivot && !parts.capeIsRigid) {
+      const targetCapeSway =
+        pr > 0.35
+          ? 0.05
+          : 0.06 + Math.min(0.68, actualSpeed * 0.085) + Math.sin(bot.animPhase * 2.0 + bIdx) * (0.04 + actualSpeed * 0.014);
+      parts.capePivot.rotation.x = THREE.MathUtils.lerp(
+        parts.capePivot.rotation.x || 0,
+        targetCapeSway,
+        Math.min(1, dt * 8.0)
+      );
+    }
+
     // Head tracks target pitch & tilts upward in prone so eyes align with rifle scope!
     const uprightHeadPitch = isSprintingOut
       ? -0.18
@@ -3306,10 +3497,13 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
         bot.role === 'MOUNTED_KNIGHT' || (bot.role === 'SWORDSMAN' && isSprintingOut)
       );
       bot.mesh.userData.slungSwordHiltGroup.visible = isSwordSlung3p;
-      const blade3p = parts.gunGroup?.getObjectByName?.('thirdPersonSwordBlade');
-      const guard3p = parts.gunGroup?.getObjectByName?.('thirdPersonCrossGuard');
-      if (blade3p) blade3p.visible = !isSwordSlung3p;
-      if (guard3p) guard3p.visible = !isSwordSlung3p;
+      if (bot._cachedSwordGunGroup !== parts.gunGroup) {
+        bot._cachedSwordGunGroup = parts.gunGroup;
+        bot._swordBlade3p = parts.gunGroup?.getObjectByName?.('thirdPersonSwordBlade') || null;
+        bot._swordGuard3p = parts.gunGroup?.getObjectByName?.('thirdPersonCrossGuard') || null;
+      }
+      if (bot._swordBlade3p) bot._swordBlade3p.visible = !isSwordSlung3p;
+      if (bot._swordGuard3p) bot._swordGuard3p.visible = !isSwordSlung3p;
     }
 
     if (pr > 0.35) {
@@ -3367,13 +3561,10 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
  * the center of the soldier's body.
  */
 export function getBotMuzzleWorldPosition(bot) {
+  if (!bot || !bot.pos) return tmpVec3(0, 0, 0);
   // Fast analytic muzzle offset for bots >35m away or not currently rendered (avoids 25-node updateMatrixWorld traversal!)
   if (
-    bot &&
     bot.mesh &&
-    bot.mesh.visible &&
-    !bot.mesh._culledOffFrustum &&
-    bot.mesh.userData &&
     bot.mesh.visible &&
     !bot.mesh._culledOffFrustum &&
     bot.mesh.userData &&
@@ -3490,13 +3681,15 @@ export function botFireRpgAt(bot, targetVehicle, player) {
   dir.z += (Math.random() - 0.5) * 0.035;
   dir.normalize();
 
-  const distFromPlayer = bot.pos.distanceTo(player.pos);
-  if (distFromPlayer < 180) {
-    const dx = bot.pos.x - player.pos.x;
-    const dz = bot.pos.z - player.pos.z;
-    const len = Math.hypot(dx, dz) || 1;
-    const pan = (dx * Math.cos(player.yaw || 0) + dz * -Math.sin(player.yaw || 0)) / len;
-    sound.playRocketLaunch(distFromPlayer, pan);
+  if (player && player.pos) {
+    const distFromPlayer = bot.pos.distanceTo(player.pos);
+    if (distFromPlayer < 180) {
+      const dx = bot.pos.x - player.pos.x;
+      const dz = bot.pos.z - player.pos.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const pan = (dx * Math.cos(player.yaw || 0) + dz * -Math.sin(player.yaw || 0)) / len;
+      sound.playRocketLaunch(distFromPlayer, pan);
+    }
   }
 
   // Backblast smoke behind the Engineer
@@ -3656,9 +3849,9 @@ export function botFireAt(bot, target, player, onKillFn, vehicleManager = null) 
     return;
   }
 
-  const distFromPlayer = bot.pos.distanceTo(player.pos);
+  const distFromPlayer = player && player.pos ? bot.pos.distanceTo(player.pos) : Infinity;
   let pan = 0;
-  if (distFromPlayer < 190) {
+  if (player && distFromPlayer < 190) {
     const dx = bot.pos.x - player.pos.x;
     const dz = bot.pos.z - player.pos.z;
     const len = Math.hypot(dx, dz) || 1;
@@ -3688,6 +3881,7 @@ export function botFireAt(bot, target, player, onKillFn, vehicleManager = null) 
   // Supersonic Bullet Snap & Doppler Whiz when enemy rounds pass near the player (modern era only!)
   if (
     !isPrimitiveBot &&
+    player &&
     bot.team !== player.team &&
     !player.dead &&
     (target.isPlayer || distFromPlayer < 26) &&

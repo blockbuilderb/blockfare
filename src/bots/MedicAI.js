@@ -1,15 +1,36 @@
 import * as THREE from '../../vendor/three.module.js';
-import { BOT } from '../config.js?v=152';
-import { tmpVec3 } from '../utils/VectorPool.js?v=152';
-import { events } from '../events.js?v=152';
+import { BOT } from '../config.js?v=153';
+import { tmpVec3 } from '../utils/VectorPool.js?v=153';
+import { events } from '../events.js?v=153';
 import {
   MEDIC_RESCUE_EVENTS,
   createMedicRescueFSM
-} from '../core/StateMachines.js?v=152';
+} from '../core/StateMachines.js?v=153';
 
 const REVIVE_PARTICLE_COLOR = new THREE.Color(0x2ecc71);
 const SHARED_SMOKE_PUFF_GEO = new THREE.BoxGeometry(1.5, 1.3, 1.5);
 SHARED_SMOKE_PUFF_GEO.userData.shared = true;
+const ADJ_DIRS_4 = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1]
+];
+
+function wrapAngleDiff(diff) {
+  if (!Number.isFinite(diff)) return 0;
+  let d = (diff + Math.PI) % (Math.PI * 2);
+  if (d < 0) d += Math.PI * 2;
+  return d - Math.PI;
+}
+
+function isDeepWaterPos(world, p) {
+  if (!p || world?.era === 'jurassic') return false;
+  if (typeof world?.isSubmergedInRiver === 'function') {
+    return world.isSubmergedInRiver(p.x, p.y, p.z, 0.9);
+  }
+  return false;
+}
 
 function setRescueThreatObj(bot, isPlayer, isVehicle, pos, unit, distSq) {
   let obj = bot._rescueThreatObj;
@@ -119,7 +140,7 @@ export function findImmediateRescueThreat(
   let bestThreat = null;
   let bestScoreSq = Infinity;
 
-  if (!player.dead && !player.downed && player.team !== bot.team) {
+  if (player && !player.dead && !player.downed && player.team !== bot.team) {
     const dMedicSq = bot.pos.distanceToSquared(player.pos);
     const dCasSq = targetPos.distanceToSquared(player.pos);
     if (
@@ -201,7 +222,7 @@ export function spawnRescueSmoke(pos) {
 
   const puffs = [];
   for (let i = 0; i < 7; i++) {
-    const mesh = new THREE.Mesh(SHARED_SMOKE_PUFF_GEO, i === 0 ? puffMat : puffMat.clone());
+    const mesh = new THREE.Mesh(SHARED_SMOKE_PUFF_GEO, puffMat);
     const angle = (i / 7) * Math.PI * 2;
     const r = i === 0 ? 0 : 0.9 + (i % 2) * 0.55;
     mesh.position.set(Math.cos(angle) * r, 0.4 + (i % 3) * 0.45, Math.sin(angle) * r);
@@ -211,7 +232,13 @@ export function spawnRescueSmoke(pos) {
   }
 
   this.scene.add(group);
-  this.smokeClouds.push({ group, puffs, life: BOT.SMOKE_LIFE, maxLife: BOT.SMOKE_LIFE });
+  this.smokeClouds.push({
+    group,
+    puffs,
+    material: puffMat,
+    life: BOT.SMOKE_LIFE,
+    maxLife: BOT.SMOKE_LIFE
+  });
 }
 
 export function reviveBot(bot, isMedicRescuer = false) {
@@ -314,14 +341,8 @@ export function computeSafeDragSpot(downedPos, team, bot = null, threatPos = nul
     const dirDot = Math.cos(angle) * retreatDirX + Math.sin(angle) * retreatDirZ;
     let score = dirDot * 2.1 + (Math.random() - 0.5) * 2.4;
     const g = this.world.worldToGrid(cx, cy + 0.8, cz);
-    const adjDirs = [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1]
-    ];
-    for (const [dx, dz] of adjDirs) {
-      if (this.world.voxels.has(this.world.key(g.gx + dx, g.gy, g.gz + dz))) {
+    for (let ai = 0; ai < ADJ_DIRS_4.length; ai++) {
+      if (this.world.voxels.has(this.world.key(g.gx + ADJ_DIRS_4[ai][0], g.gy, g.gz + ADJ_DIRS_4[ai][1]))) {
         score += 3.5; // Next to solid cover!
       }
     }
@@ -452,10 +473,6 @@ export function buildRescueCoverWall(bot, safeSpot, threatPos = null, searchOrig
   return false;
 }
 
-function by_fallback(_y, z) {
-  return z;
-}
-
 /**
  * Returns true if enemies are currently shooting at (or have just shot at) the rescuing bot
  * or the casualty being revived. Bots can ONLY revive when enemies aren't shooting at them!
@@ -566,14 +583,7 @@ export function updateMedicRescue(bot, dt, player, onKillFn) {
     }
     return false;
   }
-  const isDeepWaterPos = (p) => {
-    if (!p || this.world?.era === 'jurassic') return false;
-    if (typeof this.world?.isSubmergedInRiver === 'function') {
-      return this.world.isSubmergedInRiver(p.x, p.y, p.z, 0.9);
-    }
-    return false;
-  };
-  const parts = bot.mesh.userData.parts;
+  const parts = bot.parts || bot.mesh.userData.parts;
   bot.assessThreatEnemy = null;
 
   if (!bot.medicRescueFSM) {
@@ -585,7 +595,14 @@ export function updateMedicRescue(bot, dt, player, onKillFn) {
     if ((bot.fieldDressings ?? 1) <= 0) {
       this.clearBotRescueLinks(bot);
     } else if (bot.rescueTarget === 'PLAYER') {
-      if (!player.downed || player.dead || player.role === 'dino_raptor' || player.inDeepWater || isDeepWaterPos(player.pos)) {
+      if (
+        !player ||
+        !player.downed ||
+        player.dead ||
+        player.role === 'dino_raptor' ||
+        player.inDeepWater ||
+        isDeepWaterPos(this.world, player.pos)
+      ) {
         this.clearBotRescueLinks(bot);
       }
     } else if (
@@ -593,9 +610,9 @@ export function updateMedicRescue(bot, dt, player, onKillFn) {
       bot.rescueTarget.isDinosaur ||
       !bot.rescueTarget.downed ||
       bot.rescueTarget.isSwimming ||
-      isDeepWaterPos(bot.rescueTarget.pos) ||
+      isDeepWaterPos(this.world, bot.rescueTarget.pos) ||
       (bot.rescueTarget.rescuer && bot.rescueTarget.rescuer !== bot) ||
-      player.reviveTargetBot === bot.rescueTarget
+      (player && player.reviveTargetBot === bot.rescueTarget)
     ) {
       this.clearBotRescueLinks(bot);
     }
@@ -617,10 +634,11 @@ export function updateMedicRescue(bot, dt, player, onKillFn) {
     let bestDistSq = maxRescueRange * maxRescueRange;
 
     if (
+      player &&
       player.downed &&
       !player.dead &&
       !player.inDeepWater &&
-      !isDeepWaterPos(player.pos) &&
+      !isDeepWaterPos(this.world, player.pos) &&
       player.role !== 'dino_raptor' &&
       bot.team === player.team &&
       (isMedic || bot.inPlayerSquad)
@@ -639,7 +657,7 @@ export function updateMedicRescue(bot, dt, player, onKillFn) {
     for (let i = 0; i < downedList.length; i++) {
       const ally = downedList[i];
       if (ally === bot || ally.isDinosaur || ally.team !== bot.team || !ally.downed || ally.dead) continue;
-      if (ally.isSwimming || isDeepWaterPos(ally.pos)) continue;
+      if (ally.isSwimming || isDeepWaterPos(this.world, ally.pos)) continue;
       // Dedicated Medics can take over a casualty claim from a non-medic who hasn't started dragging/reviving yet
       if (
         ally.rescuer &&
@@ -648,7 +666,7 @@ export function updateMedicRescue(bot, dt, player, onKillFn) {
       ) {
         continue;
       }
-      if (player.reviveTargetBot === ally) continue;
+      if (player && player.reviveTargetBot === ally) continue;
       const dSq = bot.pos.distanceToSquared(ally.pos);
       if (dSq < bestDistSq) {
         bestDistSq = dSq;
@@ -914,9 +932,7 @@ export function updateMedicRescue(bot, dt, player, onKillFn) {
               : cGy;
           cas.mesh.rotation.x = -Math.PI / 2;
           const desCasYaw = Math.atan2(toSafe.x, toSafe.z);
-          let cYawDiff = desCasYaw - (cas.mesh.rotation.y || 0);
-          while (cYawDiff > Math.PI) cYawDiff -= Math.PI * 2;
-          while (cYawDiff < -Math.PI) cYawDiff += Math.PI * 2;
+          const cYawDiff = wrapAngleDiff(desCasYaw - (cas.mesh.rotation.y || 0));
           cas.mesh.rotation.y = (cas.mesh.rotation.y || 0) + THREE.MathUtils.clamp(cYawDiff, -5.5 * dt, 5.5 * dt);
           if (bot.mesh.visible) {
             cas.mesh.visible = true;
@@ -1027,7 +1043,7 @@ export function updateMedicRescue(bot, dt, player, onKillFn) {
         if (bot.role === 'MEDIC' && (bot.medicBagSupply ?? 600) > 0) {
           bot.healTarget = savedBot;
         }
-        if (onKillFn && bot.pos.distanceTo(player.pos) < 110) {
+        if (onKillFn && (!player || bot.pos.distanceTo(player.pos) < 110)) {
           onKillFn(bot.name, bot.team, savedBot.name, savedBot.team, 'REVIVED', false);
         }
       }
@@ -1039,6 +1055,9 @@ export function updateMedicRescue(bot, dt, player, onKillFn) {
       bot.shootCooldown = Math.max(bot.shootCooldown || 0, 1.55);
       bot.rpgCooldown = Math.max(bot.rpgCooldown || 0, 1.8);
       bot.transitionState = 'EQUIPPING_WEAPON';
+      if (bot.medicRescueFSM && bot.medicRescueFSM.state !== 'IDLE') {
+        bot.medicRescueFSM.send(MEDIC_RESCUE_EVENTS.COMPLETE_REVIVE);
+      }
       bot.rescueTarget = null;
       bot.rescueState = null;
     }
@@ -1212,7 +1231,7 @@ export function updateMedicInjuryHeal(bot, dt, player) {
   // 2. Validate existing active injury heal target (`bot.healTarget`)
   if (bot.healTarget) {
     if (bot.healTarget === 'PLAYER') {
-      if (player.dead || player.downed || (player.hp >= 100 && !player.bleeding)) {
+      if (!player || player.dead || player.downed || (player.hp >= 100 && !player.bleeding)) {
         bot.healTarget = null;
       }
     } else if (
@@ -1338,11 +1357,9 @@ export function updateMedicInjuryHeal(bot, dt, player) {
 function smoothRotateBotYaw(bot, faceDirX, faceDirZ, maxRateRadSec, dt) {
   if (Math.abs(faceDirX) < 1e-5 && Math.abs(faceDirZ) < 1e-5) return;
   const desiredYaw = Math.atan2(faceDirX, faceDirZ);
-  let diff = desiredYaw - (bot.yaw || 0);
-  while (diff > Math.PI) diff -= Math.PI * 2;
-  while (diff < -Math.PI) diff += Math.PI * 2;
+  const diff = wrapAngleDiff(desiredYaw - (bot.yaw || 0));
   const maxStep = maxRateRadSec * dt;
-  bot.yaw = (bot.yaw || 0) + THREE.MathUtils.clamp(diff, -maxStep, maxStep);
+  bot.yaw = wrapAngleDiff((bot.yaw || 0) + THREE.MathUtils.clamp(diff, -maxStep, maxStep));
   bot.mesh.rotation.y = bot.yaw;
 }
 

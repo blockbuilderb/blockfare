@@ -11,7 +11,7 @@
 // - Context-Smart Pill: Auto-shows Revive, Bandage, Board/Exit Vehicle, Resupply & Ride
 // ============================================================================
 
-import { sound } from '../audio.js?v=152';
+import { sound } from '../audio.js?v=153';
 
 const TOUCH_MODE_STORAGE_KEY = 'bb_mobile_touch_mode_v1';
 const TOUCH_SENS_STORAGE_KEY = 'bb_mobile_touch_sens_v1';
@@ -935,32 +935,44 @@ export class MobileTouchControls {
 
     const p = this.player;
     const isDowned = Boolean(p.downed);
-    this.downedBarEl.classList.toggle('hidden', !isDowned);
-    this.weaponStripEl.classList.toggle('hidden', isDowned);
-    this.rightZoneEl.style.pointerEvents = isDowned ? 'none' : 'auto';
+    if (this._lastDownedState !== isDowned) {
+      this._lastDownedState = isDowned;
+      this.downedBarEl.classList.toggle('hidden', !isDowned);
+      this.weaponStripEl.classList.toggle('hidden', isDowned);
+      this.rightZoneEl.style.pointerEvents = isDowned ? 'none' : 'auto';
+    }
 
     if (isDowned) return;
 
-    // 1. Update ADS, Scope Bar & Stance Badges
-    this.adsBtnEl.classList.toggle('toggled-on', Boolean(p.isAds));
+    // 1. Update ADS, Scope Bar & Stance Badges (only touch DOM when state changes)
+    const isAds = Boolean(p.isAds);
     const inVeh = Boolean(p.activeVehicle);
-    this.scopeBarEl.classList.toggle('hidden', !p.isAds || inVeh);
-    this.crouchBtnEl.classList.toggle('hidden', inVeh);
-    this.jumpBtnEl.classList.toggle('hidden', inVeh);
+    const adsVehSig = `${isAds ? 1 : 0}|${inVeh ? 1 : 0}`;
+    if (this._lastAdsVehSig !== adsVehSig) {
+      this._lastAdsVehSig = adsVehSig;
+      this.adsBtnEl.classList.toggle('toggled-on', isAds);
+      this.scopeBarEl.classList.toggle('hidden', !isAds || inVeh);
+      this.crouchBtnEl.classList.toggle('hidden', inVeh);
+      this.jumpBtnEl.classList.toggle('hidden', inVeh);
+    }
 
     if (!inVeh) {
-      if (p.prone) {
-        this.crouchIconEl.textContent = '🐍';
-        this.crouchLblEl.textContent = 'PRONE';
-        this.crouchBtnEl.classList.add('toggled-on');
-      } else if (p.crouching) {
-        this.crouchIconEl.textContent = '🧎';
-        this.crouchLblEl.textContent = 'CROUCH';
-        this.crouchBtnEl.classList.add('toggled-on');
-      } else {
-        this.crouchIconEl.textContent = '🧎';
-        this.crouchLblEl.textContent = 'CROUCH';
-        this.crouchBtnEl.classList.remove('toggled-on');
+      const stanceState = p.prone ? 2 : p.crouching ? 1 : 0;
+      if (this._lastStanceState !== stanceState) {
+        this._lastStanceState = stanceState;
+        if (stanceState === 2) {
+          this.crouchIconEl.textContent = '🐍';
+          this.crouchLblEl.textContent = 'PRONE';
+          this.crouchBtnEl.classList.add('toggled-on');
+        } else if (stanceState === 1) {
+          this.crouchIconEl.textContent = '🧎';
+          this.crouchLblEl.textContent = 'CROUCH';
+          this.crouchBtnEl.classList.add('toggled-on');
+        } else {
+          this.crouchIconEl.textContent = '🧎';
+          this.crouchLblEl.textContent = 'CROUCH';
+          this.crouchBtnEl.classList.remove('toggled-on');
+        }
       }
     }
 

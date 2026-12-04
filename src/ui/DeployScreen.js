@@ -1,12 +1,25 @@
-import { SQUAD_DEFS } from '../bots.js?v=152';
+import * as THREE from '../../vendor/three.module.js';
+import { SQUAD_DEFS } from '../bots.js?v=153';
+import {
+  createSoldierMesh,
+  updateSoldierEquippedWeapon
+} from '../models/soldier-model.js?v=153';
+import {
+  getClassVariationsForRole,
+  SPECIAL_CHARACTERS,
+  SOLDIER_HATS,
+  SOLDIER_CAPES,
+  SOLDIER_FACE_GEAR,
+  sanitizeSoldierAppearance
+} from '../assets/soldier-cosmetics.js?v=153';
 import {
   CLASS_TRAITS,
   VEHICLE_STATS,
   SQUAD_KIT_CAPS,
   getAllowedRoleIds,
   getFactionLabel
-} from '../config.js?v=152';
-import { events } from '../events.js?v=152';
+} from '../config.js?v=153';
+import { events } from '../events.js?v=153';
 import {
   WEAPON_DEFS,
   CLASS_LOADOUTS,
@@ -14,19 +27,26 @@ import {
   SECONDARY_WEAPON_CATEGORIES,
   SHOTGUN_SHELL_TYPES,
   getWeaponCategory
-} from '../weapons.js?v=152';
-import { buildWeaponSvg } from '../assets/gunsmith-svg.js?v=152';
-import { sound } from '../audio.js?v=152';
+} from '../weapons.js?v=153';
+import { buildWeaponSvg } from '../assets/gunsmith-svg.js?v=153';
+import { sound } from '../audio.js?v=153';
 import {
   DEPLOYABLE_EVENTS,
   syncSquadDeployablesFSM,
   syncBaseProtectionFSM
-} from '../core/StateMachines.js?v=152';
+} from '../core/StateMachines.js?v=153';
 import {
   isMacPlatform,
   hasAnyModifier,
   resolveGlobalCommandShortcut
-} from '../utils/KeyboardShortcuts.js?v=152';
+} from '../utils/KeyboardShortcuts.js?v=153';
+
+const escHtml = (s) =>
+  String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 
 export const DeployScreen = {
   bindDeployEvents() {
@@ -1176,7 +1196,7 @@ export const DeployScreen = {
     if (statusEl) {
       const adminPill = isAdmin
         ? ` &bull; <span style="color:#ffd32a;font-weight:900;">👑 YOU ARE SERVER ADMIN</span>`
-        : ` &bull; <span style="color:#ffd32a;font-weight:900;">👑 ADMIN: ${adminName}</span>`;
+        : ` &bull; <span style="color:#ffd32a;font-weight:900;">👑 ADMIN: ${escHtml(adminName)}</span>`;
       const peerNames =
         peers.length > 0
           ? ` &bull; <span style="color:#2ecc71">ONLINE (${peers.length + 1}): YOU${
@@ -1184,7 +1204,7 @@ export const DeployScreen = {
             }, ${peers
               .map(
                 (p) =>
-                  `${p.name}${this.network.isPeerAdmin?.(p.id) ? ' 👑' : ''} [${getFactionLabel(
+                  `${escHtml(p.name)}${this.network.isPeerAdmin?.(p.id) ? ' 👑' : ''} [${getFactionLabel(
                     p.team,
                     activeEra,
                     'short'
@@ -1192,7 +1212,7 @@ export const DeployScreen = {
               )
               .join(', ')}</span>`
           : ' &bull; <span style="color:#95a5a6">SHARE INVITE LINK WITH FRIENDS ANYWHERE!</span>';
-      statusEl.innerHTML = `<span style="color:#7bed9f;font-weight:900;">${transportInfo.label}</span> &bull; ROOM <strong style="color:#f1c40f">${this.network.roomCode}</strong>${adminPill} &bull; INVITE: <code style="color:#74b9ff;background:rgba(0,0,0,0.45);padding:2px 5px;border-radius:2px;">${lanUrl}</code>${peerNames}`;
+      statusEl.innerHTML = `<span style="color:#7bed9f;font-weight:900;">${escHtml(transportInfo.label)}</span> &bull; ROOM <strong style="color:#f1c40f">${escHtml(this.network.roomCode)}</strong>${adminPill} &bull; INVITE: <code style="color:#74b9ff;background:rgba(0,0,0,0.45);padding:2px 5px;border-radius:2px;">${escHtml(lanUrl)}</code>${peerNames}`;
     }
     this.syncAdminControlsUI?.();
 
@@ -1203,14 +1223,14 @@ export const DeployScreen = {
         (rm) => rm && rm.room && (rm.players || rm.count || 0) > 0
       );
       if (liveRooms.length === 0) {
-        roomsPillWrap.innerHTML = `<span style="font-size:9.5px;color:#7f8c8d;padding:1px 6px;border:1px dashed rgba(255,255,255,0.16);border-radius:10px;">📡 Live Rooms: ${this.network.roomCode} (1P)</span>`;
+        roomsPillWrap.innerHTML = `<span style="font-size:9.5px;color:#7f8c8d;padding:1px 6px;border:1px dashed rgba(255,255,255,0.16);border-radius:10px;">📡 Live Rooms: ${escHtml(this.network.roomCode)} (1P)</span>`;
       } else {
         roomsPillWrap.innerHTML = liveRooms
           .slice(0, 5)
           .map((rm) => {
-            const code = String(rm.room).toUpperCase();
+            const code = escHtml(String(rm.room).toUpperCase());
             const cnt = rm.players || rm.count || 1;
-            const isCur = code === String(this.network.roomCode || '').toUpperCase();
+            const isCur = String(rm.room).toUpperCase() === String(this.network.roomCode || '').toUpperCase();
             return `<button type="button" class="mp-quick-room-pill" data-room="${code}" style="background:${
               isCur ? 'rgba(46,204,113,0.28)' : 'rgba(241,196,15,0.2)'
             };color:${isCur ? '#7bed9f' : '#ffeaa7'};border:1px solid ${
@@ -1275,10 +1295,10 @@ export const DeployScreen = {
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
         <label style="font-size:12px;font-weight:700;">CALLSIGN:
-          <input id="mp-modal-callsign" type="text" maxlength="18" value="${this.network.callsign}" style="background:#0d161e;color:#fff;border:1px solid rgba(255,255,255,0.25);padding:5px 8px;border-radius:4px;font-weight:800;width:115px;margin-left:4px;" />
+          <input id="mp-modal-callsign" type="text" maxlength="18" value="${escHtml(this.network.callsign)}" style="background:#0d161e;color:#fff;border:1px solid rgba(255,255,255,0.25);padding:5px 8px;border-radius:4px;font-weight:800;width:115px;margin-left:4px;" />
         </label>
         <label style="font-size:12px;font-weight:700;">ROOM:
-          <input id="mp-modal-room" type="text" maxlength="20" value="${this.network.roomCode}" style="background:#0d161e;color:#f1c40f;border:1px solid rgba(241,196,15,0.45);padding:5px 8px;border-radius:4px;font-weight:900;width:95px;margin-left:4px;text-transform:uppercase;" />
+          <input id="mp-modal-room" type="text" maxlength="20" value="${escHtml(this.network.roomCode)}" style="background:#0d161e;color:#f1c40f;border:1px solid rgba(241,196,15,0.45);padding:5px 8px;border-radius:4px;font-weight:900;width:95px;margin-left:4px;text-transform:uppercase;" />
         </label>
         <label style="font-size:12px;font-weight:700;">AI BOTS:
           <select id="mp-modal-bots" style="background:#0d161e;color:#7bed9f;border:1px solid rgba(46,204,113,0.45);padding:5px 6px;border-radius:4px;font-weight:800;margin-left:4px;">
@@ -1338,10 +1358,10 @@ export const DeployScreen = {
     const roomPillsHtml = rooms
       .map(
         (r) =>
-          `<button class="mp-quick-room-btn" data-room="${r.code}" style="background:${
+          `<button class="mp-quick-room-btn" data-room="${escHtml(r.code)}" style="background:${
             r.code === this.network.roomCode ? '#2980b9' : 'rgba(255,255,255,0.08)'
           };color:#fff;border:1px solid rgba(255,255,255,0.2);border-radius:3px;padding:3px 9px;font-size:11px;font-weight:800;cursor:pointer;">${
-            r.code
+            escHtml(r.code)
           } (${r.playerCount} ONLINE)</button>`
       )
       .join(' ');
@@ -1349,7 +1369,7 @@ export const DeployScreen = {
     const activeEra = (this.world && this.world.era) || 'modern';
     const peersRowsHtml =
       peers.length === 0
-        ? `<div style="padding:10px;background:rgba(0,0,0,0.35);border-radius:4px;color:#95a5a6;font-size:12px;">No other human players in room <strong>${this.network.roomCode}</strong> yet. You are the <strong style="color:#ffd32a;">👑 Default Server Admin</strong> — open the Invite URL below in another browser tab, window, or computer to join!</div>`
+        ? `<div style="padding:10px;background:rgba(0,0,0,0.35);border-radius:4px;color:#95a5a6;font-size:12px;">No other human players in room <strong>${escHtml(this.network.roomCode)}</strong> yet. You are the <strong style="color:#ffd32a;">👑 Default Server Admin</strong> — open the Invite URL below in another browser tab, window, or computer to join!</div>`
         : peers
             .map(
               (p) => `
@@ -1359,17 +1379,17 @@ export const DeployScreen = {
                 p.team,
                 activeEra,
                 'short'
-              )}] ${p.name}</strong>${
+              )}] ${escHtml(p.name)}</strong>${
                 this.network.isPeerAdmin?.(p.id)
                   ? ' <span style="background:rgba(241,196,15,0.22);border:1px solid #f1c40f;color:#ffd32a;font-size:9.5px;font-weight:900;padding:1px 5px;border-radius:3px;">👑 ADMIN</span>'
                   : ''
               }
-              <span style="color:#95a5a6;margin-left:6px;">${p.role || 'SOLDIER'} &bull; ${
-                p.squad || 'ALPHA'
+              <span style="color:#95a5a6;margin-left:6px;">${escHtml(p.role || 'SOLDIER')} &bull; ${
+                escHtml(p.squad || 'ALPHA')
               } SQUAD &bull; ${Math.round(this.player.pos.distanceTo(p.pos))}m away</span>
             </div>
             <button class="mp-teleport-peer-btn" data-peer="${
-              p.id
+              escHtml(p.id)
             }" style="background:#f39c12;color:#000;border:none;border-radius:3px;padding:3px 9px;font-size:11px;font-weight:900;cursor:pointer;">⚡ TELEPORT TO PLAYER</button>
           </div>`
             )
@@ -1397,12 +1417,12 @@ export const DeployScreen = {
         </div>
         <div style="margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><strong>🌍 INTERNET INVITE LINK:</strong> <code style="color:#2ecc71;font-size:11.5px;">${
-            this.network.isStaticHost ? lanUrl : githubInternetUrl
+            escHtml(this.network.isStaticHost ? lanUrl : githubInternetUrl)
           }</code></span>
           <button id="mp-modal-copy-lan" style="background:#27ae60;color:#fff;border:none;border-radius:3px;padding:3px 9px;font-size:11px;font-weight:900;cursor:pointer;flex-shrink:0;">📋 COPY INTERNET LINK</button>
         </div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><strong>📡 LOCAL / LAN LINK:</strong> <code style="color:#74b9ff;font-size:11.5px;">${lanUrl}</code></span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><strong>📡 LOCAL / LAN LINK:</strong> <code style="color:#74b9ff;font-size:11.5px;">${escHtml(lanUrl)}</code></span>
           <button id="mp-modal-copy-local" style="background:#2980b9;color:#fff;border:none;border-radius:3px;padding:3px 9px;font-size:11px;font-weight:800;cursor:pointer;flex-shrink:0;">📋 COPY LAN LINK</button>
         </div>
       </div>
@@ -1410,7 +1430,7 @@ export const DeployScreen = {
       <div style="background:rgba(12,22,34,0.85);border:1px solid rgba(0,210,211,0.4);border-radius:5px;padding:8px 12px;margin-bottom:10px;font-size:11.5px;">
         <div style="font-weight:900;color:#00d2d3;margin-bottom:4px;">☁️ OPTION 2 — CLOUDFLARE EDGE RELAY (DEFAULT • 32–64+ PLAYERS) OR OPTION 1 WEBRTC P2P:</div>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-          <input id="mp-modal-relay-input" type="text" placeholder="wss://blockfare-relay.blockbuilderb.workers.dev/ws" value="${curRelay}" style="flex:1;min-width:240px;background:#091118;color:#81ecec;border:1px solid rgba(0,210,211,0.45);padding:4px 8px;border-radius:4px;font-family:Consolas,monospace;font-size:11px;" />
+          <input id="mp-modal-relay-input" type="text" placeholder="wss://blockfare-relay.blockbuilderb.workers.dev/ws" value="${escHtml(curRelay)}" style="flex:1;min-width:240px;background:#091118;color:#81ecec;border:1px solid rgba(0,210,211,0.45);padding:4px 8px;border-radius:4px;font-family:Consolas,monospace;font-size:11px;" />
           <button id="mp-modal-relay-save" type="button" style="background:#00b894;color:#fff;border:none;border-radius:4px;padding:4px 10px;font-size:11px;font-weight:900;cursor:pointer;">☁️ USE CLOUD RELAY</button>
           <button id="mp-modal-relay-clear" type="button" style="background:rgba(255,255,255,0.12);color:#dfe6e9;border:none;border-radius:4px;padding:4px 8px;font-size:11px;font-weight:800;cursor:pointer;">🌐 USE P2P WEBRTC</button>
         </div>
@@ -2032,6 +2052,306 @@ export const DeployScreen = {
         }
       });
     });
+
+    this.renderDeployOperatorCustomizer?.();
+  },
+
+  /**
+   * Renders the collapsible 3D Operator, Class Variation, Special Character & Accessories Customizer
+   * (Hats, Capes & Face Gear) right below the Deploy Loadout cards, with a live spinning 3D preview!
+   */
+  renderDeployOperatorCustomizer() {
+    if (typeof document === 'undefined' || !this.player) return;
+    const anchor = document.getElementById('deploy-cod-loadout');
+    if (!anchor || !anchor.parentNode) return;
+
+    let wrap = document.getElementById('deploy-operator-customizer');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.id = 'deploy-operator-customizer';
+      wrap.style.cssText =
+        'margin-top:6px;background:rgba(13,20,30,0.88);border:1px solid rgba(52,152,219,0.34);border-radius:8px;padding:6px 8px;';
+      anchor.parentNode.insertBefore(wrap, anchor.nextSibling);
+    }
+
+    const era = (this.world && this.world.era) || 'modern';
+    const team = this.selectedTeam || 'US';
+    if (era === 'jurassic' && team === 'RU') {
+      wrap.style.display = 'none';
+      this._stopOperatorPreviewLoop?.();
+      return;
+    }
+    wrap.style.display = 'block';
+
+    const roleKey = String(this.selectedClass || 'engineer').toUpperCase();
+    const app =
+      typeof this.player.getSoldierAppearance === 'function'
+        ? this.player.getSoldierAppearance()
+        : sanitizeSoldierAppearance(this.player.soldierAppearance);
+    const variations = getClassVariationsForRole(roleKey);
+    const curVar = variations[app.variant % variations.length] || variations[0];
+    const curChar = SPECIAL_CHARACTERS.find((c) => c.id === app.character) || SPECIAL_CHARACTERS[0];
+    const curHat = SOLDIER_HATS.find((h) => h.id === app.hat) || SOLDIER_HATS[0];
+    const curCape = SOLDIER_CAPES.find((c) => c.id === app.cape) || SOLDIER_CAPES[0];
+    const curFace = SOLDIER_FACE_GEAR.find((f) => f.id === app.face) || SOLDIER_FACE_GEAR[0];
+    const isOpen = Boolean(this._operatorCustomizerOpen);
+
+    const pillStyle = (active) =>
+      `padding:3px 7px;border-radius:5px;font-size:10px;font-weight:800;cursor:pointer;border:1px solid ${
+        active ? '#f1c40f' : 'rgba(148,163,184,0.28)'
+      };background:${
+        active ? 'rgba(241,196,15,0.22)' : 'rgba(15,23,42,0.75)'
+      };color:${active ? '#fff5cc' : '#cbd5e1'};white-space:nowrap;`;
+
+    const summaryText =
+      curChar.id !== 'none'
+        ? `${curChar.icon} ${curChar.name}`
+        : `${curVar.name}`;
+    const accBadges = [
+      curHat.id !== 'default' ? `${curHat.icon} ${curHat.name}` : null,
+      curCape.id !== 'default' ? `${curCape.icon} ${curCape.name}` : null,
+      curFace.id !== 'default' ? `${curFace.icon} ${curFace.name}` : null
+    ]
+      .filter(Boolean)
+      .join(' • ');
+
+    wrap.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+        <button type="button" id="dep-op-toggle-btn" style="background:none;border:none;color:#74b9ff;font-size:11px;font-weight:900;letter-spacing:0.6px;cursor:pointer;padding:2px 0;text-align:left;flex:1;">
+          🎭 OPERATOR & ACCESSORIES: <span style="color:#f8fafc;">${escHtml(summaryText)}</span>${
+      accBadges ? ` <span style="color:#f1c40f;font-size:10px;">(${escHtml(accBadges)})</span>` : ''
+    } ${isOpen ? '▴' : '▾'}
+        </button>
+        ${
+          isOpen
+            ? `<div style="display:flex;gap:4px;">
+                <button type="button" id="dep-op-rand-btn" style="${pillStyle(false)}">🎲 Random</button>
+                <button type="button" id="dep-op-reset-btn" style="${pillStyle(false)}">↺ Reset</button>
+              </div>`
+            : ''
+        }
+      </div>
+      ${
+        isOpen
+          ? `<div style="display:flex;gap:8px;margin-top:7px;align-items:flex-start;flex-wrap:wrap;">
+              <div style="flex:0 0 138px;display:flex;flex-direction:column;align-items:center;background:radial-gradient(circle at 50% 38%, rgba(41,128,185,0.28), rgba(10,15,24,0.92));border:1px solid rgba(116,185,255,0.28);border-radius:7px;padding:4px;">
+                <canvas id="dep-op-preview-canvas" width="130" height="168" style="width:130px;height:168px;display:block;border-radius:4px;"></canvas>
+                <div style="font-size:9px;color:#94a3b8;font-weight:700;margin-top:2px;">3D LIVE PREVIEW</div>
+              </div>
+              <div style="flex:1;min-width:210px;display:flex;flex-direction:column;gap:6px;">
+                <div>
+                  <div style="font-size:9px;font-weight:900;color:#94a3b8;letter-spacing:0.6px;margin-bottom:3px;">CLASS VARIATION (${escHtml(roleKey)})</div>
+                  <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                    ${variations
+                      .map(
+                        (v) =>
+                          `<button type="button" class="dep-op-pill" data-op-key="variant" data-op-val="${v.id}" title="${escHtml(
+                            v.desc
+                          )}" style="${pillStyle(app.variant % variations.length === v.id)}">${escHtml(
+                            v.name
+                          )}</button>`
+                      )
+                      .join('')}
+                  </div>
+                </div>
+                <div>
+                  <div style="font-size:9px;font-weight:900;color:#f1c40f;letter-spacing:0.6px;margin-bottom:3px;">SPECIAL CHARACTERS</div>
+                  <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                    ${SPECIAL_CHARACTERS.map(
+                      (c) =>
+                        `<button type="button" class="dep-op-pill" data-op-key="character" data-op-val="${c.id}" title="${escHtml(
+                          c.desc
+                        )}" style="${pillStyle(app.character === c.id)}">${c.icon} ${escHtml(
+                          c.name
+                        )}</button>`
+                    ).join('')}
+                  </div>
+                </div>
+                <div>
+                  <div style="font-size:9px;font-weight:900;color:#74b9ff;letter-spacing:0.6px;margin-bottom:3px;">HATS & HEADGEAR</div>
+                  <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                    ${SOLDIER_HATS.map(
+                      (h) =>
+                        `<button type="button" class="dep-op-pill" data-op-key="hat" data-op-val="${h.id}" style="${pillStyle(
+                          app.hat === h.id
+                        )}">${h.icon} ${escHtml(h.name)}</button>`
+                    ).join('')}
+                  </div>
+                </div>
+                <div>
+                  <div style="font-size:9px;font-weight:900;color:#a29bfe;letter-spacing:0.6px;margin-bottom:3px;">CAPES & BACK GEAR</div>
+                  <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                    ${SOLDIER_CAPES.map(
+                      (c) =>
+                        `<button type="button" class="dep-op-pill" data-op-key="cape" data-op-val="${c.id}" style="${pillStyle(
+                          app.cape === c.id
+                        )}">${c.icon} ${escHtml(c.name)}</button>`
+                    ).join('')}
+                  </div>
+                </div>
+                <div>
+                  <div style="font-size:9px;font-weight:900;color:#55efc4;letter-spacing:0.6px;margin-bottom:3px;">FACE & VISOR</div>
+                  <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                    ${SOLDIER_FACE_GEAR.map(
+                      (f) =>
+                        `<button type="button" class="dep-op-pill" data-op-key="face" data-op-val="${f.id}" style="${pillStyle(
+                          app.face === f.id
+                        )}">${f.icon} ${escHtml(f.name)}</button>`
+                    ).join('')}
+                  </div>
+                </div>
+              </div>
+            </div>`
+          : ''
+      }
+    `;
+
+    const toggleBtn = wrap.querySelector('#dep-op-toggle-btn');
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', () => {
+        this._operatorCustomizerOpen = !this._operatorCustomizerOpen;
+        if (!this._operatorCustomizerOpen) {
+          this._stopOperatorPreviewLoop?.();
+        }
+        this.renderDeployOperatorCustomizer();
+      });
+    }
+
+    const applyPatch = (patch) => {
+      if (typeof this.player.setSoldierAppearance === 'function') {
+        this.player.setSoldierAppearance(patch);
+      } else {
+        this.player.soldierAppearance = sanitizeSoldierAppearance({
+          ...(this.player.soldierAppearance || {}),
+          ...patch
+        });
+      }
+      sound.playWeaponSwitch?.();
+      this.network?.broadcastImmediateState?.();
+      this.renderDeployOperatorCustomizer();
+    };
+
+    wrap.querySelectorAll('.dep-op-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.opKey;
+        const val = key === 'variant' ? Number(btn.dataset.opVal) : btn.dataset.opVal;
+        if (key === 'character') {
+          applyPatch({ character: val, hat: 'default', cape: 'default', face: 'default' });
+        } else {
+          applyPatch({ [key]: val });
+        }
+      });
+    });
+
+    const randBtn = wrap.querySelector('#dep-op-rand-btn');
+    if (randBtn) {
+      randBtn.addEventListener('click', () => {
+        const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+        applyPatch({
+          variant: Math.floor(Math.random() * variations.length),
+          character: pick(SPECIAL_CHARACTERS).id,
+          hat: pick(SOLDIER_HATS).id,
+          cape: pick(SOLDIER_CAPES).id,
+          face: pick(SOLDIER_FACE_GEAR).id
+        });
+      });
+    }
+
+    const resetBtn = wrap.querySelector('#dep-op-reset-btn');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        applyPatch({ variant: 0, character: 'none', hat: 'default', cape: 'default', face: 'default' });
+      });
+    }
+
+    if (isOpen) {
+      this._mountOperatorPreview3D?.(team, roleKey, era, app);
+    } else {
+      this._stopOperatorPreviewLoop?.();
+    }
+  },
+
+  _stopOperatorPreviewLoop() {
+    if (this._opPreviewRaf && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this._opPreviewRaf);
+    }
+    this._opPreviewRaf = 0;
+  },
+
+  _mountOperatorPreview3D(team, roleKey, era, appearance) {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const canvas = document.getElementById('dep-op-preview-canvas');
+    if (!canvas) return;
+
+    this._stopOperatorPreviewLoop();
+
+    try {
+      if (!this._opPreviewRenderer) {
+        const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(130, 168, false);
+        const scene = new THREE.Scene();
+        const hemi = new THREE.HemisphereLight(0xdceeff, 0x263240, 1.35);
+        scene.add(hemi);
+        const dir = new THREE.DirectionalLight(0xffffff, 1.35);
+        dir.position.set(2.2, 3.6, 2.8);
+        scene.add(dir);
+        const rim = new THREE.DirectionalLight(0x74b9ff, 0.65);
+        rim.position.set(-2.4, 2.0, -2.5);
+        scene.add(rim);
+        const cam = new THREE.PerspectiveCamera(34, 130 / 168, 0.1, 20);
+        cam.position.set(0, 1.25, 3.35);
+        cam.lookAt(0, 1.05, 0);
+        this._opPreviewRenderer = renderer;
+        this._opPreviewScene = scene;
+        this._opPreviewCamera = cam;
+      } else if (this._opPreviewRenderer.domElement !== canvas) {
+        this._opPreviewRenderer.dispose?.();
+        const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(130, 168, false);
+        this._opPreviewRenderer = renderer;
+      }
+
+      const scene = this._opPreviewScene;
+      if (this._opPreviewSoldier) {
+        scene.remove(this._opPreviewSoldier);
+        this._opPreviewSoldier = null;
+      }
+
+      const rank = this.selectedRank || 'COMMANDER';
+      const soldier = createSoldierMesh(team, roleKey, rank, era, team, appearance);
+      const roleLow = roleKey.toLowerCase();
+      const primId = this.player?.getSelectedWeaponIdForClass
+        ? this.player.getSelectedWeaponIdForClass(roleLow, 'primary')
+        : null;
+      if (era === 'modern' && primId) {
+        updateSoldierEquippedWeapon(soldier, primId, team, { role: roleKey });
+      }
+      soldier.position.set(0, 0, 0);
+      scene.add(soldier);
+      this._opPreviewSoldier = soldier;
+
+      let yaw = 0.35;
+      const renderTick = () => {
+        if (
+          !this._operatorCustomizerOpen ||
+          (this.deployScreenEl && this.deployScreenEl.classList.contains('hidden'))
+        ) {
+          this._stopOperatorPreviewLoop();
+          return;
+        }
+        yaw += 0.015;
+        if (this._opPreviewSoldier) {
+          this._opPreviewSoldier.rotation.y = yaw;
+        }
+        this._opPreviewRenderer.render(this._opPreviewScene, this._opPreviewCamera);
+        this._opPreviewRaf = requestAnimationFrame(renderTick);
+      };
+      renderTick();
+    } catch (_) {
+      // Headless / WebGL-less environments safely skip 3D preview
+    }
   },
 
     updateDeployClassTraitsCard() {

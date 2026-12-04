@@ -1,8 +1,8 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { CommandPanel } from '../src/ui/CommandPanel.js?v=152';
-import { HudRenderer } from '../src/ui/HudRenderer.js?v=152';
+import { CommandPanel } from '../src/ui/CommandPanel.js?v=153';
+import { HudRenderer } from '../src/ui/HudRenderer.js?v=153';
 
 function makeMockElement(id = '') {
   const attrs = new Map();

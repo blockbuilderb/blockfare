@@ -1,4 +1,11 @@
-import { getFactionLabel } from '../config.js?v=152';
+import { getFactionLabel } from '../config.js?v=153';
+
+const escHtml = (s) =>
+  String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 
 export const VictoryScreen = {
   showVictoryScreen(winnerTeam, ticketsUS, ticketsRU, matchTimeRemaining, extraction = null) {
@@ -284,7 +291,7 @@ export const VictoryScreen = {
           (c) => `
           <div class="mvp-card">
             <div class="mvp-award-title">${c.title}</div>
-            <div class="mvp-soldier-name">${c.unit ? c.unit.name : '-'}</div>
+            <div class="mvp-soldier-name">${c.unit ? escHtml(c.unit.name) : '-'}</div>
             <div class="mvp-soldier-meta">${c.stat}</div>
           </div>
         `

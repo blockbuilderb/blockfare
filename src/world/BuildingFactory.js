@@ -5,7 +5,7 @@ import {
   createSkyscraper3DMesh,
   RADAR_TOWER_SPEC,
   POWER_TOWER_SPEC
-} from '../models/prop-models.js?v=152';
+} from '../models/prop-models.js?v=153';
 
 const VOXEL_SIZE = 1.25;
 const SPATIAL_MIN_X = -2048;
@@ -41,21 +41,17 @@ const _keyCasePadMat = markShared(
   })
 );
 const _keyPadGeo = markShared(new THREE.BoxGeometry(0.55, 0.08, 0.42));
-const _keyBowRingGeo = markShared(new THREE.TorusGeometry(0.11, 0.028, 8, 16));
-const _keyShaftGeo = markShared(new THREE.CylinderGeometry(0.022, 0.022, 0.32, 8));
-const _keyTooth1Geo = markShared(new THREE.BoxGeometry(0.036, 0.075, 0.024));
-const _keyTooth2Geo = markShared(new THREE.BoxGeometry(0.036, 0.055, 0.024));
 
 // Pre-merge the 4 golden Armory Key geometries into 1 shared BufferGeometry (cuts 150 draw calls across 50 buildings!)
 const _mergedKeyGoldGeo = (() => {
   const parts = [
-    { geo: _keyBowRingGeo.clone(), mat4: new THREE.Matrix4().makeTranslation(-0.14, 0, 0) },
+    { geo: new THREE.TorusGeometry(0.11, 0.028, 8, 16), mat4: new THREE.Matrix4().makeTranslation(-0.14, 0, 0) },
     {
-      geo: _keyShaftGeo.clone(),
+      geo: new THREE.CylinderGeometry(0.022, 0.022, 0.32, 8),
       mat4: new THREE.Matrix4().makeRotationZ(Math.PI / 2).setPosition(0.06, 0, 0)
     },
-    { geo: _keyTooth1Geo.clone(), mat4: new THREE.Matrix4().makeTranslation(0.14, -0.045, 0) },
-    { geo: _keyTooth2Geo.clone(), mat4: new THREE.Matrix4().makeTranslation(0.19, -0.035, 0) }
+    { geo: new THREE.BoxGeometry(0.036, 0.075, 0.024), mat4: new THREE.Matrix4().makeTranslation(0.14, -0.045, 0) },
+    { geo: new THREE.BoxGeometry(0.036, 0.055, 0.024), mat4: new THREE.Matrix4().makeTranslation(0.19, -0.035, 0) }
   ];
   let totalVerts = 0;
   const nonIdxGeos = parts.map(({ geo, mat4 }) => {
@@ -204,31 +200,68 @@ export const BuildingFactory = {
     let x = wx;
     let z = wz;
     if (this._spatialFootprintGrid && padMeters <= SPATIAL_MAX_PAD) {
+      const staticGrid =
+        Array.isArray(this.staticStructureBoxes) && this.staticStructureBoxes.length > 0
+          ? this._ensureStaticStructGrid()
+          : null;
       for (let pass = 0; pass < 2; pass++) {
+        let moved = false;
         const cx = (x - SPATIAL_MIN_X) >> SPATIAL_CELL_SHIFT;
         const cz = (z - SPATIAL_MIN_Z) >> SPATIAL_CELL_SHIFT;
         if (cx < 0 || cx >= SPATIAL_COLS || cz < 0 || cz >= SPATIAL_ROWS) break;
-        const bucket = this._spatialFootprintGrid[cz * SPATIAL_COLS + cx];
-        if (!bucket) break;
-        for (let i = 0; i < bucket.length; i++) {
-          const item = bucket[i];
-          if (item.collapsed) continue;
-          const minX = item.minWx - padMeters;
-          const maxX = item.maxWx + padMeters;
-          const minZ = item.minWz - padMeters;
-          const maxZ = item.maxWz + padMeters;
-          if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) {
-            const dLeft = x - minX;
-            const dRight = maxX - x;
-            const dFront = z - minZ;
-            const dBack = maxZ - z;
-            const minDist = Math.min(dLeft, dRight, dFront, dBack);
-            if (minDist === dLeft) x = minX - 0.25;
-            else if (minDist === dRight) x = maxX + 0.25;
-            else if (minDist === dFront) z = minZ - 0.25;
-            else z = maxZ + 0.25;
+        const cellIdx = cz * SPATIAL_COLS + cx;
+        const bucket = this._spatialFootprintGrid[cellIdx];
+        if (bucket) {
+          for (let i = 0; i < bucket.length; i++) {
+            const item = bucket[i];
+            if (item.collapsed) continue;
+            const minX = item.minWx - padMeters;
+            const maxX = item.maxWx + padMeters;
+            const minZ = item.minWz - padMeters;
+            const maxZ = item.maxWz + padMeters;
+            if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) {
+              const dLeft = x - minX;
+              const dRight = maxX - x;
+              const dFront = z - minZ;
+              const dBack = maxZ - z;
+              const minDist = Math.min(dLeft, dRight, dFront, dBack);
+              if (minDist === dLeft) x = minX - 0.25;
+              else if (minDist === dRight) x = maxX + 0.25;
+              else if (minDist === dFront) z = minZ - 0.25;
+              else z = maxZ + 0.25;
+              moved = true;
+            }
           }
         }
+        if (staticGrid) {
+          const sCx = (x - SPATIAL_MIN_X) >> SPATIAL_CELL_SHIFT;
+          const sCz = (z - SPATIAL_MIN_Z) >> SPATIAL_CELL_SHIFT;
+          if (sCx >= 0 && sCx < SPATIAL_COLS && sCz >= 0 && sCz < SPATIAL_ROWS) {
+            const sBucket = staticGrid[sCz * SPATIAL_COLS + sCx];
+            if (sBucket) {
+              for (let sIdx = 0; sIdx < sBucket.length; sIdx++) {
+                const sb = sBucket[sIdx];
+                const minX = sb.minX - padMeters;
+                const maxX = sb.maxX + padMeters;
+                const minZ = sb.minZ - padMeters;
+                const maxZ = sb.maxZ + padMeters;
+                if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) {
+                  const dLeft = x - minX;
+                  const dRight = maxX - x;
+                  const dFront = z - minZ;
+                  const dBack = maxZ - z;
+                  const minDist = Math.min(dLeft, dRight, dFront, dBack);
+                  if (minDist === dLeft) x = minX - 0.25;
+                  else if (minDist === dRight) x = maxX + 0.25;
+                  else if (minDist === dFront) z = minZ - 0.25;
+                  else z = maxZ + 0.25;
+                  moved = true;
+                }
+              }
+            }
+          }
+        }
+        if (!moved) break;
       }
       return { x, z };
     }
@@ -432,45 +465,53 @@ export const BuildingFactory = {
     return false;
   },
 
+  _ensureStaticStructGrid() {
+    const allBoxes = this.staticStructureBoxes;
+    if (!Array.isArray(allBoxes) || allBoxes.length === 0) return null;
+    if (
+      this._staticStructGrid &&
+      this._staticStructGridRef === allBoxes &&
+      this._staticStructGridLen === allBoxes.length
+    ) {
+      return this._staticStructGrid;
+    }
+    const g = new Array(SPATIAL_COLS * SPATIAL_ROWS).fill(null);
+    for (let i = 0; i < allBoxes.length; i++) {
+      const b = allBoxes[i];
+      if (!b) continue;
+      const minCx = Math.max(0, Math.min(SPATIAL_COLS - 1, (b.minX - SPATIAL_MAX_PAD - SPATIAL_MIN_X) >> SPATIAL_CELL_SHIFT));
+      const maxCx = Math.max(0, Math.min(SPATIAL_COLS - 1, (b.maxX + SPATIAL_MAX_PAD - SPATIAL_MIN_X) >> SPATIAL_CELL_SHIFT));
+      const minCz = Math.max(0, Math.min(SPATIAL_ROWS - 1, (b.minZ - SPATIAL_MAX_PAD - SPATIAL_MIN_Z) >> SPATIAL_CELL_SHIFT));
+      const maxCz = Math.max(0, Math.min(SPATIAL_ROWS - 1, (b.maxZ + SPATIAL_MAX_PAD - SPATIAL_MIN_Z) >> SPATIAL_CELL_SHIFT));
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const rowOff = cz * SPATIAL_COLS;
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          const idx = rowOff + cx;
+          let bucket = g[idx];
+          if (!bucket) {
+            bucket = [];
+            g[idx] = bucket;
+          }
+          bucket.push(b);
+        }
+      }
+    }
+    this._staticStructGrid = g;
+    this._staticStructGridRef = allBoxes;
+    this._staticStructGridLen = allBoxes.length;
+    return g;
+  },
+
   isInsideStaticStructure(wx, wz, pad = 1.0) {
     const allBoxes = this.staticStructureBoxes;
     if (!Array.isArray(allBoxes) || allBoxes.length === 0) return false;
     let list = allBoxes;
     if (pad <= SPATIAL_MAX_PAD) {
-      if (
-        !this._staticStructGrid ||
-        this._staticStructGridRef !== allBoxes ||
-        this._staticStructGridLen !== allBoxes.length
-      ) {
-        const g = new Array(SPATIAL_COLS * SPATIAL_ROWS).fill(null);
-        for (let i = 0; i < allBoxes.length; i++) {
-          const b = allBoxes[i];
-          if (!b) continue;
-          const minCx = Math.max(0, Math.min(SPATIAL_COLS - 1, (b.minX - SPATIAL_MAX_PAD - SPATIAL_MIN_X) >> SPATIAL_CELL_SHIFT));
-          const maxCx = Math.max(0, Math.min(SPATIAL_COLS - 1, (b.maxX + SPATIAL_MAX_PAD - SPATIAL_MIN_X) >> SPATIAL_CELL_SHIFT));
-          const minCz = Math.max(0, Math.min(SPATIAL_ROWS - 1, (b.minZ - SPATIAL_MAX_PAD - SPATIAL_MIN_Z) >> SPATIAL_CELL_SHIFT));
-          const maxCz = Math.max(0, Math.min(SPATIAL_ROWS - 1, (b.maxZ + SPATIAL_MAX_PAD - SPATIAL_MIN_Z) >> SPATIAL_CELL_SHIFT));
-          for (let cz = minCz; cz <= maxCz; cz++) {
-            const rowOff = cz * SPATIAL_COLS;
-            for (let cx = minCx; cx <= maxCx; cx++) {
-              const idx = rowOff + cx;
-              let bucket = g[idx];
-              if (!bucket) {
-                bucket = [];
-                g[idx] = bucket;
-              }
-              bucket.push(b);
-            }
-          }
-        }
-        this._staticStructGrid = g;
-        this._staticStructGridRef = allBoxes;
-        this._staticStructGridLen = allBoxes.length;
-      }
+      const grid = this._ensureStaticStructGrid();
       const cx = (wx - SPATIAL_MIN_X) >> SPATIAL_CELL_SHIFT;
       const cz = (wz - SPATIAL_MIN_Z) >> SPATIAL_CELL_SHIFT;
       if (cx < 0 || cx >= SPATIAL_COLS || cz < 0 || cz >= SPATIAL_ROWS) return false;
-      const bucket = this._staticStructGrid[cz * SPATIAL_COLS + cx];
+      const bucket = grid[cz * SPATIAL_COLS + cx];
       if (!bucket) return false;
       list = bucket;
     }
@@ -2299,7 +2340,8 @@ export const BuildingFactory = {
     }
 
     let spawnedVehicle = null;
-    const vm = vehicleManager || window.game?.vehicleManager || null;
+    const vm =
+      vehicleManager || (typeof window !== 'undefined' ? window.game?.vehicleManager : null) || null;
     if (vm && typeof vm.spawnEmplacement === 'function' && !normKind.includes('COVERED')) {
       const emplaceType = normKind.includes('AA')
         ? 'emplace_aa'

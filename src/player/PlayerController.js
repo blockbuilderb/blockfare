@@ -1,26 +1,31 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=152';
-import { sound } from '../audio.js?v=152';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=152';
+import { VOXEL_SIZE } from '../world.js?v=153';
+import { sound } from '../audio.js?v=153';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=153';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=152';
+} from '../utils/KeyboardShortcuts.js?v=153';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=152';
-import { events, makeEventBridge } from '../events.js?v=152';
-import { GunsmithMethods } from './GunsmithState.js?v=152';
-import { FortificationMethods } from './FortificationBuilder.js?v=152';
-import { CommanderMethods } from './CommanderAbilities.js?v=152';
-import { VehicleControlMethods } from './VehicleControl.js?v=152';
-import { CombatMethods } from './PlayerCombat.js?v=152';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=152';
+} from '../models/weapon-model.js?v=153';
+import { events, makeEventBridge } from '../events.js?v=153';
+import { GunsmithMethods } from './GunsmithState.js?v=153';
+import { FortificationMethods } from './FortificationBuilder.js?v=153';
+import { CommanderMethods } from './CommanderAbilities.js?v=153';
+import { VehicleControlMethods } from './VehicleControl.js?v=153';
+import { CombatMethods } from './PlayerCombat.js?v=153';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=153';
+import {
+  loadSavedSoldierAppearance,
+  saveSoldierAppearance,
+  sanitizeSoldierAppearance
+} from '../assets/soldier-cosmetics.js?v=153';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -28,7 +33,24 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=152';
+} from '../core/StateMachines.js?v=153';
+
+const _pcUpAxis = new THREE.Vector3(0, 1, 0);
+const _pcAnchorOrigin = new THREE.Vector3();
+const _pcDesiredPullCam = new THREE.Vector3();
+const _pcBaseEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _pcCamRight = new THREE.Vector3();
+const _pcHeadPivot = new THREE.Vector3();
+const _pcDesiredCamPos = new THREE.Vector3();
+const _pcCamEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _pcMoveFwd = new THREE.Vector3();
+const _pcMoveRight = new THREE.Vector3();
+const _pcMoveDir = new THREE.Vector3();
+const _pcHipPos = new THREE.Vector3();
+const _pcAdsPos = new THREE.Vector3();
+const _pcGripOffset = new THREE.Vector3();
+const _pcKarambitBaseRot = new THREE.Euler(-0.18, -0.24, 0.1);
+const _pcButterflyBaseRot = new THREE.Euler(-0.28, -0.18, 0.06);
 
 export class PlayerController {
   constructor(camera, scene, world, botManager, vehicleManager) {
@@ -93,6 +115,7 @@ export class PlayerController {
       backpack: 'no_pack'
     };
     this.loadGunsmithState();
+    this.soldierAppearance = loadSavedSoldierAppearance();
 
     // Downed / Revive / Drag state
     this.dead = true;
@@ -396,6 +419,20 @@ export class PlayerController {
 
     this.setupInputs();
     this.equipLoadout('engineer');
+  }
+
+  getSoldierAppearance() {
+    this.soldierAppearance = sanitizeSoldierAppearance(this.soldierAppearance);
+    return this.soldierAppearance;
+  }
+
+  setSoldierAppearance(patch = {}) {
+    const merged = {
+      ...this.getSoldierAppearance(),
+      ...(patch && typeof patch === 'object' ? patch : {})
+    };
+    this.soldierAppearance = saveSoldierAppearance(merged);
+    return this.soldierAppearance;
   }
 
   setBhopEnabled(enabled) {
@@ -792,8 +829,8 @@ export class PlayerController {
     const backFromVictim = 3.2 * easePull;
     const upAboveVictim = 1.15 + 1.35 * easePull;
 
-    const anchorOrigin = new THREE.Vector3(victimPos.x, victimPos.y + 0.35, victimPos.z);
-    const desiredPullCam = new THREE.Vector3(
+    const anchorOrigin = _pcAnchorOrigin.set(victimPos.x, victimPos.y + 0.35, victimPos.z);
+    const desiredPullCam = _pcDesiredPullCam.set(
       victimPos.x - this._deathCamShotDir.x * backFromVictim,
       (report.victimFeetPos ? report.victimFeetPos.y : this.pos.y) + upAboveVictim,
       victimPos.z - this._deathCamShotDir.z * backFromVictim
@@ -823,14 +860,14 @@ export class PlayerController {
     const focusBlend = Math.min(1, Math.max(0.28, (this._deathCamAge || 0) / 0.95));
     this._deathCamLookVec.lerpVectors(victimPos, focusPos, focusBlend);
 
-    const baseEuler = new THREE.Euler(
+    _pcBaseEuler.set(
       Math.min(Math.PI / 2 - 0.05, this.pitch),
       this.yaw,
       0,
       'YXZ'
     );
-    this._deathCamBaseQuat.setFromEuler(baseEuler);
-    this._deathCamLookMat.lookAt(this.camera.position, this._deathCamLookVec, new THREE.Vector3(0, 1, 0));
+    this._deathCamBaseQuat.setFromEuler(_pcBaseEuler);
+    this._deathCamLookMat.lookAt(this.camera.position, this._deathCamLookVec, _pcUpAxis);
     this._deathCamTargetQuat.setFromRotationMatrix(this._deathCamLookMat);
 
     this._deathCamBlend = Math.min(1, (this._deathCamBlend || 0) + dt * 3.8);
@@ -2260,15 +2297,16 @@ export class PlayerController {
       }
     }
     const camFootY = this._smoothFootY;
-    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
-    const leanOffset = right.multiplyScalar(this.leanAmount * PLAYER.LEAN_OFFSET);
+    const leanOffset = _pcCamRight
+      .set(Math.cos(this.yaw), 0, -Math.sin(this.yaw))
+      .multiplyScalar(this.leanAmount * PLAYER.LEAN_OFFSET);
 
-    const headPivot = new THREE.Vector3(
+    const headPivot = _pcHeadPivot.set(
       this.pos.x,
       camFootY + eyeHeight + (this.lastBobY || 0),
       this.pos.z
     );
-    const desiredCamPos = new THREE.Vector3(
+    const desiredCamPos = _pcDesiredCamPos.set(
       this.pos.x + leanOffset.x,
       camFootY + eyeHeight + (this.lastBobY || 0),
       this.pos.z + leanOffset.z
@@ -2280,14 +2318,16 @@ export class PlayerController {
       this.camera.position.copy(desiredCamPos);
     }
 
-    const euler = new THREE.Euler(0, 0, 0, 'YXZ');
-    euler.y = this.yaw + (this.lastShakeYaw || 0);
-    euler.x = Math.min(
-      Math.PI / 2 - 0.05,
-      this.pitch + this.recoilOffsetPitch + (this.lastShakePitch || 0)
+    _pcCamEuler.set(
+      Math.min(
+        Math.PI / 2 - 0.05,
+        this.pitch + this.recoilOffsetPitch + (this.lastShakePitch || 0)
+      ),
+      this.yaw + (this.lastShakeYaw || 0),
+      this.downed ? PLAYER.EYE_HEIGHT_DOWNED : -this.leanAmount * PLAYER.LEAN_TILT,
+      'YXZ'
     );
-    euler.z = this.downed ? PLAYER.EYE_HEIGHT_DOWNED : -this.leanAmount * PLAYER.LEAN_TILT;
-    this.camera.quaternion.setFromEuler(euler);
+    this.camera.quaternion.setFromEuler(_pcCamEuler);
     this.camera.updateMatrixWorld();
   }
 
@@ -2872,10 +2912,10 @@ export class PlayerController {
       this.isFiring = false;
       this.isAds = false;
     }
-    const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    const forward = _pcMoveFwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const right = _pcMoveRight.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
 
-    const moveDir = new THREE.Vector3();
+    const moveDir = _pcMoveDir.set(0, 0, 0);
     let analogSpeedMult = 1.0;
     if (!modalOpenNow) {
       if (this.keys['KeyW']) moveDir.add(forward);
@@ -3487,7 +3527,7 @@ export class PlayerController {
           : 0;
 
       const hipBaseX = getWeaponHipOffsetX(cur.def);
-      const hipPos = new THREE.Vector3(
+      const hipPos = _pcHipPos.set(
         hipBaseX + bobX + idleBreathX + this.swayX + sprSweepX - bandageBlend * 0.06,
         -0.2 + bobY * 0.65 + idleBreathY + vertInertiaY + this.swayY + sprSweepY - drawFrac * 0.16 - bandageBlend * 0.09,
         -0.31 + this.recoilKickZ + sprSweepZ + drawFrac * 0.05
@@ -3568,7 +3608,7 @@ export class PlayerController {
         (isMeleeWep ? -0.3 : isBowWep ? -0.25 : isXbowWep ? -0.23 : baseAdsZ) +
         this.recoilKickZ * 0.4;
       const swayMultAds = this.isHoldingBreath ? 0.0 : 0.12;
-      const adsPos = new THREE.Vector3(
+      const adsPos = _pcAdsPos.set(
         adsOffsetX + this.swayX * swayMultAds,
         adsOffsetY + this.swayY * swayMultAds,
         adsZ
@@ -3888,7 +3928,7 @@ export class PlayerController {
           cur.mesh.position.x -= 0.08 * env;
           cur.mesh.position.y += 0.045 * env;
           cur.mesh.rotation.set(0.15 * env, 0.28 * env, -0.18 * env);
-          const bRot = knifePivot.userData.baseRot || new THREE.Euler(-0.18, -0.24, 0.1);
+          const bRot = knifePivot.userData.baseRot || _pcKarambitBaseRot;
           knifePivot.rotation.set(bRot.x + spinAngle, bRot.y + 0.25 * env, bRot.z);
         } else if (cur.def.type === 'hammer' && cur.def.skinFinish === 'butterfly' && knifePivot) {
           // CS2 Butterfly Knife Balisong Fan-Flip Inspect (articulated Safe & Bite handles!)
@@ -3897,7 +3937,7 @@ export class PlayerController {
           cur.mesh.position.x -= 0.08 * env;
           cur.mesh.position.y += 0.04 * env;
           cur.mesh.rotation.set(0.18 * env, 0.35 * Math.sin(p * Math.PI * 2), -0.22 * env);
-          const bRot = knifePivot.userData.baseRot || new THREE.Euler(-0.28, -0.18, 0.06);
+          const bRot = knifePivot.userData.baseRot || _pcButterflyBaseRot;
           knifePivot.rotation.set(
             bRot.x + Math.sin(p * Math.PI * 2) * 0.65,
             bRot.y + p * Math.PI * 2,
@@ -4375,8 +4415,8 @@ export class PlayerController {
             const halfSwordGrip =
               (this.adsAmount || 0) > 0.25 || (isSwinging && this.swordSwingType === 'THRUST_LUNGE');
             const gripOffsetLocal = halfSwordGrip
-              ? new THREE.Vector3(0, 0.16, 0.02) // Left hand gripping the leather Ricasso above crossguard!
-              : new THREE.Vector3(0, -0.15, 0.03); // Left hand gripping the lower two-handed pommel!
+              ? _pcGripOffset.set(0, 0.16, 0.02) // Left hand gripping the leather Ricasso above crossguard!
+              : _pcGripOffset.set(0, -0.15, 0.03); // Left hand gripping the lower two-handed pommel!
             gripOffsetLocal.applyEuler(swordPivot.rotation);
             leftArm.position.set(
               swordPivot.position.x + gripOffsetLocal.x - 0.03,

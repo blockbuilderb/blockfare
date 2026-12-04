@@ -1,7 +1,14 @@
 import * as THREE from '../../vendor/three.module.js';
-import { SQUAD_DEFS } from '../bots.js?v=152';
-import { getFactionLabel } from '../config.js?v=152';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=152';
+import { SQUAD_DEFS } from '../bots.js?v=153';
+import { getFactionLabel } from '../config.js?v=153';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=153';
+
+const escHtml = (s) =>
+  String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 
 export const CommandPanel = {
   setCommandScope(scope, opts = {}) {
@@ -1271,6 +1278,10 @@ export const CommandPanel = {
   },
 
   _destroyCommandModal(modal, relockPointer = false) {
+    if (this._cmdMapWindowMouseUp && typeof window !== 'undefined') {
+      window.removeEventListener('mouseup', this._cmdMapWindowMouseUp);
+      this._cmdMapWindowMouseUp = null;
+    }
     if (modal) modal.remove();
     if (this._domCache) {
       this._domCache.delete('command-modal');
@@ -1484,7 +1495,7 @@ export const CommandPanel = {
         const stText = r.dead ? 'KIA' : r.downed ? 'BLEEDING' : `${r.hp} HP`;
         const stCol = isDown ? '#ff5252' : '#2ecc71';
         return `<div style="display:flex;justify-content:space-between;padding:2.5px 6px;border-bottom:1px solid rgba(255,255,255,0.06);font-size:11px;">
-          <span><strong style="color:#95a5a6">[${r.role}]</strong> <strong style="color:#ecf0f1">${r.name}</strong></span>
+          <span><strong style="color:#95a5a6">[${r.role}]</strong> <strong style="color:#ecf0f1">${escHtml(r.name)}</strong></span>
           <strong style="color:${stCol}">${stText}</strong>
         </div>`;
       })
@@ -1523,7 +1534,7 @@ export const CommandPanel = {
     const navGuide = this.computeSquadNavigationGuide ? this.computeSquadNavigationGuide() : null;
     const slSummaryHtml =
       navGuide && navGuide.squadLeader && this.player.commandRank !== 'SQUAD_LEADER'
-        ? `<strong style="color:#2ecc71;">★ ${navGuide.squadLeader.name}</strong> <span style="color:#ffeaa7;">(${navGuide.squadLeader.distM}m ${navGuide.squadLeader.dirStr} • ${String(navGuide.squadLeader.brgDeg).padStart(3, '0')}°)</span>`
+        ? `<strong style="color:#2ecc71;">★ ${escHtml(navGuide.squadLeader.name)}</strong> <span style="color:#ffeaa7;">(${navGuide.squadLeader.distM}m ${navGuide.squadLeader.dirStr} • ${String(navGuide.squadLeader.brgDeg).padStart(3, '0')}°)</span>`
         : `<strong style="color:#2ecc71;">★ YOU LEAD ${playerSquadId}</strong>`;
     const sqGroupSummaryHtml =
       navGuide && navGuide.squadCentroid
@@ -2139,13 +2150,15 @@ export const CommandPanel = {
           this.drawCommandTacticalMap(mapCanvas);
         }
       });
-      window.addEventListener(
-        'mouseup',
-        () => {
-          isDraggingMap = false;
-        },
-        { once: false }
-      );
+      if (this._cmdMapWindowMouseUp && typeof window !== 'undefined') {
+        window.removeEventListener('mouseup', this._cmdMapWindowMouseUp);
+      }
+      this._cmdMapWindowMouseUp = () => {
+        isDraggingMap = false;
+      };
+      if (typeof window !== 'undefined') {
+        window.addEventListener('mouseup', this._cmdMapWindowMouseUp, { once: false });
+      }
 
       const triggerMapAirstrikeAt = (e) => {
         const { wx, wz } = canvasToWorld(e);

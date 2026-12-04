@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { events } from '../events.js?v=152';
+import { events } from '../events.js?v=153';
 
 function markShared(asset) {
   if (asset) {
@@ -17,6 +17,89 @@ const _flagRingGeos = new Map();
 const _colUS = new THREE.Color(0x3498db);
 const _colRU = new THREE.Color(0xe74c3c);
 const _colNeutral = new THREE.Color(0x95a5a6);
+
+function resolveUnitCapturePos(world, u) {
+  if (!u || u.dead) return null;
+  const veh =
+    (u.activeVehicle && !u.activeVehicle.dead ? u.activeVehicle : null) ||
+    (u.drivingVehicle && !u.drivingVehicle.dead ? u.drivingVehicle : null) ||
+    (u.ridingVehicle && !u.ridingVehicle.dead ? u.ridingVehicle : null);
+  if (veh) {
+    if (veh.isAircraft) {
+      const gY = typeof world.getGroundHeightAt === 'function'
+        ? world.getGroundHeightAt(veh.pos.x, veh.pos.z)
+        : 0;
+      if (veh.pos.y - gY > 22.0) return null;
+    }
+    return veh.pos;
+  }
+  return u.pos || null;
+}
+
+const _flagTally = {
+  world: null,
+  flag: null,
+  playerUnit: null,
+  fx: 0,
+  fz: 0,
+  radSq: 0,
+  defenderWeightMult: 1.35,
+  usSoldiers: 0,
+  ruSoldiers: 0,
+  usWeight: 0,
+  ruWeight: 0,
+  usDownedExcluded: 0,
+  ruDownedExcluded: 0
+};
+
+function tallyCaptureUnit(u, distSq) {
+  if (!u || u.dead) return;
+  const st = _flagTally;
+  // CRITICAL: Downed / incapacitated / bleeding-out bodies MUST be 100% excluded
+  // from forward base taking points & capture progress calculations!
+  const isDownedBody =
+    Boolean(u.downed) ||
+    (typeof u.hp === 'number' && u.hp <= 0) ||
+    (typeof u.bleedOutTimer === 'number' && u.bleedOutTimer > 0) ||
+    (typeof u.downedTimer === 'number' && u.downedTimer > 0) ||
+    (typeof u.postReviveTimer === 'number' && u.postReviveTimer > 1.05);
+
+  if (isDownedBody) {
+    if (u.team === 'US') st.usDownedExcluded++;
+    else if (u.team === 'RU') st.ruDownedExcluded++;
+    return;
+  }
+
+  // Active standing/fighting units & ground armor crews:
+  // Give the human player 5x capture weight (6x when right on the flagpole <=16m)
+  const isInnerCore = distSq <= 256;
+  const baseWeight = u === st.playerUnit ? (isInnerCore ? 6 : 5) : 1;
+  const isDefenderOfBase = st.flag.owner !== 'NEUTRAL' && u.team === st.flag.owner;
+  const weight = isDefenderOfBase ? baseWeight * st.defenderWeightMult : baseWeight;
+  if (u.team === 'US') {
+    st.usSoldiers++;
+    st.usWeight += weight;
+  } else if (u.team === 'RU') {
+    st.ruSoldiers++;
+    st.ruWeight += weight;
+  }
+}
+
+function _flagGridVisitor(bot, dSq) {
+  const st = _flagTally;
+  if (bot === st.playerUnit) return;
+  const bPos = resolveUnitCapturePos(st.world, bot);
+  if (!bPos) return;
+  let effDSq = dSq;
+  if (bPos !== bot.pos) {
+    const bdx = bPos.x - st.fx;
+    const bdz = bPos.z - st.fz;
+    effDSq = bdx * bdx + bdz * bdz;
+  }
+  if (effDSq <= st.radSq) {
+    tallyCaptureUnit(bot, effDSq);
+  }
+}
 
 function getSharedFlagRingGeo(radius) {
   const key = Math.round(radius * 100);
@@ -130,13 +213,6 @@ export const ConquestSystem = {
 
     for (let fIdx = 0; fIdx < this.flags.length; fIdx++) {
       const flag = this.flags[fIdx];
-      let usSoldiers = 0;
-      let ruSoldiers = 0;
-      let usWeight = 0;
-      let ruWeight = 0;
-      let usDownedExcluded = 0;
-      let ruDownedExcluded = 0;
-
       // Real-life & Tactical Shooter Entrenched Defender Advantage (3:1 attacker-to-defender rule):
       // Standing defenders inside their own Friendly Forward Base (plus built Point Defenses) contribute
       // 1.35x to 1.65x hold weight so attackers must bring numerical superiority or clear the garrison!
@@ -146,91 +222,43 @@ export const ConquestSystem = {
       const fx = flag.pos.x;
       const fz = flag.pos.z;
 
-      const resolveUnitCapturePos = (u) => {
-        if (!u || u.dead) return null;
-        const veh =
-          (u.activeVehicle && !u.activeVehicle.dead ? u.activeVehicle : null) ||
-          (u.drivingVehicle && !u.drivingVehicle.dead ? u.drivingVehicle : null) ||
-          (u.ridingVehicle && !u.ridingVehicle.dead ? u.ridingVehicle : null);
-        if (veh) {
-          if (veh.isAircraft) {
-            const gY = typeof this.getGroundHeightAt === 'function'
-              ? this.getGroundHeightAt(veh.pos.x, veh.pos.z)
-              : 0;
-            if (veh.pos.y - gY > 22.0) return null;
-          }
-          return veh.pos;
-        }
-        return u.pos || null;
-      };
-
-      const tallyUnit = (u, distSq) => {
-        if (!u || u.dead) return;
-        // CRITICAL: Downed / incapacitated / bleeding-out bodies MUST be 100% excluded
-        // from forward base taking points & capture progress calculations!
-        const isDownedBody =
-          Boolean(u.downed) ||
-          (typeof u.hp === 'number' && u.hp <= 0) ||
-          (typeof u.bleedOutTimer === 'number' && u.bleedOutTimer > 0) ||
-          (typeof u.downedTimer === 'number' && u.downedTimer > 0) ||
-          (typeof u.postReviveTimer === 'number' && u.postReviveTimer > 1.05);
-
-        if (isDownedBody) {
-          if (u.team === 'US') usDownedExcluded++;
-          else if (u.team === 'RU') ruDownedExcluded++;
-          return;
-        }
-
-        const cPos = resolveUnitCapturePos(u);
-        if (!cPos) return;
-
-        // Active standing/fighting units & ground armor crews:
-        // Give the human player 5x capture weight (6x when right on the flagpole <=16m)
-        const isInnerCore = distSq <= 256;
-        const baseWeight = u === playerUnit ? (isInnerCore ? 6 : 5) : 1;
-        const isDefenderOfBase = flag.owner !== 'NEUTRAL' && u.team === flag.owner;
-        const weight = isDefenderOfBase ? baseWeight * defenderWeightMult : baseWeight;
-        if (u.team === 'US') {
-          usSoldiers++;
-          usWeight += weight;
-        } else if (u.team === 'RU') {
-          ruSoldiers++;
-          ruWeight += weight;
-        }
-      };
+      _flagTally.world = this;
+      _flagTally.flag = flag;
+      _flagTally.playerUnit = playerUnit;
+      _flagTally.fx = fx;
+      _flagTally.fz = fz;
+      _flagTally.radSq = radSq;
+      _flagTally.defenderWeightMult = defenderWeightMult;
+      _flagTally.usSoldiers = 0;
+      _flagTally.ruSoldiers = 0;
+      _flagTally.usWeight = 0;
+      _flagTally.ruWeight = 0;
+      _flagTally.usDownedExcluded = 0;
+      _flagTally.ruDownedExcluded = 0;
 
       if (grid && units) {
         if (playerUnit && !playerUnit.dead) {
-          const pPos = resolveUnitCapturePos(playerUnit);
+          const pPos = resolveUnitCapturePos(this, playerUnit);
           if (pPos) {
             const pdx = pPos.x - fx;
             const pdz = pPos.z - fz;
             const pDistSq = pdx * pdx + pdz * pdz;
             if (pDistSq <= radSq) {
-              tallyUnit(playerUnit, pDistSq);
+              tallyCaptureUnit(playerUnit, pDistSq);
             }
           }
         }
-        grid.forEachInRadius(fx, fz, flag.radius, (bot, dSq) => {
-          if (bot !== playerUnit) {
-            const bPos = resolveUnitCapturePos(bot);
-            if (!bPos) return;
-            const bdx = bPos.x - fx;
-            const bdz = bPos.z - fz;
-            const effDSq = bPos === bot.pos ? dSq : bdx * bdx + bdz * bdz;
-            if (effDSq <= radSq) {
-              tallyUnit(bot, effDSq);
-            }
-          }
-        });
+        grid.forEachInRadius(fx, fz, flag.radius, _flagGridVisitor);
         if (remotePlayers && remotePlayers.size > 0) {
           for (const rp of remotePlayers.values()) {
-            if (!rp || rp.dead || !rp.pos) continue;
-            const rdx = rp.pos.x - fx;
-            const rdz = rp.pos.z - fz;
+            if (!rp || rp.dead) continue;
+            const rPos = resolveUnitCapturePos(this, rp);
+            if (!rPos) continue;
+            const rdx = rPos.x - fx;
+            const rdz = rPos.z - fz;
             const rDistSq = rdx * rdx + rdz * rdz;
             if (rDistSq <= radSq) {
-              tallyUnit(rp, rDistSq);
+              tallyCaptureUnit(rp, rDistSq);
             }
           }
         }
@@ -238,7 +266,7 @@ export const ConquestSystem = {
         for (let i = 0; i < unitList.length; i++) {
           const u = unitList[i];
           if (!u || u.dead) continue;
-          const uPos = resolveUnitCapturePos(u);
+          const uPos = resolveUnitCapturePos(this, u);
           if (!uPos) continue;
           const dx = uPos.x - fx;
           if (dx > flag.radius || dx < -flag.radius) continue;
@@ -246,10 +274,20 @@ export const ConquestSystem = {
           if (dz > flag.radius || dz < -flag.radius) continue;
           const distSq = dx * dx + dz * dz;
           if (distSq <= radSq) {
-            tallyUnit(u, distSq);
+            tallyCaptureUnit(u, distSq);
           }
         }
       }
+
+      const usSoldiers = _flagTally.usSoldiers;
+      const ruSoldiers = _flagTally.ruSoldiers;
+      const usWeight = _flagTally.usWeight;
+      const ruWeight = _flagTally.ruWeight;
+      const usDownedExcluded = _flagTally.usDownedExcluded;
+      const ruDownedExcluded = _flagTally.ruDownedExcluded;
+      _flagTally.world = null;
+      _flagTally.flag = null;
+      _flagTally.playerUnit = null;
 
       flag.usPresent = usSoldiers;
       flag.ruPresent = ruSoldiers;

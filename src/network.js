@@ -1,14 +1,18 @@
 import * as THREE from '../vendor/three.module.js';
-import { createSoldierMesh, updateSoldierEquippedWeapon } from './bots.js?v=152';
-import { sound } from './audio.js?v=152';
-import { NETWORK } from './config.js?v=152';
-import { events, makeEventBridge } from './events.js?v=152';
+import { createSoldierMesh, updateSoldierEquippedWeapon } from './bots.js?v=153';
+import {
+  sanitizeSoldierAppearance,
+  getAppearanceSignature
+} from './assets/soldier-cosmetics.js?v=153';
+import { sound } from './audio.js?v=153';
+import { NETWORK } from './config.js?v=153';
+import { events, makeEventBridge } from './events.js?v=153';
 import {
   NETWORK_TRANSPORT_EVENTS,
   createNetworkTransportFSM
-} from './core/StateMachines.js?v=152';
-import { WebRtcTransport } from './network/WebRtcTransport.js?v=152';
-import { syncMotoWheeliePose } from './models/vehicle-model.js?v=152';
+} from './core/StateMachines.js?v=153';
+import { WebRtcTransport } from './network/WebRtcTransport.js?v=153';
+import { syncMotoWheeliePose } from './models/vehicle-model.js?v=153';
 
 function safeStorageGet(key) {
   try {
@@ -68,6 +72,71 @@ export function deriveRelayHttpOrigin(wsUrl) {
   } catch (_e) {
     return '';
   }
+}
+
+const _tmpShootStart = new THREE.Vector3();
+const _tmpShootEnd = new THREE.Vector3();
+
+// Remote string fields that end up in HUD feeds (several of which render via innerHTML).
+const REMOTE_TEXT_FIELDS = [
+  'name',
+  'text',
+  'role',
+  'squad',
+  'commandRank',
+  'reviverName',
+  'attackerName',
+  'killer',
+  'victim',
+  'commanderName',
+  'weapon',
+  'weaponName'
+];
+const REMOTE_TEXT_STRIP_RE = /[<>"`\u0000-\u001f\u007f]/g;
+
+function sanitizeRemoteText(val, maxLen = 160) {
+  if (val === undefined || val === null) return val;
+  if (typeof val !== 'string' && typeof val !== 'number') return undefined;
+  return String(val).replace(REMOTE_TEXT_STRIP_RE, '').slice(0, maxLen);
+}
+
+function isFiniteVec3(arr) {
+  return (
+    Array.isArray(arr) &&
+    arr.length >= 3 &&
+    Number.isFinite(arr[0]) &&
+    Number.isFinite(arr[1]) &&
+    Number.isFinite(arr[2])
+  );
+}
+
+function dropNonFiniteNumbers(obj) {
+  for (const key in obj) {
+    const v = obj[key];
+    if (typeof v === 'number' && !Number.isFinite(v)) delete obj[key];
+  }
+}
+
+/**
+ * Normalizes an untrusted peer packet in place: strips markup from display strings,
+ * drops NaN/Infinity numerics (so existing `typeof x === 'number'` guards stay safe)
+ * and discards malformed position arrays. Idempotent.
+ */
+export function sanitizeIncomingMessage(msg) {
+  if (!msg || typeof msg !== 'object') return null;
+  for (let i = 0; i < REMOTE_TEXT_FIELDS.length; i++) {
+    const key = REMOTE_TEXT_FIELDS[i];
+    if (key in msg) msg[key] = sanitizeRemoteText(msg[key], key === 'text' ? 240 : 48);
+  }
+  dropNonFiniteNumbers(msg);
+  if (msg.pos !== undefined && !isFiniteVec3(msg.pos)) delete msg.pos;
+  if (msg.vehState && typeof msg.vehState === 'object') {
+    dropNonFiniteNumbers(msg.vehState);
+    if (msg.vehState.pos !== undefined && !isFiniteVec3(msg.vehState.pos)) {
+      delete msg.vehState.pos;
+    }
+  }
+  return msg;
 }
 
 export class NetworkManager {
@@ -601,6 +670,7 @@ export class NetworkManager {
       squad: this.player.squad || 'ALPHA',
       role: String(this.player.role || 'engineer').toUpperCase(),
       commandRank: this.player.commandRank || 'COMMANDER',
+      appearance: sanitizeSoldierAppearance(this.player.soldierAppearance),
       era: this.world?.era || 'modern',
       roomTenureMs: this.getLocalRoomTenureMs(),
       roomAdminId: this.recomputeRoomAdmin()
@@ -982,6 +1052,7 @@ export class NetworkManager {
 
   handleMessage(msg) {
     if (this.gameMode !== 'MULTIPLAYER') return;
+    if (!sanitizeIncomingMessage(msg)) return;
     if (this._isDuplicatePacket(msg)) return;
     switch (msg.type) {
       case 'state':
@@ -991,15 +1062,24 @@ export class NetworkManager {
         this.handleRemoteShoot(msg);
         break;
       case 'voxel_destroy':
-        this.world?.destroyVoxel?.(msg.gx, msg.gy, msg.gz, true);
+        if (Number.isFinite(msg.gx) && Number.isFinite(msg.gy) && Number.isFinite(msg.gz)) {
+          this.world?.destroyVoxel?.(msg.gx, msg.gy, msg.gz, true);
+        }
         break;
       case 'voxel_add':
-        this.world?.addVoxel?.(msg.gx, msg.gy, msg.gz, msg.mat || 'sandbag');
+        if (Number.isFinite(msg.gx) && Number.isFinite(msg.gy) && Number.isFinite(msg.gz)) {
+          this.world?.addVoxel?.(
+            msg.gx,
+            msg.gy,
+            msg.gz,
+            (typeof msg.mat === 'string' && msg.mat) || 'sandbag'
+          );
+        }
         break;
       case 'player_hit':
-        if (msg.targetId === this.clientId && this.player) {
+        if (msg.targetId === this.clientId && this.player && typeof msg.damage === 'number') {
           this.player.takeDamage(
-            msg.damage,
+            Math.max(0, msg.damage),
             msg.attackerName,
             msg.attackerTeam,
             msg.weapon,
@@ -1124,14 +1204,15 @@ export class NetworkManager {
     if (!isMyVehicle && veh.remoteDriverId && veh.remoteDriverId !== this.clientId) {
       return;
     }
-    const srcPos = Array.isArray(msg.attackerPos)
+    const srcPos = isFiniteVec3(msg.attackerPos)
       ? new THREE.Vector3().fromArray(msg.attackerPos)
       : null;
+    const dmg = typeof msg.damage === 'number' ? Math.max(0, msg.damage) : 25;
     veh._receivingRemoteDamage = true;
     try {
       vm.damageVehicle(
         veh,
-        msg.damage || 25,
+        dmg || 25,
         msg.attackerName || 'ENEMY PLAYER',
         msg.attackerTeam || (veh.team === 'US' ? 'RU' : 'US'),
         msg.weapon || 'ANTI-ARMOR',
@@ -1274,12 +1355,14 @@ export class NetworkManager {
         pAlive && p.activeVehicle && !p.activeVehicle.dead ? p.activeVehicle.pos : pAlive ? p.pos : null;
       for (let i = 0; i < msg.flags.length; i++) {
         const sf = msg.flags[i];
+        if (!sf || typeof sf !== 'object') continue;
         const localFlag = this.world.flags.find((fl) => fl.id === sf.id);
         if (localFlag) {
+          const hasProg = Number.isFinite(sf.prog);
           const playerCapturingHere =
             Boolean(pPos && localFlag.pos) &&
             Math.hypot(pPos.x - localFlag.pos.x, pPos.z - localFlag.pos.z) <= (localFlag.radius || 34);
-          if (playerCapturingHere && typeof sf.prog === 'number') {
+          if (playerCapturingHere && hasProg) {
             const wantPositive = p.team === 'US';
             const localProg = localFlag.captureProgress || 0;
             // Never let a delayed remote sync snap local capture progress backward while player is actively capping!
@@ -1288,7 +1371,7 @@ export class NetworkManager {
             }
           }
           localFlag.owner = sf.owner || localFlag.owner;
-          if (typeof sf.prog === 'number') {
+          if (hasProg) {
             localFlag.captureProgress = sf.prog;
           }
         }
@@ -1313,7 +1396,7 @@ export class NetworkManager {
 
   applyRemoteAllyDrag(msg) {
     if (!msg || msg.targetId !== this.clientId || !this.player) return;
-    if (this.player.downed && !this.player.dead && Array.isArray(msg.pos) && msg.pos.length >= 3) {
+    if (this.player.downed && !this.player.dead && isFiniteVec3(msg.pos)) {
       this.player.pos.set(msg.pos[0], msg.pos[1], msg.pos[2]);
       this.player.beingDraggedByAllyTimer = 0.65;
     }
@@ -1322,7 +1405,9 @@ export class NetworkManager {
   applyRemotePlayerRevive(msg) {
     if (!msg || msg.targetId !== this.clientId || !this.player) return;
     if (!this.player.downed && !this.player.dead) return;
-    const restoredHp = Math.min(100, Math.max(30, Math.round(msg.hp || 100)));
+    const rawHp = Number.isFinite(msg.hp) ? msg.hp : 100;
+    const restoredHp = Math.min(100, Math.max(30, Math.round(rawHp)));
+    const reviverName = sanitizeRemoteText(msg.reviverName, 48) || 'ALLY';
     this.player.dead = false;
     this.player.downed = false;
     this.player.bleeding = false;
@@ -1339,7 +1424,7 @@ export class NetworkManager {
     if (this.player.onAwardXp) {
       this.player.onAwardXp(
         0,
-        `🩹 REVIVED BY TEAMMATE ${msg.reviverName || 'ALLY'} (${restoredHp} HP)!`
+        `🩹 REVIVED BY TEAMMATE ${reviverName} (${restoredHp} HP)!`
       );
     }
   }
@@ -1383,6 +1468,18 @@ export class NetworkManager {
       const row = msg.bots[i];
       if (!Array.isArray(row) || row.length < 7) continue;
       const [idx, x, y, z, yaw, hp, stateCode] = row;
+      if (
+        !Number.isInteger(idx) ||
+        idx < 0 ||
+        idx >= bm.bots.length ||
+        !Number.isFinite(x) ||
+        !Number.isFinite(y) ||
+        !Number.isFinite(z) ||
+        !Number.isFinite(yaw) ||
+        !Number.isFinite(hp)
+      ) {
+        continue;
+      }
       const b = bm.bots[idx];
       if (!b) continue;
       const snapSq = (b.pos.x - x) ** 2 + (b.pos.z - z) ** 2;
@@ -1421,14 +1518,15 @@ export class NetworkManager {
     if (!bot) return;
     if (msg.action === 'revive' && bot.downed && !bot.dead) {
       bm.reviveBot?.(bot, Boolean(msg.isMedic));
-      if (typeof msg.hp === 'number') bot.hp = msg.hp;
+      if (Number.isFinite(msg.hp)) bot.hp = Math.max(0, msg.hp);
     } else if (msg.action === 'damage' && !bot.dead) {
+      const dmg = Number.isFinite(msg.damage) ? Math.max(0, msg.damage) : 30;
       bm.damageBot?.(
         bot,
-        msg.damage || 30,
-        msg.attackerName || 'ALLY',
+        dmg || 30,
+        sanitizeRemoteText(msg.attackerName, 48) || 'ALLY',
         msg.attackerTeam || 'US',
-        msg.weapon || 'RIFLE',
+        sanitizeRemoteText(msg.weapon, 48) || 'RIFLE',
         Boolean(msg.isHs),
         this.player?.onKillEvent || null
       );
@@ -1503,7 +1601,7 @@ export class NetworkManager {
     v.remoteDriverId = rp.id;
     v.team = rp.team || v.team;
 
-    if (Array.isArray(vehState.pos)) {
+    if (isFiniteVec3(vehState.pos)) {
       if (!v._remoteTargetPos) v._remoteTargetPos = new THREE.Vector3();
       v._remoteTargetPos.fromArray(vehState.pos);
       if (v.pos.distanceToSquared(v._remoteTargetPos) > 45 * 45) {
@@ -1527,10 +1625,10 @@ export class NetworkManager {
     if (!v.dead && v.mesh) v.mesh.visible = true;
   }
 
-  _buildRemotePlayerMeshSig(team, role, rank, era, subFaction) {
+  _buildRemotePlayerMeshSig(team, role, rank, era, subFaction, appearance = null) {
     return `${team || 'US'}|${String(role || 'ENGINEER').toUpperCase()}|${
       rank || 'COMMANDER'
-    }|${era || 'modern'}|${subFaction || team || 'US'}`;
+    }|${era || 'modern'}|${subFaction || team || 'US'}|${getAppearanceSignature(appearance)}`;
   }
 
   _rebuildRemotePlayerMesh(rp) {
@@ -1540,6 +1638,7 @@ export class NetworkManager {
     const role = String(rp.role || 'ENGINEER').toUpperCase();
     const rank = rp.commandRank || 'COMMANDER';
     const subFaction = rp.subFaction || team;
+    const appearance = sanitizeSoldierAppearance(rp.appearance);
 
     if (rp.mesh && this.scene) {
       this.scene.remove(rp.mesh);
@@ -1548,7 +1647,7 @@ export class NetworkManager {
       (m) => m?.userData?.remotePlayer !== rp
     );
 
-    const mesh = createSoldierMesh(team, role, rank, activeEra, subFaction);
+    const mesh = createSoldierMesh(team, role, rank, activeEra, subFaction, appearance);
     mesh.position.copy(rp.pos);
     mesh.rotation.y = (rp.yaw || 0) + Math.PI;
     mesh.visible = !rp.dead && !rp.vehicleId;
@@ -1564,7 +1663,7 @@ export class NetworkManager {
     });
 
     rp.mesh = mesh;
-    rp._meshSig = this._buildRemotePlayerMeshSig(team, role, rank, activeEra, subFaction);
+    rp._meshSig = this._buildRemotePlayerMeshSig(team, role, rank, activeEra, subFaction, appearance);
     rp._lastWepSig = '';
     return mesh;
   }
@@ -1583,21 +1682,32 @@ export class NetworkManager {
   }
 
   updateRemotePlayer(msg) {
+    if (!msg || typeof msg.senderId !== 'string' || !msg.senderId) return;
+    sanitizeIncomingMessage(msg);
     let rp = this.remotePlayers.get(msg.senderId);
     const rank = msg.commandRank || 'COMMANDER';
     const role = (msg.role || 'ENGINEER').toUpperCase();
     const activeEra = this.world?.era || 'modern';
     const incomingTeam = msg.team || 'US';
     const incomingSubFaction = msg.subFaction || incomingTeam;
+    const incomingAppearance = sanitizeSoldierAppearance(msg.appearance);
 
     if (!rp) {
-      const mesh = createSoldierMesh(incomingTeam, role, rank, activeEra, incomingSubFaction);
+      const mesh = createSoldierMesh(
+        incomingTeam,
+        role,
+        rank,
+        activeEra,
+        incomingSubFaction,
+        incomingAppearance
+      );
       if (this.scene) this.scene.add(mesh);
       rp = {
         id: msg.senderId,
         name: msg.name || `PLAYER_${msg.senderId.slice(2, 5)}`,
         team: incomingTeam,
         subFaction: incomingSubFaction,
+        appearance: incomingAppearance,
         squad: msg.squad || 'ALPHA',
         role,
         commandRank: rank,
@@ -1635,7 +1745,8 @@ export class NetworkManager {
           role,
           rank,
           activeEra,
-          incomingSubFaction
+          incomingSubFaction,
+          incomingAppearance
         ),
         mesh
       };
@@ -1700,14 +1811,18 @@ export class NetworkManager {
     if (msg.squad) rp.squad = msg.squad;
     if (msg.role) rp.role = String(msg.role).toUpperCase();
     if (msg.commandRank) rp.commandRank = msg.commandRank;
+    if (msg.appearance && typeof msg.appearance === 'object') {
+      rp.appearance = sanitizeSoldierAppearance(msg.appearance);
+    }
 
-    // Rebuild 3D soldier mesh & hitboxes whenever remote player switches Team (e.g. default US -> RU red helmet!), Role, Rank, or Era!
+    // Rebuild 3D soldier mesh & hitboxes whenever remote player switches Team (e.g. default US -> RU red helmet!), Role, Rank, Era, or Appearance!
     const desiredMeshSig = this._buildRemotePlayerMeshSig(
       rp.team,
       rp.role,
       rp.commandRank,
       this.world?.era || 'modern',
-      rp.subFaction
+      rp.subFaction,
+      rp.appearance
     );
     if (rp._meshSig !== desiredMeshSig || (this.scene && rp.mesh && rp.mesh.parent !== this.scene)) {
       this._rebuildRemotePlayerMesh(rp);
@@ -1759,7 +1874,7 @@ export class NetworkManager {
 
     rp.mesh.visible = !rp.dead && !rp.vehicleId;
 
-    if (msg.pos) {
+    if (isFiniteVec3(msg.pos)) {
       rp.targetPos.fromArray(msg.pos);
       if (!rp._hasInitialPos || rp.pos.distanceToSquared(rp.targetPos) > 25 * 25) {
         rp._hasInitialPos = true;
@@ -1804,9 +1919,9 @@ export class NetworkManager {
   }
 
   handleRemoteShoot(msg) {
-    if (!msg.origin || !msg.end) return;
-    const start = new THREE.Vector3().fromArray(msg.origin);
-    const end = new THREE.Vector3().fromArray(msg.end);
+    if (!msg || !isFiniteVec3(msg.origin) || !isFiniteVec3(msg.end)) return;
+    const start = _tmpShootStart.fromArray(msg.origin);
+    const end = _tmpShootEnd.fromArray(msg.end);
     if (msg.isTracer !== false && this.botManager?.spawnTracer) {
       this.botManager.spawnTracer(start, end, 0xffeaa7);
     }
@@ -1910,6 +2025,7 @@ export class NetworkManager {
       squad: this.player.squad || 'ALPHA',
       role: String(this.player.role || 'engineer').toUpperCase(),
       commandRank: this.player.commandRank || 'COMMANDER',
+      appearance: sanitizeSoldierAppearance(this.player.soldierAppearance),
       pos: [
         Number(this.player.pos.x.toFixed(2)),
         Number(this.player.pos.y.toFixed(2)),

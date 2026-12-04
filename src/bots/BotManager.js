@@ -1,21 +1,22 @@
 import * as THREE from '../../vendor/three.module.js';
-import { BOT, FORMATION, SQUAD_KIT_CAPS } from '../config.js?v=152';
-import { sound } from '../audio.js?v=152';
-import { tmpVec3 } from '../utils/VectorPool.js?v=152';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=152';
-import { events, makeEventBridge } from '../events.js?v=152';
+import { BOT, FORMATION, SQUAD_KIT_CAPS } from '../config.js?v=153';
+import { sound } from '../audio.js?v=153';
+import { tmpVec3 } from '../utils/VectorPool.js?v=153';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=153';
+import { events, makeEventBridge } from '../events.js?v=153';
 import {
   createSoldierMesh,
   updateSoldierEquippedWeapon,
   getDefaultWeaponIdForRole
-} from './SoldierMeshFactory.js?v=152';
-import { SightlineMethods } from './SightlineSystem.js?v=152';
-import { MedicAIMethods } from './MedicAI.js?v=152';
-import { BotAIMethods } from './BotAI.js?v=152';
+} from './SoldierMeshFactory.js?v=153';
+import { pickAiSoldierAppearance } from '../assets/soldier-cosmetics.js?v=153';
+import { SightlineMethods } from './SightlineSystem.js?v=153';
+import { MedicAIMethods } from './MedicAI.js?v=153';
+import { BotAIMethods } from './BotAI.js?v=153';
 import {
   createBaseProtectionFSM,
   syncBaseProtectionFSM
-} from '../core/StateMachines.js?v=152';
+} from '../core/StateMachines.js?v=153';
 
 const BOT_NAMES_US = [
   'SgtOkiDoki', 'WakistanVet', 'VoxelMedic', 'EagleOne', 'BlockBuster',
@@ -63,6 +64,16 @@ export const SQUAD_9MAN_ROSTERS = {
 
 const HELMET_COLOR_US = new THREE.Color(0x2980b9);
 const HELMET_COLOR_RU = new THREE.Color(0xc0392b);
+const TEAMS = ['US', 'RU'];
+const GARRISON_PRIORITY = ['CHARLIE', 'DELTA', 'ECHO', 'ALPHA', 'BRAVO', 'FALCON'];
+const COMPASS_DIRS = ['NORTH', 'NE', 'EAST', 'SE', 'SOUTH', 'SW', 'WEST', 'NW'];
+
+function getSquadOrderIndex(squadId) {
+  for (let i = 0; i < SQUAD_DEFS.length; i++) {
+    if (SQUAD_DEFS[i].id === squadId) return i;
+  }
+  return 0;
+}
 
 export const SQUAD_DEFS = [
   { id: 'ALPHA', short: 'ALP', branch: 'LAND', squadType: 'INFANTRY', maxSize: 9, icon: '⚔️', specialty: 'INFANTRY ASSAULT & BREACH (9P)', defaultFlag: 2 },
@@ -166,7 +177,7 @@ export class BotManager {
    */
   computeBotSpacingOffsets(b, spacingMode = 'FAN_OUT') {
     const isClose = spacingMode === 'STAY_CLOSE';
-    const sqOrderIdx = Math.max(0, SQUAD_DEFS.findIndex((s) => s.id === b.squad));
+    const sqOrderIdx = getSquadOrderIndex(b.squad);
     const sqSectorAngle = (sqOrderIdx * (Math.PI * 2)) / SQUAD_DEFS.length + 0.35;
     const sqStandoffDist = isClose
       ? FORMATION.CLOSE_STANDOFF_BASE + sqOrderIdx * FORMATION.CLOSE_STANDOFF_STEP
@@ -599,7 +610,7 @@ export class BotManager {
           const rightX = Math.cos(player.yaw || 0);
           const rightZ = -Math.sin(player.yaw || 0);
           const memIdx = b.squadMemberIndex || 0;
-          const sqIdx = Math.max(0, SQUAD_DEFS.findIndex((s) => s.id === b.squad));
+          const sqIdx = getSquadOrderIndex(b.squad);
           const rankDepth = 3.5 + sqIdx * 2.2 + (memIdx % 2) * 1.35;
           const lateralSlot = ((memIdx - 3.5) * 1.45);
           holdX = player.pos.x + fwdX * rankDepth + rightX * lateralSlot;
@@ -670,7 +681,7 @@ export class BotManager {
 
         if (secondarySL && secondarySL !== primarySL && (action === 'OBJECTIVE' || action === 'CHARGE')) {
           setTimeout(() => {
-            if (!secondarySL.dead) {
+            if (!secondarySL.dead && this.bots.includes(secondarySL)) {
               this.emitBotComms(
                 secondarySL,
                 player,
@@ -753,8 +764,7 @@ export class BotManager {
 
   getCompassDirection(dx, dz) {
     const angle = ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
-    const dirs = ['NORTH', 'NE', 'EAST', 'SE', 'SOUTH', 'SW', 'WEST', 'NW'];
-    return dirs[Math.round(angle / 45) % 8];
+    return COMPASS_DIRS[Math.round(angle / 45) % 8];
   }
 
   emitBotComms(bot, player, text, category = 'TACTICAL', force = false, overrideChannel = null) {
@@ -868,23 +878,6 @@ export class BotManager {
         'SUPPLY',
         true
       );
-    } else if (cmdId === 'go_go_go' || cmdId === 'follow_me') {
-      const followers = allies.slice(0, 4);
-      followers.forEach((f) => {
-        f.bot.playerOrderMode = 'FOLLOW';
-        f.bot.playerOrderTimer = 26;
-      });
-      const speaker = followers[0].bot;
-      this.emitBotComms(speaker, player, 'Copy that Lead! Pushing forward on your six!', 'ORDER', true);
-    } else if (cmdId === 'hold_position') {
-      const holders = allies.slice(0, 4);
-      holders.forEach((h) => {
-        h.bot.playerOrderMode = 'HOLD';
-        h.bot.playerOrderPos.copy(player.pos);
-        h.bot.playerOrderTimer = 30;
-      });
-      const speaker = holders[0].bot;
-      this.emitBotComms(speaker, player, 'Solid copy! Anchoring down and holding this sector!', 'ORDER', true);
     } else if (cmdId === 'enemy_vehicle') {
       const engEntry = allies.find((a) => a.bot.role === 'ENGINEER') || allies[0];
       this.emitBotComms(
@@ -912,13 +905,26 @@ export class BotManager {
     if (!player || player.dead) return;
     if (Math.random() > 0.55) return;
     let bestBot = null;
-    let bestDist = 30;
-    for (const b of this.bots) {
-      if (b.dead || b.downed || b.team !== player.team) continue;
-      const d = b.pos.distanceTo(player.pos);
-      if (d < bestDist) {
-        bestDist = d;
-        bestBot = b;
+    let bestDistSq = 30 * 30;
+    const friendlyGrid =
+      this._teamGridReady && this.teamGrid && this.teamGrid[player.team];
+    if (friendlyGrid) {
+      friendlyGrid.forEachInRadius(player.pos.x, player.pos.z, 30, (b) => {
+        if (b.dead || b.downed || b.team !== player.team) return;
+        const dSq = b.pos.distanceToSquared(player.pos);
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestBot = b;
+        }
+      });
+    } else {
+      for (const b of this.bots) {
+        if (b.dead || b.downed || b.team !== player.team) continue;
+        const dSq = b.pos.distanceToSquared(player.pos);
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestBot = b;
+        }
       }
     }
     if (bestBot) {
@@ -1002,10 +1008,22 @@ export class BotManager {
       return;
     }
     for (const b of this.bots) {
+      this.clearBotRescueLinks?.(b);
+      if (b._seekingVehicleRef) {
+        if (b._seekingVehicleRef.claimedByBot === b) b._seekingVehicleRef.claimedByBot = null;
+        b._seekingVehicleRef = null;
+      }
       if (b.drivingVehicle) {
         if (b.drivingVehicle.driver === b) b.drivingVehicle.driver = null;
         if (b.drivingVehicle.npcDriver === b) b.drivingVehicle.npcDriver = null;
         b.drivingVehicle = null;
+      }
+      if (b.ridingVehicle) {
+        if (Array.isArray(b.ridingVehicle.aiPassengers)) {
+          const pIdx = b.ridingVehicle.aiPassengers.indexOf(b);
+          if (pIdx >= 0) b.ridingVehicle.aiPassengers.splice(pIdx, 1);
+        }
+        b.ridingVehicle = null;
       }
       if (b.parachuteMesh) {
         this.scene.remove(b.parachuteMesh);
@@ -1019,6 +1037,16 @@ export class BotManager {
     this.hitMeshes = [];
     this.squadLeaders = { US: {}, RU: {} };
     this.pendingRetireQuota = { US: 0, RU: 0 };
+    this.squadSections?.clear();
+    if (this.downedByTeam) {
+      this.downedByTeam.US.length = 0;
+      this.downedByTeam.RU.length = 0;
+    }
+    if (this.aliveByTeam) {
+      this.aliveByTeam.US.length = 0;
+      this.aliveByTeam.RU.length = 0;
+    }
+    this._teamGridReady = false;
     if (cleanCount === 0) {
       this.currentBotsPerTeam = 0;
       this.playerSlotTeam = nextPlayerTeam;
@@ -1129,10 +1157,21 @@ export class BotManager {
         const b = this.bots[i];
         if (b.team !== team || b.isSquadLeader || b.isCommander) continue;
         this.clearBotRescueLinks?.(b);
+        if (b._seekingVehicleRef) {
+          if (b._seekingVehicleRef.claimedByBot === b) b._seekingVehicleRef.claimedByBot = null;
+          b._seekingVehicleRef = null;
+        }
         if (b.drivingVehicle) {
           if (b.drivingVehicle.driver === b) b.drivingVehicle.driver = null;
           if (b.drivingVehicle.npcDriver === b) b.drivingVehicle.npcDriver = null;
           b.drivingVehicle = null;
+        }
+        if (b.ridingVehicle) {
+          if (Array.isArray(b.ridingVehicle.aiPassengers)) {
+            const pIdx = b.ridingVehicle.aiPassengers.indexOf(b);
+            if (pIdx >= 0) b.ridingVehicle.aiPassengers.splice(pIdx, 1);
+          }
+          b.ridingVehicle = null;
         }
         if (b.parachuteMesh) {
           this.scene.remove(b.parachuteMesh);
@@ -1146,6 +1185,7 @@ export class BotManager {
           this.hitMeshes = this.hitMeshes.filter((hm) => !dropSet.has(hm));
         }
         this.bots.splice(i, 1);
+        this._teamGridReady = false;
         rem--;
       }
     };
@@ -1246,7 +1286,8 @@ export class BotManager {
     }
 
     const meshTeam = era === 'jurassic' && team === 'US' ? subFaction : team;
-    const mesh = createSoldierMesh(meshTeam, role, commandRank, era);
+    const aiAppearance = pickAiSoldierAppearance(meshTeam, role, commandRank, index);
+    const mesh = createSoldierMesh(meshTeam, role, commandRank, era, subFaction, aiAppearance);
     const spawnInfo = this.pickSpawnPosition(team, squadDef.id, true, subFaction);
     mesh.position.copy(spawnInfo.pos);
     this.scene.add(mesh);
@@ -1620,13 +1661,14 @@ export class BotManager {
     const FLAG_CONTEST_RADIUS = BOT.FLAG_CONTEST_RADIUS;
 
     // 1. Evaluate US_BASE and RU_BASE Main Base Perimeters
-    for (const baseTeam of ['US', 'RU']) {
+    for (let ti = 0; ti < TEAMS.length; ti++) {
+      const baseTeam = TEAMS[ti];
       const basePos = baseTeam === 'US' ? this.world.spawns.US_BASE : this.world.spawns.RU_BASE;
       let defenders = 0;
       let attackers = 0;
       let playerPresent = false;
 
-      if (!player.dead && !player.downed && (player.hp === undefined || player.hp > 0)) {
+      if (player && !player.dead && !player.downed && (player.hp === undefined || player.hp > 0)) {
         const dPlayer = Math.hypot(player.pos.x - basePos.x, player.pos.z - basePos.z);
         if (dPlayer <= MAIN_BASE_RADIUS) {
           if (player.team === baseTeam) {
@@ -1707,7 +1749,7 @@ export class BotManager {
       let attackers = 0;
       let playerPresent = false;
 
-      if (!player.dead && !player.downed && (player.hp === undefined || player.hp > 0)) {
+      if (player && !player.dead && !player.downed && (player.hp === undefined || player.hp > 0)) {
         const dPlayer = Math.hypot(player.pos.x - flag.pos.x, player.pos.z - flag.pos.z);
         if (dPlayer <= FLAG_CONTEST_RADIUS) {
           if (player.team === flag.owner) {
@@ -1813,9 +1855,8 @@ export class BotManager {
     }
 
     // Preferred infantry garrison squad roster (leaves ALPHA as primary assault spearhead, BRAVO as armor, and FALCON as air wing until needed)
-    const garrisonPriority = ['CHARLIE', 'DELTA', 'ECHO', 'ALPHA', 'BRAVO', 'FALCON'];
-
-    for (const team of ['US', 'RU']) {
+    for (let ti = 0; ti < TEAMS.length; ti++) {
+      const team = TEAMS[ti];
       this.squadGarrisonFlagIndex[team] = {};
       this.flagGarrisonSquad[team] = {};
 
@@ -1829,9 +1870,11 @@ export class BotManager {
         continue;
       }
 
-      const ownedFlagItems = this.world.flags
-        .map((f, idx) => ({ f, idx }))
-        .filter((item) => item.f.owner === team);
+      const ownedFlagItems = [];
+      for (let idx = 0; idx < this.world.flags.length; idx++) {
+        const f = this.world.flags[idx];
+        if (f.owner === team) ownedFlagItems.push({ f, idx });
+      }
 
       // Sort owned flags from frontline-most (closest to enemy HQ) to rear:
       // US pushes +X (so higher X is closer to RU HQ); RU pushes -X (so lower X is closer to US HQ)
@@ -1841,13 +1884,14 @@ export class BotManager {
       const maxGarrisons = ownedFlagItems.length >= 5 ? 4 : Math.min(ownedFlagItems.length, 2);
 
       // Identify available squads (exclude squads with an explicit single-squad human order to do something else)
-      const availableSquads = garrisonPriority.filter((sqId) => {
+      const availableSquads = [];
+      for (let gi = 0; gi < GARRISON_PRIORITY.length; gi++) {
+        const sqId = GARRISON_PRIORITY[gi];
         const sqOrd = this.squadOrders[team] && this.squadOrders[team][sqId];
-        if (sqOrd && sqOrd.timer > 0 && sqOrd.scope === 'SQUAD') {
-          return false;
+        if (!(sqOrd && sqOrd.timer > 0 && sqOrd.scope === 'SQUAD')) {
+          availableSquads.push(sqId);
         }
-        return true;
-      });
+      }
 
       for (let i = 0; i < maxGarrisons && i < availableSquads.length; i++) {
         const flagItem = ownedFlagItems[i];
@@ -1906,8 +1950,11 @@ export class BotManager {
   canTeamRespawn(team) {
     const mainBaseAvailable = !(this.baseState && this.baseState[team] && this.baseState[team].contested);
     if (mainBaseAvailable) return true;
-    const uncontestedFlags = this.world.flags.filter((f) => f.owner === team && !f.contested);
-    return uncontestedFlags.length > 0;
+    for (let i = 0; i < this.world.flags.length; i++) {
+      const f = this.world.flags[i];
+      if (f.owner === team && !f.contested) return true;
+    }
+    return false;
   }
 
   /**
@@ -2048,7 +2095,7 @@ export class BotManager {
           }
         }
       }
-      const sqIdx = Math.max(0, SQUAD_DEFS.findIndex((s) => s.id === squad));
+      const sqIdx = getSquadOrderIndex(squad);
       const sqBaseAngle = (sqIdx * (Math.PI * 2)) / SQUAD_DEFS.length;
       const angle = sqBaseAngle + (Math.random() - 0.5) * 0.55;
       const dist = 6 + Math.random() * 8;
@@ -2092,27 +2139,34 @@ export class BotManager {
     if (!this.squadSections) this.squadSections = new Map();
     let sec = this.squadSections.get(secKey);
     if (!sec) {
+      const secIdx = Math.floor((victimBot.squadMemberIndex || 0) / 9);
+      const hashChar = (victimBot.squad || 'A').charCodeAt(0) + secIdx;
       sec = {
         key: secKey,
         team: victimBot.team,
         squad: victimBot.squad || 'ALPHA',
-        sectionIdx: Math.floor((victimBot.squadMemberIndex || 0) / 9),
+        sectionIdx: secIdx,
         leader: null,
         members: [],
         centroidX: victimBot.pos.x,
         centroidZ: victimBot.pos.z,
+        fwdX: victimBot.team === 'US' ? 1 : -1,
+        fwdZ: 0,
         stragglerCount: 0,
         contactTimer: 0,
         underSniperAlertTimer: 0,
         smokeCooldown: 0,
         boundTimer: 2.4,
         activeBoundFireteam: 0,
-        flankSign: ((victimBot.squad || 'A').charCodeAt(0) % 2 === 0 ? 1 : -1),
+        flankSign: hashChar % 2 === 0 ? 1 : -1,
+        flankMagnitude: 18 + (hashChar % 3) * 9,
         tacticalMode: 'TACTICAL_WEDGE',
         threatPos: new THREE.Vector3(),
         hasThreatPos: false,
         coverAnchor: null,
-        sharedEnemyUnit: null
+        sharedEnemyUnit: null,
+        sharedEnemyIsPlayer: false,
+        sharedEnemyIsVehicle: false
       };
       this.squadSections.set(secKey, sec);
     }
@@ -2387,7 +2441,9 @@ export class BotManager {
     // Limb hits (arms/legs) bypass chest plate armor and apply 0.82x/0.86x peripheral trauma + fracture!
     if (isHeadshot && bot.hasHelmet) {
       bot.hasHelmet = false;
-      bot.mesh.userData.parts.helmet.visible = false;
+      if (bot.mesh?.userData?.parts?.helmet) {
+        bot.mesh.userData.parts.helmet.visible = false;
+      }
       const helmColor = bot.team === 'US' ? HELMET_COLOR_US : HELMET_COLOR_RU;
       this.world.spawnDebris(tmpVec3(bot.pos.x, bot.pos.y + 1.85, bot.pos.z), helmColor, 2);
       amount = Math.round(amount * 0.48);
@@ -2612,7 +2668,7 @@ export class BotManager {
       bot.spottedTimer = 0;
       bot.velX = 0;
       bot.velZ = 0;
-      bot.mesh.rotation.x = -Math.PI / 2;
+      if (bot.mesh) bot.mesh.rotation.x = -Math.PI / 2;
       if (isMedievalBot && this.player) {
         const distP = bot.pos.distanceTo(this.player.pos);
         if (distP < 68) {

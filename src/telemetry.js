@@ -5,8 +5,8 @@
  * state snapshots. Streams structured JSON logs to `/api/telemetry` -> `logs/battle_telemetry.jsonl`
  * and `logs/latest_snapshot.json` for automated inspection and gameplay tuning.
  */
-import { TELEMETRY, MATCH } from './config.js?v=152';
-import { events } from './events.js?v=152';
+import { TELEMETRY, MATCH } from './config.js?v=153';
+import { events } from './events.js?v=153';
 
 export class TelemetryLogger {
   constructor(game) {
@@ -131,8 +131,8 @@ export class TelemetryLogger {
 
     for (let i = 0; i < vehicles.length; i++) {
       const v = vehicles[i];
-      const basePos = v.team === 'US' ? g.world.spawns.US_BASE : g.world.spawns.RU_BASE;
-      const distFromBase = Math.round(v.pos.distanceTo(basePos));
+      const basePos = v.team === 'US' ? g.world.spawns?.US_BASE : g.world.spawns?.RU_BASE;
+      const distFromBase = basePos ? Math.round(v.pos.distanceTo(basePos)) : 0;
       let status = 'PARKED_AT_BASE';
       if (v.dead) status = `DESTROYED (RESPAWN AT BASE IN ${Math.ceil(v.respawnTimer)}s)`;
       else if (v.driver) status = `PLAYER_DRIVEN (${v.driver.name})`;
@@ -242,8 +242,10 @@ export class TelemetryLogger {
   }
 
   update(dt) {
-    const panelEl =
-      typeof document !== 'undefined' ? document.getElementById('telemetry-panel') : null;
+    if (this._panelEl === undefined && typeof document !== 'undefined') {
+      this._panelEl = document.getElementById('telemetry-panel') || null;
+    }
+    const panelEl = this._panelEl || null;
     const panelVisible =
       panelEl && panelEl.style.display !== 'none' && !panelEl.classList.contains('hidden');
     if (this.remoteApiDisabled && !panelVisible) {
@@ -266,7 +268,7 @@ export class TelemetryLogger {
     if (this.flushTimer <= 0 && (this.pendingBatch.length > 0 || snapshot)) {
       this.flushTimer = TELEMETRY.FLUSH_INTERVAL;
       const batch = this.pendingBatch.splice(0, this.pendingBatch.length);
-      if (this.remoteApiDisabled) return;
+      if (this.remoteApiDisabled || typeof fetch !== 'function') return;
       const body = JSON.stringify({ events: batch, snapshot });
       fetch('/api/telemetry', {
         method: 'POST',
@@ -282,5 +284,13 @@ export class TelemetryLogger {
           this.remoteApiDisabled = true;
         });
     }
+  }
+
+  destroy() {
+    if (typeof this._unsubscribeTelemetryEvent === 'function') {
+      this._unsubscribeTelemetryEvent();
+      this._unsubscribeTelemetryEvent = null;
+    }
+    this._panelEl = null;
   }
 }

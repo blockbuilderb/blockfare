@@ -1,6 +1,13 @@
-import { SQUAD_DEFS } from '../bots.js?v=152';
-import { getFactionLabel } from '../config.js?v=152';
-import { resolveUnitPlaystyleTitle } from '../player/MarksmanSystem.js?v=152';
+import { SQUAD_DEFS } from '../bots.js?v=153';
+import { getFactionLabel } from '../config.js?v=153';
+import { resolveUnitPlaystyleTitle } from '../player/MarksmanSystem.js?v=153';
+
+const escHtml = (s) =>
+  String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 
 export const Scoreboard = {
   computeBattleStats() {
@@ -324,12 +331,12 @@ export const Scoreboard = {
 
     if (this.sbUsHeaderEl) {
       this.sbUsHeaderEl.innerHTML = `<span>${usForces} — INDIVIDUAL RANKINGS</span><span>MVP: ${
-        usUnits[0] ? usUnits[0].name : '-'
+        usUnits[0] ? escHtml(usUnits[0].name) : '-'
       } (${usUnits[0] ? usUnits[0].score : 0} PTS)</span>`;
     }
     if (this.sbRuHeaderEl) {
       this.sbRuHeaderEl.innerHTML = `<span>${ruForces} — INDIVIDUAL RANKINGS</span><span>MVP: ${
-        ruUnits[0] ? ruUnits[0].name : '-'
+        ruUnits[0] ? escHtml(ruUnits[0].name) : '-'
       } (${ruUnits[0] ? ruUnits[0].score : 0} PTS)</span>`;
     }
 
@@ -337,7 +344,7 @@ export const Scoreboard = {
     const renderUnitRow = (u, idx) =>
       `<tr class="${u.isSelf ? 'self-row' : idx === 0 ? 'mvp-row' : ''}">
         <td>${idx === 0 ? '★1' : idx + 1}</td>
-        <td>${u.name}${u.isSelf ? ' (YOU)' : ''}${
+        <td>${escHtml(u.name)}${u.isSelf ? ' (YOU)' : ''}${
         this.network?.isUnitRoomAdmin?.(u)
           ? ' <span style="font-size:9px;padding:1px 4px;border-radius:3px;background:rgba(241,196,15,0.22);border:1px solid #f1c40f;color:#ffd32a;font-weight:900;">👑 ADMIN</span>'
           : ''

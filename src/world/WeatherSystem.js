@@ -310,17 +310,19 @@ export const WeatherSystem = {
       }
     }
 
-    if (this.scene.background && this.scene.background.isColor) {
-      this.scene.background.copy(targetBg);
-    } else {
-      this.scene.background = targetBg.clone();
-    }
+    if (this.scene) {
+      if (this.scene.background && this.scene.background.isColor) {
+        this.scene.background.copy(targetBg);
+      } else {
+        this.scene.background = targetBg.clone();
+      }
 
-    if (this.scene.fog && this.scene.fog.isFogExp2) {
-      this.scene.fog.color.copy(targetFog);
-      this.scene.fog.density = targetDensity;
-    } else {
-      this.scene.fog = new THREE.FogExp2(targetFog.getHex(), targetDensity);
+      if (this.scene.fog && this.scene.fog.isFogExp2) {
+        this.scene.fog.color.copy(targetFog);
+        this.scene.fog.density = targetDensity;
+      } else {
+        this.scene.fog = new THREE.FogExp2(targetFog.getHex(), targetDensity);
+      }
     }
 
     if (this.lampBulbs) {
@@ -381,18 +383,6 @@ export const WeatherSystem = {
       }
     }
 
-    if (this.weatherParticles && this.weatherParticles.length > 0) {
-      for (let i = 0; i < this.weatherParticles.length; i++) {
-        const wp = this.weatherParticles[i];
-        if (wp && wp.mesh) {
-          if (wp.mesh.geometry && !wp.mesh.geometry.userData) wp.mesh.geometry.userData = { shared: true };
-          else if (wp.mesh.geometry) wp.mesh.geometry.userData.shared = true;
-          if (wp.mesh.material && !wp.mesh.material.userData) wp.mesh.material.userData = { shared: true };
-          else if (wp.mesh.material) wp.mesh.material.userData.shared = true;
-        }
-      }
-    }
-
     // Apply weather effects to fog density
     const mode = this.atmosphereMode || 'DAY';
     const baseDensity = mode === 'NIGHT' ? 0.0028 : mode === 'SUNSET' ? 0.0018 : 0.0014;
@@ -405,8 +395,8 @@ export const WeatherSystem = {
     } else if (this.weatherState === 'SANDSTORM') {
       targetDensity = baseDensity * 4.0;
       // Tint the fog amber during sandstorm (mutating fog.color in-place)
-      if (this.scene.fog && this._weatherTransition > 0.3) {
-        this.scene.fog.color.lerp(_sandstormFogColor, dt * 0.5);
+      if (this.scene?.fog && this._weatherTransition > 0.3) {
+        this.scene.fog.color.lerp(_sandstormFogColor, Math.min(1, dt * 0.5));
       }
     }
 
@@ -464,17 +454,14 @@ export const WeatherSystem = {
       }
     }
 
-    if (this.scene.fog) {
+    if (this.scene?.fog) {
       const currentDensity = this.scene.fog.density || baseDensity;
-      this.scene.fog.density = THREE.MathUtils.lerp(
-        currentDensity,
-        targetDensity,
-        dt * (isAirborneEntity || activeCamFov < 20 ? 5.5 : 1.2)
-      );
+      const lerpAlpha = Math.min(1, Math.max(0, dt * (isAirborneEntity || activeCamFov < 20 ? 5.5 : 1.2)));
+      this.scene.fog.density = THREE.MathUtils.lerp(currentDensity, targetDensity, lerpAlpha);
 
       // Restore fog color in-place when clearing
       if (this.weatherState === 'CLEAR' && this.scene.background && this.scene.background.isColor) {
-        this.scene.fog.color.lerp(this.scene.background, dt * 0.3);
+        this.scene.fog.color.lerp(this.scene.background, Math.min(1, Math.max(0, dt * 0.3)));
       }
     }
   },

@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=152';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=152';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=152';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=152';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=152';
-import { events } from '../events.js?v=152';
+import { sound } from '../audio.js?v=153';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=153';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=153';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=153';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=153';
+import { events } from '../events.js?v=153';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=152';
+} from '../core/StateMachines.js?v=153';
 
 function markShared(asset) {
   if (asset) {
@@ -116,6 +116,26 @@ const _camQuatCombined = new THREE.Quaternion();
 const _axisY = new THREE.Vector3(0, 1, 0);
 const _axisX = new THREE.Vector3(1, 0, 0);
 const _axisZ = new THREE.Vector3(0, 0, 1);
+// Per-frame scratch objects (never stored or passed to code that retains them).
+const _camColToCam = new THREE.Vector3();
+const _camColDir = new THREE.Vector3();
+const _vcLookDir = new THREE.Vector3();
+const _vcPivotPos = new THREE.Vector3();
+const _vcDesiredCamPos = new THREE.Vector3();
+const _vcToOther = new THREE.Vector3();
+const _vcCamEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _airPrevPos = new THREE.Vector3();
+const _airCandPos = new THREE.Vector3();
+const _airSlidePos = new THREE.Vector3();
+const _airFlightDir = new THREE.Vector3();
+const _airLookDir = new THREE.Vector3();
+const _airPivotPos = new THREE.Vector3();
+const _airCamPos = new THREE.Vector3();
+const _airSafeDir = new THREE.Vector3();
+const _airToOther = new THREE.Vector3();
+const _vcCamDir = new THREE.Vector3();
+const _vcTurHorizFwd = new THREE.Vector3();
+const _airCamDir = new THREE.Vector3();
 
 export const VehicleControlMethods = {
   /**
@@ -340,6 +360,9 @@ export const VehicleControlMethods = {
       this.targetLockFSM?.send(TARGET_LOCK_EVENTS.LOST_TARGET);
       this.aircraftLockTarget = null;
       this.aircraftLockProgress = 0;
+      this.aircraftCcipPoint = null;
+      this.aircraftLeadData = null;
+      this.aircraftRadarGimbalExceeded = false;
       if (!v.isAircraft) {
         syncGroundVehicleFSM(v);
       }
@@ -501,7 +524,7 @@ export const VehicleControlMethods = {
       return;
     }
 
-    const nearDowned = this.botManager.findNearestDownedFriendly(this.pos, this.team, DISTANCES.INTERACT_RANGE);
+    const nearDowned = this.botManager?.findNearestDownedFriendly?.(this.pos, this.team, DISTANCES.INTERACT_RANGE);
     if (nearDowned) {
       this.draggedBot = nearDowned;
       this.reviveTargetBot = nearDowned;
@@ -514,7 +537,7 @@ export const VehicleControlMethods = {
     }
 
     // 3. Enter / Commandeer a nearby Tank, APC, Armored Car, or Parked Aircraft
-    const nearVehicle = this.vehicleManager.findNearestEnterable(this.pos, DISTANCES.VEHICLE_ENTER_RANGE, this.team);
+    const nearVehicle = this.vehicleManager?.findNearestEnterable?.(this.pos, DISTANCES.VEHICLE_ENTER_RANGE, this.team);
     if (nearVehicle) {
       this.enterVehicle(nearVehicle);
       return;
@@ -585,20 +608,39 @@ export const VehicleControlMethods = {
       if (this.activeVehicle.mesh && !this.activeVehicle.dead) {
         this.activeVehicle.mesh.visible = true;
       }
+      if (this.activeVehicle.mesh?.userData?.riderGroup) {
+        this.activeVehicle.mesh.userData.riderGroup.visible = false;
+      }
       if (Array.isArray(this.activeVehicle.mesh?.userData?.cockpitCanopyParts)) {
         for (const p of this.activeVehicle.mesh.userData.cockpitCanopyParts) {
           if (p) p.visible = true;
         }
       }
-      this.activeVehicle.driver = null;
+      if (Array.isArray(this.activeVehicle.crewSeats)) {
+        for (let si = 0; si < this.activeVehicle.crewSeats.length; si++) {
+          if (this.activeVehicle.crewSeats[si] === this) this.activeVehicle.crewSeats[si] = null;
+        }
+      }
+      if (this.activeVehicle.driver === this) {
+        this.activeVehicle.driver = null;
+      }
+      this.targetLockFSM?.send(TARGET_LOCK_EVENTS.LOST_TARGET);
+      this.aircraftLockTarget = null;
+      this.aircraftLockProgress = 0;
+      this.aircraftCcipPoint = null;
+      this.aircraftLeadData = null;
+      this.aircraftRadarGimbalExceeded = false;
+      if (this.ccipMarkerMesh) this.ccipMarkerMesh.visible = false;
+      if (this._gunshipOrbitVisGroup) this._gunshipOrbitVisGroup.visible = false;
+      if (this._runwayAssistVisGroup) this._runwayAssistVisGroup.visible = false;
     }
     if (nearVehicle.npcDriver) {
       const npc = nearVehicle.npcDriver;
       nearVehicle.npcDriver = null;
       npc.drivingVehicle = null;
-      npc.mesh.visible = true;
-      npc.pos.copy(nearVehicle.pos).add(new THREE.Vector3(3.2, 0, 1.5));
-      npc.pos.y = this.world.getGroundHeightAt(npc.pos.x, npc.pos.z);
+      if (npc.mesh) npc.mesh.visible = true;
+      npc.pos.set(nearVehicle.pos.x + 3.2, nearVehicle.pos.y, nearVehicle.pos.z + 1.5);
+      if (this.world) npc.pos.y = this.world.getGroundHeightAt(npc.pos.x, npc.pos.z);
     }
     this.parachuting = false;
     this.parachuteCut = false;
@@ -734,7 +776,9 @@ export const VehicleControlMethods = {
     }
     this._suppressFireUntil = performance.now() + 380;
     this.reloading = false;
-    this.viewModelGroup.visible = Boolean(nearVehicle.type === 'warhorse' && !this.thirdPersonVehicle);
+    if (this.viewModelGroup) {
+      this.viewModelGroup.visible = Boolean(nearVehicle.type === 'warhorse' && !this.thirdPersonVehicle);
+    }
     this.pos.copy(nearVehicle.pos);
     events.emit('player:entered-vehicle', { vehicle: nearVehicle, silent });
     events.emit('telemetry:event', {
@@ -1483,11 +1527,11 @@ export const VehicleControlMethods = {
   resolveCameraWallCollision(pivotPos, desiredCamPos, padFromWall = 0.38) {
     if (!this.world || !pivotPos || !desiredCamPos) return desiredCamPos;
     const outPos = desiredCamPos.clone();
-    const toCam = outPos.clone().sub(pivotPos);
+    const toCam = _camColToCam.copy(outPos).sub(pivotPos);
     const dist = toCam.length();
 
     if (dist > 0.04 && typeof this.world.raycastVoxel === 'function') {
-      const dir = toCam.clone().divideScalar(dist);
+      const dir = _camColDir.copy(toCam).divideScalar(dist);
       const hit = this.world.raycastVoxel(pivotPos, dir, dist + 0.28, 0.14);
       if (hit && hit.distance < dist + 0.22) {
         const clampedDist = Math.max(0.16, hit.distance - padFromWall);
@@ -1589,7 +1633,7 @@ export const VehicleControlMethods = {
       for (let i = this.world.projectiles.length - 1; i >= 0; i--) {
         const p = this.world.projectiles[i];
         if (p && p.mesh && p.owner !== this && p.mesh.position.distanceTo(v.pos) < 28) {
-          this.scene.remove(p.mesh);
+          if (this.scene) this.scene.remove(p.mesh);
           this.world.projectiles.splice(i, 1);
         }
       }
@@ -1597,7 +1641,7 @@ export const VehicleControlMethods = {
     if (this.world?.spawnDebris) {
       this.world.spawnDebris(
         v.pos.clone().add(new THREE.Vector3(0, 2.2, 0)),
-        new THREE.Color(0xdfe6e9),
+        _colSmokeWhite,
         14
       );
     }
@@ -2124,11 +2168,28 @@ export const VehicleControlMethods = {
   updateVehicleControl(dt) {
     const v = this.activeVehicle;
     if (!v || v.dead) {
+      if (v) {
+        if (Array.isArray(v.crewSeats)) {
+          for (let si = 0; si < v.crewSeats.length; si++) {
+            if (v.crewSeats[si] === this) v.crewSeats[si] = null;
+          }
+        }
+        if (v.driver === this) v.driver = null;
+      }
+      this.vehicleSeatIndex = 0;
       this.activeVehicle = null;
+      this.sensorMode = 'OFF';
+      this.nvgActive = false;
+      this.targetLockFSM?.send(TARGET_LOCK_EVENTS.LOST_TARGET);
+      this.aircraftLockTarget = null;
+      this.aircraftLockProgress = 0;
+      this.aircraftCcipPoint = null;
+      this.aircraftLeadData = null;
+      this.aircraftRadarGimbalExceeded = false;
       if (this.ccipMarkerMesh) this.ccipMarkerMesh.visible = false;
       if (this._gunshipOrbitVisGroup) this._gunshipOrbitVisGroup.visible = false;
       if (this._runwayAssistVisGroup) this._runwayAssistVisGroup.visible = false;
-      this.viewModelGroup.visible = true;
+      if (this.viewModelGroup) this.viewModelGroup.visible = true;
       return;
     }
 
@@ -2160,9 +2221,9 @@ export const VehicleControlMethods = {
         const p = this.world.projectiles[i];
         if (p && p.mesh && p.owner !== this && p.mesh.position.distanceToSquared(v.pos) < 22 * 22) {
           if (this.world.spawnDebris) {
-            this.world.spawnDebris(p.mesh.position.clone(), new THREE.Color(0x00d2d3), 6);
+            this.world.spawnDebris(p.mesh.position.clone(), _colCyan, 6);
           }
-          this.scene.remove(p.mesh);
+          if (this.scene) this.scene.remove(p.mesh);
           this.world.projectiles.splice(i, 1);
           if (this.onAwardXp) {
             this.onAwardXp(25, '🛡️ TROPHY APS INTERCEPTED INCOMING PROJECTILE!');
@@ -2608,7 +2669,7 @@ export const VehicleControlMethods = {
     }
     this.pos.copy(v.pos);
 
-    const lookDir = new THREE.Vector3(
+    const lookDir = _vcLookDir.set(
       -Math.sin(this.yaw) * Math.cos(this.pitch),
       Math.sin(this.pitch),
       -Math.cos(this.yaw) * Math.cos(this.pitch)
@@ -2621,17 +2682,13 @@ export const VehicleControlMethods = {
       }
       const camH = isWarhorse ? 2.65 : isDinoMount ? 3.85 : isMotoOrAtv ? 2.15 : PLAYER.VEHICLE_3RD_PERSON_HEIGHT;
       const camD = isWarhorse ? -4.85 : isDinoMount ? -7.5 : isMotoOrAtv ? -5.35 : PLAYER.VEHICLE_3RD_PERSON_DIST;
-      const pivotPos = v.pos.clone().add(new THREE.Vector3(0, isWarhorse ? 2.1 : 1.85, 0));
+      const pivotPos = _vcPivotPos.set(v.pos.x, v.pos.y + (isWarhorse ? 2.1 : 1.85), v.pos.z);
       // Dampen upward camera boom rise when pitching downward so 3rd-person aim reaches point-blank infantry right in front of the hull!
-      const boomOffset = new THREE.Vector3(
-        lookDir.x * camD,
-        (lookDir.y < 0 ? lookDir.y * 0.35 : lookDir.y) * camD,
-        lookDir.z * camD
+      const desiredCamPos = _vcDesiredCamPos.set(
+        v.pos.x + lookDir.x * camD,
+        v.pos.y + camH + (lookDir.y < 0 ? lookDir.y * 0.35 : lookDir.y) * camD,
+        v.pos.z + lookDir.z * camD
       );
-      const desiredCamPos = v.pos
-        .clone()
-        .add(new THREE.Vector3(0, camH, 0))
-        .add(boomOffset);
       const safeCamPos = this.resolveCameraWallCollision(pivotPos, desiredCamPos, 0.42);
       this.camera.position.copy(safeCamPos);
     } else if (isWarhorse) {
@@ -2642,8 +2699,8 @@ export const VehicleControlMethods = {
           : 0;
       const saddleBackX = Math.sin(v.yaw) * 0.18;
       const saddleBackZ = Math.cos(v.yaw) * 0.18;
-      const pivotPos = new THREE.Vector3(v.pos.x, v.pos.y + 2.38 + gallopBob, v.pos.z);
-      const desiredCamPos = new THREE.Vector3(
+      const pivotPos = _vcPivotPos.set(v.pos.x, v.pos.y + 2.38 + gallopBob, v.pos.z);
+      const desiredCamPos = _vcDesiredCamPos.set(
         v.pos.x + saddleBackX,
         v.pos.y + 2.38 + gallopBob,
         v.pos.z + saddleBackZ
@@ -2752,7 +2809,7 @@ export const VehicleControlMethods = {
       }
     }
 
-    const euler = new THREE.Euler(this.pitch + this.recoilOffsetPitch, this.yaw, camRollCoupling, 'YXZ');
+    const euler = _vcCamEuler.set(this.pitch + this.recoilOffsetPitch, this.yaw, camRollCoupling, 'YXZ');
     this.camera.quaternion.setFromEuler(euler);
     this.camera.updateMatrixWorld();
 
@@ -2768,7 +2825,7 @@ export const VehicleControlMethods = {
 
     // Exact 3D Sight Ray passing directly through the center '+' crosshair (50vw, 50vh)
     const camOrigin = this.camera.getWorldPosition(new THREE.Vector3());
-    const camDir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+    const camDir = _vcCamDir.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
 
     // Active Radar / IR Lock-On Scanner for Mobile AA (LAV-AD / Tunguska) & AA Emplacement (ZU-23-2)
     if (isAaVehicle) {
@@ -2782,7 +2839,7 @@ export const VehicleControlMethods = {
           const otherGroundY = this.world ? this.world.getGroundHeightAt(other.pos.x, other.pos.z) : 0;
           const otherAltAgl = Math.max(0, other.pos.y - otherGroundY);
           if (otherAltAgl < 28.0 || (other.airborneRadarTimer || 0) < 4.0 || other.isLowAltRadarMasked) continue;
-          const toOther = other.pos.clone().sub(v.pos);
+          const toOther = _vcToOther.copy(other.pos).sub(v.pos);
           const dist = toOther.length();
           if (dist < 15 || dist > 1250) continue;
           toOther.divideScalar(dist);
@@ -2802,11 +2859,12 @@ export const VehicleControlMethods = {
       // Map pitch (-0.35..+0.85) or W/S range adjustment to 60m–550m indirect-fire range!
       const pitchNorm = THREE.MathUtils.clamp((this.pitch + 0.35) / 1.15, 0, 1);
       const mortarRange = 65 + pitchNorm * 485;
-      const flatDir = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).normalize();
+      const flatDir = _vehScratchA.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).normalize();
       const tx = THREE.MathUtils.clamp(v.pos.x + flatDir.x * mortarRange, -2450, 2450);
       const tz = THREE.MathUtils.clamp(v.pos.z + flatDir.z * mortarRange, -1650, 1650);
       const ty = this.world ? this.world.getGroundHeightAt(tx, tz) : 0;
-      mortarTargetPos = new THREE.Vector3(tx, ty + 0.35, tz);
+      if (!this._ccipPoint) this._ccipPoint = new THREE.Vector3();
+      mortarTargetPos = this._ccipPoint.set(tx, ty + 0.35, tz);
       this.aircraftCcipPoint = mortarTargetPos;
 
       if (!this.ccipMarkerMesh && this.scene) {
@@ -2874,10 +2932,10 @@ export const VehicleControlMethods = {
         : secondaryMgKeyHeld || (this.isFiring && activeSlot === 1));
     const wantFireCoax = hasCoax && !v.coaxOverheated && wantFireSecondaryOrCoax;
 
-    const turHorizFwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).normalize();
+    const turHorizFwd = _vcTurHorizFwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).normalize();
     const muzzleOrigin = v.pos
       .clone()
-      .add(new THREE.Vector3(0, v.type === 'tank' ? 2.25 : v.isEmplacement ? 1.55 : 2.65, 0))
+      .setY(v.pos.y + (v.type === 'tank' ? 2.25 : v.isEmplacement ? 1.55 : 2.65))
       .addScaledVector(turHorizFwd, v.type === 'tank' ? 2.25 : 1.75);
 
     const isAutoGroundGun =
@@ -6051,7 +6109,7 @@ export const VehicleControlMethods = {
       const prevAirX = v.pos.x;
       const prevAirY = v.pos.y;
       const prevAirZ = v.pos.z;
-      const prevAirPos = new THREE.Vector3(prevAirX, prevAirY, prevAirZ);
+      const prevAirPos = _airPrevPos.set(prevAirX, prevAirY, prevAirZ);
       let candAirX = THREE.MathUtils.clamp(prevAirX + flightDir.x * v.forwardSpeed * dt, -maxAirX, maxAirX);
       let candAirZ = THREE.MathUtils.clamp(prevAirZ + flightDir.z * v.forwardSpeed * dt, -maxAirZ, maxAirZ);
       v.pos.x = candAirX;
@@ -6067,7 +6125,7 @@ export const VehicleControlMethods = {
       if (!collisionAvoidAuto && !insideSecretCaveNow) {
         // REALISTIC MODE (Collision Avoidance OFF):
         // 1) Check 3D collision against Skyscrapers, Buildings, Castles, Radar Towers & Voxel Structures!
-        const candidatePos = new THREE.Vector3(v.pos.x, nextY, v.pos.z);
+        const candidatePos = _airCandPos.set(v.pos.x, nextY, v.pos.z);
         const structHit =
           v.forwardSpeed > 8.0
             ? this.checkAircraftStructureCollision(v, candidatePos, flightDir, prevAirPos)
@@ -6200,7 +6258,7 @@ export const VehicleControlMethods = {
 
           // Hard Solid Building Wall Deflection even when Auto-GCAS is ON:
           // Never allow an aircraft flying low to penetrate sideways into a skyscraper/building wall!
-          const candidateAirPos = new THREE.Vector3(v.pos.x, nextY, v.pos.z);
+          const candidateAirPos = _airCandPos.set(v.pos.x, nextY, v.pos.z);
           const sideWallHit =
             v.forwardSpeed > 8.0 && !onRunway && nextY < 132.0
               ? this.checkAircraftStructureCollision(v, candidateAirPos, flightDir, prevAirPos)
@@ -6209,12 +6267,12 @@ export const VehicleControlMethods = {
             // Try sliding tangentially along X or Z outside the building facade while pitching up over it
             const slideXClear = !this.checkAircraftStructureCollision(
               v,
-              new THREE.Vector3(candAirX, Math.max(prevAirY, nextY), prevAirZ),
+              _airSlidePos.set(candAirX, Math.max(prevAirY, nextY), prevAirZ),
               flightDir
             );
             const slideZClear = !this.checkAircraftStructureCollision(
               v,
-              new THREE.Vector3(prevAirX, Math.max(prevAirY, nextY), candAirZ),
+              _airSlidePos.set(prevAirX, Math.max(prevAirY, nextY), candAirZ),
               flightDir
             );
             if (slideXClear) {
@@ -6347,8 +6405,7 @@ export const VehicleControlMethods = {
     _airQuatRoll.setFromAxisAngle(_axisZ, v.roll || 0);
     _airQuatCombined.copy(_airQuatYaw).multiply(_airQuatPitch).multiply(_airQuatRoll);
 
-    const flightDir = new THREE.Vector3(0, 0, -1).applyQuaternion(_airQuatCombined).normalize();
-    const airUpVec = _vehScratchB.set(0, 1, 0).applyQuaternion(_airQuatCombined).normalize();
+    const flightDir = _airFlightDir.set(0, 0, -1).applyQuaternion(_airQuatCombined).normalize();
 
     // 4. Position Camera across 3 Modes ('CHASE_3P' | 'COCKPIT_1P' | 'OPTIC_NOSE') with Loop-Safe Quaternions!
     const camMode =
@@ -6456,18 +6513,18 @@ export const VehicleControlMethods = {
     _airQuatRoll.setFromAxisAngle(_axisZ, camRoll);
     _camQuatCombined.copy(_airQuatYaw).multiply(_airQuatPitch).multiply(_airQuatRoll);
 
-    const lookDir = new THREE.Vector3(0, 0, -1).applyQuaternion(_camQuatCombined).normalize();
+    const lookDir = _airLookDir.set(0, 0, -1).applyQuaternion(_camQuatCombined).normalize();
     const chaseUpVec = _vehScratchB.set(0, 1, 0).applyQuaternion(_camQuatCombined).normalize();
 
     if (camMode === 'CHASE_3P') {
-      const pivotPos = v.pos.clone().addScaledVector(chaseUpVec, 2.2);
+      const pivotPos = _airPivotPos.copy(v.pos).addScaledVector(chaseUpVec, 2.2);
       const airGroundY = this.world ? this.world.getGroundHeightAt(v.pos.x, v.pos.z) : 0;
       const airAltAgl = v.pos.y - airGroundY;
       if (isGunship && !v.gunshipManualFlight) {
         // AC-130J Overwatch 3P: Placed behind & above lookDir on the outer ring so you look right OVER the banking AC-130J onto the FOB!
-        const camPos = v.pos
-          .clone()
-          .add(new THREE.Vector3(0, 8.2, 0))
+        const camPos = _airCamPos
+          .copy(v.pos)
+          .setY(v.pos.y + 8.2)
           .addScaledVector(lookDir, -24.5);
         if (airAltAgl < 42.0) {
           this.camera.position.copy(this.resolveCameraWallCollision(pivotPos, camPos, 0.45));
@@ -6478,15 +6535,15 @@ export const VehicleControlMethods = {
         // Keep 3P Chase centered directly behind & above the jet/helicopter in camera space (`chaseUpVec`)
         const upDist = v.isHelicopter ? 5.4 : isGunship ? 6.2 : isB2Spirit ? 5.0 : isWrightFlyer ? 3.9 : 4.35;
         const backDist = v.isHelicopter ? -18.5 : isGunship ? -21.0 : isB2Spirit ? -19.5 : isWrightFlyer ? -14.2 : -16.8;
-        const camPos = v.pos
-          .clone()
+        const camPos = _airCamPos
+          .copy(v.pos)
           .addScaledVector(chaseUpVec, upDist)
           .addScaledVector(lookDir, backDist);
         if (airAltAgl < 42.0) {
           const resolved = this.resolveCameraWallCollision(pivotPos, camPos, 0.45);
           // Even near buildings/runways, never pull airborne 3P Chase camera inside the aircraft's own tailcone
           if (airAltAgl > 8.0 && resolved.distanceTo(pivotPos) < 9.5) {
-            const safeDir = camPos.clone().sub(pivotPos).normalize();
+            const safeDir = _airSafeDir.copy(camPos).sub(pivotPos).normalize();
             resolved.copy(pivotPos).addScaledVector(safeDir, 9.5);
             const rGround = this.world ? this.world.getGroundHeightAt(resolved.x, resolved.z) : 0;
             resolved.y = Math.max(resolved.y, rGround + 0.85);
@@ -6574,7 +6631,7 @@ export const VehicleControlMethods = {
     }
 
     const camOrigin = this.camera.getWorldPosition(new THREE.Vector3());
-    const camDir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+    const camDir = _airCamDir.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
 
     // 5. Real-Life Fire-Control Computer CCIP / Ballistic Gun Pipper on Terrain:
     // - Solves the ACTIVE weapon's actual trajectory:
@@ -6772,7 +6829,7 @@ export const VehicleControlMethods = {
         const otherGroundH = this.world ? this.world.getGroundHeightAt(other.pos.x, other.pos.z) : 0;
         const otherAltAgl = Math.max(0, other.pos.y - otherGroundH);
         if (otherAltAgl < 24.0 || (other.airborneRadarTimer || 0) < 3.5 || other.isLowAltRadarMasked) continue;
-        const toOther = other.pos.clone().sub(v.pos);
+        const toOther = _airToOther.copy(other.pos).sub(v.pos);
         const dist = toOther.length();
         if (dist < 12 || dist > maxRadarRange) continue;
         toOther.divideScalar(dist);

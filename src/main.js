@@ -1,12 +1,12 @@
 import * as THREE from '../vendor/three.module.js';
-import { VoxelWorld } from './world.js?v=152';
-import { VehicleManager } from './vehicles.js?v=152';
-import { BotManager } from './bots.js?v=152';
-import { PlayerController } from './player.js?v=152';
-import { NetworkManager } from './network.js?v=152';
-import { UIManager } from './ui.js?v=152';
-import { TelemetryLogger } from './telemetry.js?v=152';
-import { sound } from './audio.js?v=152';
+import { VoxelWorld } from './world.js?v=153';
+import { VehicleManager } from './vehicles.js?v=153';
+import { BotManager } from './bots.js?v=153';
+import { PlayerController } from './player.js?v=153';
+import { NetworkManager } from './network.js?v=153';
+import { UIManager } from './ui.js?v=153';
+import { TelemetryLogger } from './telemetry.js?v=153';
+import { sound } from './audio.js?v=153';
 import {
   CAMERA,
   LIGHTING,
@@ -15,9 +15,12 @@ import {
   WEATHER,
   SKY_FOG_COLOR,
   getFactionLabel
-} from './config.js?v=152';
-import { events, makeEventBridge } from './events.js?v=152';
-import { GameStateMachineRegistry } from './core/StateMachines.js?v=152';
+} from './config.js?v=153';
+import { events, makeEventBridge } from './events.js?v=153';
+import { GameStateMachineRegistry } from './core/StateMachines.js?v=153';
+
+const WATCHDOG_STAGES = ['world', 'vehicles', 'player', 'bots', 'network', 'audio', 'ui', 'render'];
+const _tmpCommsPos = new THREE.Vector3();
 
 class BattleBitGame {
   constructor() {
@@ -175,7 +178,37 @@ class BattleBitGame {
       this.ui.triggerDeploy();
     }
 
-    window.addEventListener('resize', () => this.onResize());
+    this._boundNetworkSend = (payload) => this.network.send(payload);
+    this._onDeployMenu = false;
+    this._boundBotTicketSpend = (team, amount, category = 'SOLDIER', botName = 'SOLDIER') => {
+      if (this._onDeployMenu || this.matchEnded) return;
+      this.spendRespawnTickets(team, category, botName, amount);
+    };
+    this._bleedInfo = {
+      usFlags: 0,
+      ruFlags: 0,
+      bleedUSPerMin: 0,
+      bleedRUPerMin: 0,
+      bleedUSPerSec: 0,
+      bleedRUPerSec: 0,
+      usMercyBleed: false,
+      ruMercyBleed: false
+    };
+    this._adaptiveAudioOpts = {
+      listenerPos: null,
+      world: null,
+      inAircraft: false,
+      onDeployMenu: false,
+      matchEnded: false,
+      era: 'modern',
+      minTickets: 400,
+      matchTimeRemaining: 900,
+      inCombat: false
+    };
+    this._flirRestoreObj = { savedBgHex: null, savedFogHex: null, savedFogDensity: 0 };
+
+    this._onResizeBound = () => this.onResize();
+    window.addEventListener('resize', this._onResizeBound);
     // Default to smooth VSync requestAnimationFrame pacing to prevent WebGL command-queue saturation & stutter;
     // Uncapped MessageChannel mode remains opt-in via Settings / localStorage ('bb_uncapped_fps' === 'true').
     this.uncappedFps = false;
@@ -1135,7 +1168,11 @@ class BattleBitGame {
     // Multiplayer Human Teammate Proximity & Squad Radio Comms
     events.on('network:remote-comms', ({ msg, rp }) => {
       if (!msg || msg.team !== this.player.team) return;
-      const rPos = rp ? rp.pos : msg.pos ? new THREE.Vector3().fromArray(msg.pos) : this.player.pos;
+      const rPos = rp
+        ? rp.pos
+        : Array.isArray(msg.pos) && msg.pos.length >= 3 && Number.isFinite(msg.pos[0]) && Number.isFinite(msg.pos[1]) && Number.isFinite(msg.pos[2])
+        ? _tmpCommsPos.fromArray(msg.pos)
+        : this.player.pos;
       const distM = Math.round(rPos.distanceTo(this.player.pos));
       const inSquad = msg.squad === this.player.squad;
       if (distM <= 48 || inSquad) {
@@ -1774,16 +1811,16 @@ class BattleBitGame {
       }
     }
 
-    return {
-      usFlags,
-      ruFlags,
-      bleedUSPerMin,
-      bleedRUPerMin,
-      bleedUSPerSec: bleedUSPerMin / 60,
-      bleedRUPerSec: bleedRUPerMin / 60,
-      usMercyBleed,
-      ruMercyBleed
-    };
+    const out = this._bleedInfo || (this._bleedInfo = {});
+    out.usFlags = usFlags;
+    out.ruFlags = ruFlags;
+    out.bleedUSPerMin = bleedUSPerMin;
+    out.bleedRUPerMin = bleedRUPerMin;
+    out.bleedUSPerSec = bleedUSPerMin / 60;
+    out.bleedRUPerSec = bleedRUPerMin / 60;
+    out.usMercyBleed = usMercyBleed;
+    out.ruMercyBleed = ruMercyBleed;
+    return out;
   }
 
   onResize() {
@@ -1816,6 +1853,7 @@ class BattleBitGame {
 
     const onDeployMenu =
       this.ui.deployScreenEl && !this.ui.deployScreenEl.classList.contains('hidden');
+    this._onDeployMenu = Boolean(onDeployMenu);
     const preRoundWaitingToStart = Boolean(
       onDeployMenu && this.matchTimeRemaining >= MATCH.DURATION - 0.5
     );
@@ -1826,7 +1864,7 @@ class BattleBitGame {
           dt,
           allUnits,
           this.player.onExplosionDamage,
-          (payload) => this.network.send(payload),
+          this._boundNetworkSend,
           null,
           this.vehicleManager.vehicles
         );
@@ -1877,10 +1915,7 @@ class BattleBitGame {
           dt,
           this.player,
           this.player.onKillEvent,
-          (team, amount, category = 'SOLDIER', botName = 'SOLDIER') => {
-            if (onDeployMenu || this.matchEnded) return;
-            this.spendRespawnTickets(team, category, botName, amount);
-          },
+          this._boundBotTicketSpend,
           this.vehicleManager,
           this.player.onAwardXp
         );
@@ -1944,21 +1979,21 @@ class BattleBitGame {
     });
 
     this._runTimedStage('audio', () => {
-      sound.updateAdaptiveAudio?.({
-        listenerPos: this.player?.pos,
-        world: this.world,
-        inAircraft: Boolean(this.player?.activeVehicle?.isAircraft),
-        onDeployMenu,
-        matchEnded: this.matchEnded,
-        era: this.world?.era || 'modern',
-        minTickets: Math.min(this.ticketsUS, this.ticketsRU),
-        matchTimeRemaining: this.matchTimeRemaining,
-        inCombat: Boolean(
-          (this.player?.suppressionLevel || 0) > 0.12 ||
-            this.currentBleedInfo?.bleedUSPerMin > 0 ||
-            this.currentBleedInfo?.bleedRUPerMin > 0
-        )
-      });
+      const ao = this._adaptiveAudioOpts;
+      ao.listenerPos = this.player?.pos;
+      ao.world = this.world;
+      ao.inAircraft = Boolean(this.player?.activeVehicle?.isAircraft);
+      ao.onDeployMenu = this._onDeployMenu;
+      ao.matchEnded = this.matchEnded;
+      ao.era = this.world?.era || 'modern';
+      ao.minTickets = Math.min(this.ticketsUS, this.ticketsRU);
+      ao.matchTimeRemaining = this.matchTimeRemaining;
+      ao.inCombat = Boolean(
+        (this.player?.suppressionLevel || 0) > 0.12 ||
+          this.currentBleedInfo?.bleedUSPerMin > 0 ||
+          this.currentBleedInfo?.bleedRUPerMin > 0
+      );
+      sound.updateAdaptiveAudio?.(ao);
     });
 
     this._runTimedStage('ui', () => {
@@ -1998,7 +2033,8 @@ class BattleBitGame {
     let topStage = 'render';
     let topMs = 0;
     const stages = this.watchdog.stageMs;
-    for (const k of ['world', 'vehicles', 'player', 'bots', 'network', 'audio', 'ui', 'render']) {
+    for (let i = 0; i < WATCHDOG_STAGES.length; i++) {
+      const k = WATCHDOG_STAGES[i];
       if (stages[k] > topMs) {
         topMs = stages[k];
         topStage = k;
@@ -2252,7 +2288,11 @@ class BattleBitGame {
       this.scene.fog.color.setHex(0x1b2026);
       this.scene.fog.density = savedFogDensity * 0.42; // LWIR thermal cuts cleanly through battlefield haze!
     }
-    return { savedBgHex, savedFogHex, savedFogDensity };
+    const flirOut = this._flirRestoreObj || (this._flirRestoreObj = {});
+    flirOut.savedBgHex = savedBgHex;
+    flirOut.savedFogHex = savedFogHex;
+    flirOut.savedFogDensity = savedFogDensity;
+    return flirOut;
   }
 
   restorePostRenderThermalAtmosphere(saved) {
@@ -2359,7 +2399,15 @@ class BattleBitGame {
       }
       if (Array.isArray(this.botManager.tracers)) {
         for (const tr of this.botManager.tracers) {
-          if (tr?.mesh && this.scene) this.scene.remove(tr.mesh);
+          const obj = tr?.line || tr?.mesh;
+          if (obj) {
+            obj.visible = false;
+            if (Array.isArray(this.botManager._tracerPool) && tr?.line) {
+              this.botManager._tracerPool.push(tr.line);
+            } else if (this.scene) {
+              this.scene.remove(obj);
+            }
+          }
         }
         this.botManager.tracers.length = 0;
       }
@@ -2374,7 +2422,15 @@ class BattleBitGame {
     }
     if (Array.isArray(this.player.activeBullets)) {
       for (const bul of this.player.activeBullets) {
+        if (bul?.tracerLine) {
+          if (typeof this.player._releaseTracerLine === 'function') {
+            this.player._releaseTracerLine(bul.tracerLine);
+          } else if (this.scene) {
+            this.scene.remove(bul.tracerLine);
+          }
+        }
         if (bul?.tracerMesh && this.scene) this.scene.remove(bul.tracerMesh);
+        if (bul?.arrowMesh && this.scene) this.scene.remove(bul.arrowMesh);
       }
       this.player.activeBullets.length = 0;
     }

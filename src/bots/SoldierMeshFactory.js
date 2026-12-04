@@ -6,5 +6,6 @@
 export {
   createSoldierMesh,
   updateSoldierEquippedWeapon,
-  getDefaultWeaponIdForRole
-} from '../models/soldier-model.js?v=152';
+  getDefaultWeaponIdForRole,
+  applySoldierAccessories
+} from '../models/soldier-model.js?v=153';

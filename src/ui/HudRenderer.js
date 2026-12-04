@@ -1,6 +1,14 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=152';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=152';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=153';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=153';
+
+// HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
+const escHtml = (s) =>
+  String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 
 export const HudRenderer = {
   _setText(el, str) {
@@ -384,11 +392,7 @@ export const HudRenderer = {
     let activeTab = manualCatalog.some((s) => s.id === defaultTab) ? defaultTab : 'infantry';
     let searchQuery = '';
 
-    const escapeHtml = (str) =>
-      String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
+    const escapeHtml = escHtml;
 
     const renderSectionCard = (sec, qLower) => {
       const filteredGroups = [];
@@ -581,7 +585,8 @@ export const HudRenderer = {
     const teamCol = team === 'US' ? '#70bdff' : '#ff7878';
     const deltaCol = isGain ? '#2ecc71' : '#ff9f43';
     pill.style.borderLeftColor = borderCol;
-    pill.innerHTML = `<span style="color:${teamCol}">${team}</span> <strong style="color:${deltaCol}">${sign}${delta} 🎟️</strong> <span style="color:#dfe6e9">&bull; ${label}</span>`;
+    pill.innerHTML = `<span style="color:${teamCol}">${escHtml(team)}</span> <strong style="color:${deltaCol}">${sign}${delta} 🎟️</strong> <span style="color:#dfe6e9">&bull; ${escHtml(label)}</span>`;
+    if (!this.ticketEventFeedEl) return;
     this.ticketEventFeedEl.prepend(pill);
 
     while (this.ticketEventFeedEl.children.length > 3) {
@@ -594,10 +599,11 @@ export const HudRenderer = {
   },
 
   addXpNotification(points, reason) {
+    if (!this.xpFeedEl) return;
     const item = document.createElement('div');
     item.className = 'xp-item';
     const ptsHtml = points > 0 ? `<span class="xp-pts">+${points} XP</span>` : '';
-    item.innerHTML = `${ptsHtml}<span>${reason}</span>`;
+    item.innerHTML = `${ptsHtml}<span>${escHtml(reason)}</span>`;
     this.xpFeedEl.prepend(item);
 
     while (this.xpFeedEl.children.length > 5) {
@@ -744,12 +750,13 @@ export const HudRenderer = {
   },
 
   addKillfeed(killer, killerTeam, victim, victimTeam, weapon, isHeadshot) {
+    if (!this.killfeedEl) return;
     const item = document.createElement('div');
     item.className = 'kill-item';
     const kClass = killerTeam === 'US' ? 'kill-us' : 'kill-ru';
     const vClass = victimTeam === 'US' ? 'kill-us' : 'kill-ru';
     const hsTag = isHeadshot ? ' [HEADSHOT]' : '';
-    item.innerHTML = `<span class="${kClass}">${killer}</span> <span class="kill-weapon">[${weapon}${hsTag}]</span> <span class="${vClass}">${victim}</span>`;
+    item.innerHTML = `<span class="${kClass}">${escHtml(killer)}</span> <span class="kill-weapon">[${escHtml(weapon)}${hsTag}]</span> <span class="${vClass}">${escHtml(victim)}</span>`;
     this.killfeedEl.prepend(item);
 
     while (this.killfeedEl.children.length > 6) {
@@ -773,11 +780,13 @@ export const HudRenderer = {
     );
 
     if (this.player.dead || onDeployOrVictory) {
-      if (document.body) {
+      if (document.body && this._lastBodySensorSig !== 'OFF|0|0') {
+        this._lastBodySensorSig = 'OFF|0|0';
         document.body.classList.toggle('nvg-green-mode', false);
         document.body.classList.toggle('flir-whot-mode', false);
         document.body.classList.toggle('flir-bhot-mode', false);
         document.body.classList.toggle('flir-scope-mode', false);
+        document.body.classList.toggle('flir-scope-bhot-mode', false);
       }
       if (this.nvgOverlayEl && !this.nvgOverlayEl.classList.contains('hidden')) {
         this.nvgOverlayEl.classList.add('hidden');
@@ -843,7 +852,9 @@ export const HudRenderer = {
     );
     const scopeBhot = isScopeFlir && this.player.scopeThermalPolarity === 'BHOT';
     const isFlirMode = activeSensorMode === 'WHOT' || activeSensorMode === 'BHOT';
-    if (document.body) {
+    const bodySensorSig = `${activeSensorMode}|${isScopeFlir ? 1 : 0}|${scopeBhot ? 1 : 0}`;
+    if (document.body && this._lastBodySensorSig !== bodySensorSig) {
+      this._lastBodySensorSig = bodySensorSig;
       document.body.classList.toggle('nvg-green-mode', activeSensorMode === 'NVG');
       document.body.classList.toggle('flir-whot-mode', activeSensorMode === 'WHOT');
       document.body.classList.toggle('flir-bhot-mode', activeSensorMode === 'BHOT');
@@ -4688,6 +4699,9 @@ export const HudRenderer = {
 
       hullGroup.innerHTML = hullSvg;
       turretGroup.innerHTML = turretSvg;
+      hullGroup._tankSvgRefs = null;
+      hullGroup._lastTankArmorSig = '';
+      turretGroup._motoSvgRefs = null;
       if (titleEl) titleEl.textContent = pTitle;
       if (legTurEl) legTurEl.textContent = legTur;
       if (legHulEl) legHulEl.textContent = legHul;
@@ -4705,20 +4719,35 @@ export const HudRenderer = {
       );
       const az = v.armorZones || { front: 100, left: 100, right: 100, rear: 100 };
       const zoneColor = (pct) => (pct < 38 ? '#ff5252' : pct < 70 ? '#f39c12' : '#2ecc71');
-      const fEl = hullGroup.querySelector('#tank-svg-armor-front');
-      const lEl = hullGroup.querySelector('#tank-svg-armor-left');
-      const rEl = hullGroup.querySelector('#tank-svg-armor-right');
-      const bEl = hullGroup.querySelector('#tank-svg-armor-rear');
-      const bodyEl = hullGroup.querySelector('#tank-svg-hull-body');
-      const pctEl = hullGroup.querySelector('#tank-svg-hull-pct');
-      if (fEl) fEl.setAttribute('fill', zoneColor(az.front ?? 100));
-      if (lEl) lEl.setAttribute('stroke', zoneColor(az.left ?? 100));
-      if (rEl) rEl.setAttribute('stroke', zoneColor(az.right ?? 100));
-      if (bEl) bEl.setAttribute('fill', zoneColor(az.rear ?? 100));
-      if (bodyEl) bodyEl.setAttribute('stroke', zoneColor(hullPct));
-      if (pctEl) {
-        pctEl.textContent = `${hullPct}%`;
-        pctEl.setAttribute('fill', zoneColor(hullPct));
+      const fCol = zoneColor(az.front ?? 100);
+      const lCol = zoneColor(az.left ?? 100);
+      const rCol = zoneColor(az.right ?? 100);
+      const bCol = zoneColor(az.rear ?? 100);
+      const hCol = zoneColor(hullPct);
+      const armorSig = `${hullPct}|${fCol}|${lCol}|${rCol}|${bCol}`;
+      if (hullGroup._lastTankArmorSig !== armorSig) {
+        hullGroup._lastTankArmorSig = armorSig;
+        let refs = hullGroup._tankSvgRefs;
+        if (!refs) {
+          refs = {
+            fEl: hullGroup.querySelector('#tank-svg-armor-front'),
+            lEl: hullGroup.querySelector('#tank-svg-armor-left'),
+            rEl: hullGroup.querySelector('#tank-svg-armor-right'),
+            bEl: hullGroup.querySelector('#tank-svg-armor-rear'),
+            bodyEl: hullGroup.querySelector('#tank-svg-hull-body'),
+            pctEl: hullGroup.querySelector('#tank-svg-hull-pct')
+          };
+          hullGroup._tankSvgRefs = refs;
+        }
+        if (refs.fEl) refs.fEl.setAttribute('fill', fCol);
+        if (refs.lEl) refs.lEl.setAttribute('stroke', lCol);
+        if (refs.rEl) refs.rEl.setAttribute('stroke', rCol);
+        if (refs.bEl) refs.bEl.setAttribute('fill', bCol);
+        if (refs.bodyEl) refs.bodyEl.setAttribute('stroke', hCol);
+        if (refs.pctEl) {
+          refs.pctEl.textContent = `${hullPct}%`;
+          refs.pctEl.setAttribute('fill', hCol);
+        }
       }
     }
 
@@ -4729,21 +4758,37 @@ export const HudRenderer = {
         ? Math.min(1, Math.max(0, (v.engineRpm - 1200) / 10800))
         : Math.min(1, kmh / maxKmh);
       const needleDeg = -120 + rpmFrac * 240;
-      const needleEl = turretGroup.querySelector('#moto-tach-needle');
-      if (needleEl) needleEl.setAttribute('transform', `rotate(${needleDeg.toFixed(1)} 60 60)`);
-      const dialKmhEl = turretGroup.querySelector('#moto-dial-kmh');
-      if (dialKmhEl) dialKmhEl.textContent = String(kmh).padStart(3, '0');
-      const dialGearEl = turretGroup.querySelector('#moto-dial-gear');
-      if (dialGearEl) {
+      let mRefs = turretGroup._motoSvgRefs;
+      if (!mRefs) {
+        mRefs = {
+          needleEl: turretGroup.querySelector('#moto-tach-needle'),
+          dialKmhEl: turretGroup.querySelector('#moto-dial-kmh'),
+          dialGearEl: turretGroup.querySelector('#moto-dial-gear')
+        };
+        turretGroup._motoSvgRefs = mRefs;
+      }
+      if (mRefs.needleEl) {
+        const rotStr = `rotate(${needleDeg.toFixed(1)} 60 60)`;
+        if (mRefs.needleEl._lastRot !== rotStr) {
+          mRefs.needleEl._lastRot = rotStr;
+          mRefs.needleEl.setAttribute('transform', rotStr);
+        }
+      }
+      if (mRefs.dialKmhEl) this._setText(mRefs.dialKmhEl, String(kmh).padStart(3, '0'));
+      if (mRefs.dialGearEl) {
         const gStr = v.isElectric ? 'EV' : `G${v.currentGear || 'N'}`;
-        dialGearEl.textContent = `KM/H • ${gStr}`;
+        this._setText(mRefs.dialGearEl, `KM/H • ${gStr}`);
       }
     }
 
     // 2. Rotate Peripheral Hull Ring around Center Gunner Reticle
     const reticleHullRing = this.el('reticle-hull-ring');
     if (reticleHullRing) {
-      reticleHullRing.style.transform = `rotate(${hullRelDeg}deg)`;
+      const ringTr = `rotate(${hullRelDeg}deg)`;
+      if (reticleHullRing._lastTransform !== ringTr) {
+        reticleHullRing._lastTransform = ringTr;
+        reticleHullRing.style.transform = ringTr;
+      }
     }
     const reticleHullChevron = this.el('reticle-hull-chevron');
     if (reticleHullChevron) {
@@ -4755,10 +4800,12 @@ export const HudRenderer = {
           : v.type === 'trebuchet'
           ? 'A-FRAME'
           : 'HULL';
-      reticleHullChevron.textContent =
+      this._setText(
+        reticleHullChevron,
         Math.abs(hullRelDeg) <= 6
           ? `▲ ${hullWord} ALIGNED`
-          : `▲ ${hullWord} (${hullRelDeg > 0 ? '+' : ''}${Math.round(hullRelDeg)}°)`;
+          : `▲ ${hullWord} (${hullRelDeg > 0 ? '+' : ''}${Math.round(hullRelDeg)}°)`
+      );
     }
 
     // 3. Update Digital Heading Readouts
@@ -5398,7 +5445,7 @@ export const HudRenderer = {
     `;
     item.innerHTML = `<span style="font-size:9px;font-weight:900;color:${badgeColor};margin-right:4px;">[${channelLabel}]</span><strong style="color:${
       isSelf ? '#f1c40f' : '#fff'
-    };margin-right:4px;">${speakerName}:</strong><span style="color:#dfe6e9;">${text}</span>`;
+    };margin-right:4px;">${escHtml(speakerName)}:</strong><span style="color:#dfe6e9;">${escHtml(text)}</span>`;
 
     feed.appendChild(item);
     while (feed.children.length > 2) {
@@ -5931,16 +5978,21 @@ export const HudRenderer = {
       }))
     ];
 
-    this.squadListBodyEl.innerHTML = rows
+    const rosterHtml = rows
       .map((r) => {
         const isDown = r.dead || r.downed;
         const statusText = r.dead ? 'KIA' : r.downed ? 'BLEEDING' : `${r.hp} HP`;
         return `<div class="squad-member-row">
-          <div><span class="sq-role">[${r.role}]</span> <span class="sq-name">${r.name}</span></div>
+          <div><span class="sq-role">[${r.role}]</span> <span class="sq-name">${escHtml(r.name)}</span></div>
           <span class="sq-status ${isDown ? 'down' : 'ok'}">${statusText}</span>
         </div>`;
       })
       .join('');
+    // Skip the DOM re-parse when nothing changed since the last roster tick.
+    if (this._lastSquadRosterHtml !== rosterHtml || this.squadListBodyEl.innerHTML === '') {
+      this._lastSquadRosterHtml = rosterHtml;
+      this.squadListBodyEl.innerHTML = rosterHtml;
+    }
   },
 
   updateDeathCamHud(dt = 0) {
@@ -5986,12 +6038,7 @@ export const HudRenderer = {
       markersEl.classList.remove('hidden');
     }
 
-    const esc = (s) =>
-      String(s ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+    const esc = escHtml;
 
     const inKillerPov = this.player.deathCamMode === 'KILLER_POV';
     const liveHp = Math.max(0, Math.round(report.killerLiveHp ?? report.killerHp ?? 0));
@@ -6584,7 +6631,7 @@ export const HudRenderer = {
                 <circle cx="${vbx}" cy="${vby}" r="1.9" fill="#ffffff"/>
               </svg>
               <div class="mm-victim-meta">
-                <div class="mm-victim-name">${isMulti ? `#${idx + 1} ` : '💀 '}${v.name || 'KIA'}</div>
+                <div class="mm-victim-name">${isMulti ? `#${idx + 1} ` : '💀 '}${escHtml(v.name || 'KIA')}</div>
                 <div class="mm-victim-tags">${v.anatomy?.shortPart || 'THORAX'} • <span style="color:${aspectColor};">${vAsp}</span></div>
                 <div class="mm-victim-tags" style="color:${v.motionState === 'STILL' ? '#b2bec3' : '#00ffcc'};">${vMov}${
             isMulti ? '' : ` (${v.speedMps ?? 0} m/s)`
@@ -6652,15 +6699,24 @@ export const HudRenderer = {
         <div class="mm-victims-strip${isMulti ? ' is-multikill' : ''}">${victimsHtml}</div>
         ${ribbonsHtml ? `<div class="mm-ribbons-row">${ribbonsHtml}</div>` : ''}
       `;
+      this._mmTrajCanvas = cardEl.querySelector('#mm-traj-canvas');
+      this._mmTrajCtx =
+        this._mmTrajCanvas && typeof this._mmTrajCanvas.getContext === 'function'
+          ? this._mmTrajCanvas.getContext('2d')
+          : null;
     }
 
     const fadeOpacity = ageSec > cardDuration - 0.5 ? Math.max(0, (cardDuration - ageSec) / 0.5) : 1;
-    cardEl.style.opacity = fadeOpacity.toFixed(2);
+    const fadeStr = fadeOpacity.toFixed(2);
+    if (cardEl._lastOpacity !== fadeStr) {
+      cardEl._lastOpacity = fadeStr;
+      cardEl.style.opacity = fadeStr;
+    }
 
     // Animate the 2D Side-Profile Parabolic Bullet & Angle Replay Canvas!
-    const canvas = cardEl.querySelector('#mm-traj-canvas');
-    if (canvas && typeof canvas.getContext === 'function') {
-      const ctx = canvas.getContext('2d');
+    const canvas = this._mmTrajCanvas || cardEl.querySelector('#mm-traj-canvas');
+    if (canvas) {
+      const ctx = this._mmTrajCtx || (typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null);
       if (ctx) {
         const W = canvas.width;
         const H = canvas.height;

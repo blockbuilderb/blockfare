@@ -5,9 +5,11 @@
 // ============================================================================
 
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../assets/textures.js?v=152';
-import { WEAPON_DEFS } from '../assets/weapon-defs.js?v=152';
-import { createWeaponViewModel } from './weapon-model.js?v=152';
+import { TEXTURES } from '../assets/textures.js?v=153';
+import { WEAPON_DEFS } from '../assets/weapon-defs.js?v=153';
+import { createWeaponViewModel } from './weapon-model.js?v=153';
+import { applySoldierAccessories } from './soldier-accessories.js?v=153';
+export { applySoldierAccessories } from './soldier-accessories.js?v=153';
 
 export function getDefaultWeaponIdForRole(team = 'US', role = 'ASSAULT') {
   const r = String(role || 'ASSAULT').toUpperCase();
@@ -131,7 +133,9 @@ function _mergeStaticBoxGeos(specs) {
   let totalVerts = 0;
   const tmpMat = new THREE.Matrix4();
   for (const [w, h, d, x, y, z] of specs) {
-    const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+    const raw = new THREE.BoxGeometry(w, h, d);
+    const g = raw.toNonIndexed();
+    raw.dispose();
     tmpMat.makeTranslation(x, y, z);
     g.applyMatrix4(tmpMat);
     clones.push(g);
@@ -249,12 +253,31 @@ function _getOrBuildBaked3pWeaponEntry(
     totalVerts += vCount;
   });
 
-  // Dispose any unshared geometries originally allocated inside temporary vmGroup
-  vmGroup.traverse((ch) => {
-    if (ch.isMesh && ch.geometry && !ch.geometry.userData?.shared) {
-      ch.geometry.dispose();
-    }
-  });
+  // Dispose any unshared geometries & materials originally allocated inside temporary vmGroup
+  // (including detached first-person arms & muzzle flash)
+  const disposeTree = (root) => {
+    if (!root) return;
+    root.traverse((ch) => {
+      if (!ch.isMesh) return;
+      if (ch.geometry && !ch.geometry.userData?.shared) {
+        ch.geometry.dispose();
+      }
+      if (ch.material) {
+        if (Array.isArray(ch.material)) {
+          for (let mi = 0; mi < ch.material.length; mi++) {
+            const mat = ch.material[mi];
+            if (mat && !mat.userData?.shared) mat.dispose();
+          }
+        } else if (!ch.material.userData?.shared) {
+          ch.material.dispose();
+        }
+      }
+    });
+  };
+  disposeTree(vmGroup);
+  disposeTree(fpLeft);
+  disposeTree(fpRight);
+  disposeTree(vmFlash);
 
   let mergedGeo = null;
   if (totalVerts > 0) {
@@ -400,7 +423,20 @@ function getSharedMaterials(team) {
   };
 }
 
-export function createSoldierMesh(team = 'US', role = 'ASSAULT', commandRank = 'MEMBER', era = 'modern') {
+export function createSoldierMesh(
+  team = 'US',
+  role = 'ASSAULT',
+  commandRank = 'MEMBER',
+  era = 'modern',
+  subFactionOrAppearance = null,
+  appearanceOpt = null
+) {
+  const appearance =
+    appearanceOpt && typeof appearanceOpt === 'object'
+      ? appearanceOpt
+      : subFactionOrAppearance && typeof subFactionOrAppearance === 'object'
+      ? subFactionOrAppearance
+      : null;
   const root = new THREE.Group();
   const geos = getSharedGeometries();
   const mats = getSharedMaterials(team);
@@ -1041,6 +1077,11 @@ export function createSoldierMesh(team = 'US', role = 'ASSAULT', commandRank = '
     isMedievalRole || isDinoRole
       ? null
       : [leftUpper, leftFore, rightUpper, rightFore, leftBoot, rightBoot];
+
+  // Apply baked 1-draw-call class variations, special characters, hats, capes & face gear
+  if (!isDinoRole) {
+    applySoldierAccessories(root, team, packRole, appearance);
+  }
 
   // Freeze static leaf Mesh matrices while keeping all Group pivots & dynamic parts auto-updating
   const dynamicSet = new Set(Object.values(parts).filter(Boolean));

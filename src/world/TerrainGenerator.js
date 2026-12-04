@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../textures.js?v=152';
-import { TERRAIN } from '../config.js?v=152';
-import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=152';
+import { TEXTURES } from '../textures.js?v=153';
+import { TERRAIN } from '../config.js?v=153';
+import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=153';
 
 const VOXEL_SIZE = 1.25;
 
@@ -1839,50 +1839,66 @@ export const TerrainGenerator = {
    * Because the castles are built from real voxels in `this.voxels`, they have 100% physical
    * collision AND can be blasted apart block-by-block by Trebuchet Boulders!
    */
-  buildMedievalCastlesAndFortifications() {
-    const castleTrimMat = new THREE.MeshStandardMaterial({
-      map: TEXTURES.concrete,
-      color: 0x7d838b,
-      roughness: 0.88,
-      flatShading: true
-    });
-    const slateRoofBlueMat = new THREE.MeshStandardMaterial({
-      color: 0x1e3a5f,
-      roughness: 0.78,
-      flatShading: true
-    });
-    const slateRoofRedMat = new THREE.MeshStandardMaterial({
-      color: 0x6e1e1e,
-      roughness: 0.78,
-      flatShading: true
-    });
-    const timberMat = new THREE.MeshStandardMaterial({
-      color: 0x5c3a21,
-      roughness: 0.88,
-      flatShading: true
-    });
-    const portcullisIronMat = new THREE.MeshStandardMaterial({
-      color: 0x22272e,
-      metalness: 0.65,
-      roughness: 0.45,
-      flatShading: true
-    });
-    const bannerBlueMat = new THREE.MeshStandardMaterial({
-      color: 0x1d4ed8,
-      roughness: 0.65,
-      side: THREE.DoubleSide
-    });
-    const bannerRedMat = new THREE.MeshStandardMaterial({
-      color: 0xb91c1c,
-      roughness: 0.65,
-      side: THREE.DoubleSide
-    });
-    const sailCanvasMat = new THREE.MeshStandardMaterial({
-      color: 0xd8ceb8,
-      roughness: 0.85,
-      side: THREE.DoubleSide
-    });
-    const fireGlowMat = new THREE.MeshBasicMaterial({ color: 0xff8c1a });
+  buildMedievalCastlesAndFortifications(skipStaticProps = false) {
+    const castleTrimMat = skipStaticProps
+      ? null
+      : new THREE.MeshStandardMaterial({
+          map: TEXTURES.concrete,
+          color: 0x7d838b,
+          roughness: 0.88,
+          flatShading: true
+        });
+    const slateRoofBlueMat = skipStaticProps
+      ? null
+      : new THREE.MeshStandardMaterial({
+          color: 0x1e3a5f,
+          roughness: 0.78,
+          flatShading: true
+        });
+    const slateRoofRedMat = skipStaticProps
+      ? null
+      : new THREE.MeshStandardMaterial({
+          color: 0x6e1e1e,
+          roughness: 0.78,
+          flatShading: true
+        });
+    const timberMat = skipStaticProps
+      ? null
+      : new THREE.MeshStandardMaterial({
+          color: 0x5c3a21,
+          roughness: 0.88,
+          flatShading: true
+        });
+    const portcullisIronMat = skipStaticProps
+      ? null
+      : new THREE.MeshStandardMaterial({
+          color: 0x22272e,
+          metalness: 0.65,
+          roughness: 0.45,
+          flatShading: true
+        });
+    const bannerBlueMat = skipStaticProps
+      ? null
+      : new THREE.MeshStandardMaterial({
+          color: 0x1d4ed8,
+          roughness: 0.65,
+          side: THREE.DoubleSide
+        });
+    const bannerRedMat = skipStaticProps
+      ? null
+      : new THREE.MeshStandardMaterial({
+          color: 0xb91c1c,
+          roughness: 0.65,
+          side: THREE.DoubleSide
+        });
+    const sailCanvasMat = skipStaticProps
+      ? null
+      : new THREE.MeshStandardMaterial({
+          color: 0xd8ceb8,
+          roughness: 0.85,
+          side: THREE.DoubleSide
+        });
+    const fireGlowMat = skipStaticProps ? null : new THREE.MeshBasicMaterial({ color: 0xff8c1a });
 
     const castleSites = [
       { cx: -1520, cz: 0, halfGx: 26, halfGz: 22, wallH: 6, keepH: 12, faction: 'US', isHQ: true },
@@ -1946,7 +1962,7 @@ export const TerrainGenerator = {
     };
 
     for (const site of castleSites) {
-      const cGroup = new THREE.Group();
+      const cGroup = skipStaticProps ? null : new THREE.Group();
       const baseH = this.getGroundHeightAt(site.cx, site.cz);
       const baseGy = Math.max(0, Math.floor(baseH / VOXEL_SIZE));
       const cgx = Math.round(site.cx / VOXEL_SIZE);
@@ -1955,13 +1971,15 @@ export const TerrainGenerator = {
       const bannerMat = site.faction === 'RU' ? bannerRedMat : bannerBlueMat;
 
       // 1. Stone Bailey Courtyard Cobblestone Paving Slab (deep 3.5m foundation plinth so courtyard never floats on slopes!)
-      const courtyard = new THREE.Mesh(
-        new THREE.BoxGeometry(site.halfGx * 2 * VOXEL_SIZE, 3.6, site.halfGz * 2 * VOXEL_SIZE),
-        castleTrimMat
-      );
-      courtyard.position.set(site.cx, baseH - 1.65, site.cz);
-      courtyard.receiveShadow = true;
-      cGroup.add(courtyard);
+      if (cGroup) {
+        const courtyard = new THREE.Mesh(
+          new THREE.BoxGeometry(site.halfGx * 2 * VOXEL_SIZE, 3.6, site.halfGz * 2 * VOXEL_SIZE),
+          castleTrimMat
+        );
+        courtyard.position.set(site.cx, baseH - 1.65, site.cz);
+        courtyard.receiveShadow = true;
+        cGroup.add(courtyard);
+      }
 
       // 2. Real Voxel Curtain Walls (2-Voxel-Thick Fortified Stone Ramparts with Walkways & Crenellated Merlons)
       //    Wide 8-voxel (10m) Gatehouse Archways in the center of all 4 walls for Cavalry & Infantry!
@@ -2010,13 +2028,15 @@ export const TerrainGenerator = {
         }
 
         // Raised Iron Portcullis Grate & Timber Gatehouse Frame inside North/South Gate Archway
-        const wzWorld = wzOuter * VOXEL_SIZE;
-        const portcullis = new THREE.Mesh(
-          new THREE.BoxGeometry((gateHalfG * 2 + 1) * VOXEL_SIZE, 1.35, 0.35),
-          portcullisIronMat
-        );
-        portcullis.position.set(site.cx, baseH + 4.35, wzWorld);
-        cGroup.add(portcullis);
+        if (cGroup) {
+          const wzWorld = wzOuter * VOXEL_SIZE;
+          const portcullis = new THREE.Mesh(
+            new THREE.BoxGeometry((gateHalfG * 2 + 1) * VOXEL_SIZE, 1.35, 0.35),
+            portcullisIronMat
+          );
+          portcullis.position.set(site.cx, baseH + 4.35, wzWorld);
+          cGroup.add(portcullis);
+        }
       }
 
       // East & West Curtain Walls (along Z at cgx ± halfGx)
@@ -2061,18 +2081,20 @@ export const TerrainGenerator = {
         }
 
         // Raised Iron Portcullis Grate inside East/West Main Gatehouse Archway
-        const wxWorld = wxOuter * VOXEL_SIZE;
-        const portcullis = new THREE.Mesh(
-          new THREE.BoxGeometry(0.35, 1.35, (gateHalfG * 2 + 1) * VOXEL_SIZE),
-          portcullisIronMat
-        );
-        portcullis.position.set(wxWorld, baseH + 4.35, site.cz);
-        cGroup.add(portcullis);
+        if (cGroup) {
+          const wxWorld = wxOuter * VOXEL_SIZE;
+          const portcullis = new THREE.Mesh(
+            new THREE.BoxGeometry(0.35, 1.35, (gateHalfG * 2 + 1) * VOXEL_SIZE),
+            portcullisIronMat
+          );
+          portcullis.position.set(wxWorld, baseH + 4.35, site.cz);
+          cGroup.add(portcullis);
+        }
       }
 
       // 3. Four Corner Voxel Stone Battlement Towers (7x7 Voxel Footprint, Hollow Ground Chamber + Crenellated Roof + Slate Spire)
       const towerH = site.wallH + 3;
-      const turretRoofGeo = new THREE.ConeGeometry(4.8, 5.6, 8);
+      const turretRoofGeo = cGroup ? new THREE.ConeGeometry(4.8, 5.6, 8) : null;
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
           const tgx = cgx + sx * site.halfGx;
@@ -2113,23 +2135,25 @@ export const TerrainGenerator = {
             }
           }
 
-          const txWorld = tgx * VOXEL_SIZE;
-          const tzWorld = tgz * VOXEL_SIZE;
-          const towerTopY = (baseGy + towerH + 1) * VOXEL_SIZE;
+          if (cGroup) {
+            const txWorld = tgx * VOXEL_SIZE;
+            const tzWorld = tgz * VOXEL_SIZE;
+            const towerTopY = (baseGy + towerH + 1) * VOXEL_SIZE;
 
-          const coneRoof = new THREE.Mesh(turretRoofGeo, roofMat);
-          coneRoof.position.set(txWorld, towerTopY + 2.6, tzWorld);
-          coneRoof.castShadow = true;
-          cGroup.add(coneRoof);
+            const coneRoof = new THREE.Mesh(turretRoofGeo, roofMat);
+            coneRoof.position.set(txWorld, towerTopY + 2.6, tzWorld);
+            coneRoof.castShadow = true;
+            cGroup.add(coneRoof);
 
-          const brazier = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.75, 0.75), fireGlowMat);
-          brazier.position.set(txWorld, towerTopY + 5.6, tzWorld);
-          cGroup.add(brazier);
+            const brazier = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.75, 0.75), fireGlowMat);
+            brazier.position.set(txWorld, towerTopY + 5.6, tzWorld);
+            cGroup.add(brazier);
 
-          const banner = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 4.6), bannerMat);
-          banner.position.set(txWorld + sx * 4.2, baseH + towerH * VOXEL_SIZE * 0.6, tzWorld);
-          banner.rotation.y = Math.PI / 2;
-          cGroup.add(banner);
+            const banner = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 4.6), bannerMat);
+            banner.position.set(txWorld + sx * 4.2, baseH + towerH * VOXEL_SIZE * 0.6, tzWorld);
+            banner.rotation.y = Math.PI / 2;
+            cGroup.add(banner);
+          }
 
           // Register Corner Battlement Tower in spatial building grid so bots never walk into or get stuck in towers!
           registerMedievalFootprint(tgx - 3, tgz - 3, 7, 7, baseGy, baseGy + towerH, towerVoxels);
@@ -2221,14 +2245,16 @@ export const TerrainGenerator = {
         keepVoxels
       );
 
-      const keepSpire = new THREE.Mesh(new THREE.ConeGeometry(6.8, 6.5, 4), roofMat);
-      keepSpire.position.set(
-        keepWorldX,
-        (baseGy + site.keepH + 1) * VOXEL_SIZE + 3.1,
-        keepWorldZ
-      );
-      keepSpire.rotation.y = Math.PI / 4;
-      cGroup.add(keepSpire);
+      if (cGroup) {
+        const keepSpire = new THREE.Mesh(new THREE.ConeGeometry(6.8, 6.5, 4), roofMat);
+        keepSpire.position.set(
+          keepWorldX,
+          (baseGy + site.keepH + 1) * VOXEL_SIZE + 3.1,
+          keepWorldZ
+        );
+        keepSpire.rotation.y = Math.PI / 4;
+        cGroup.add(keepSpire);
+      }
 
       // Timber Warhorse Stables inside HQ Castles (with deep buried foundation)
       if (site.isHQ) {
@@ -2249,8 +2275,10 @@ export const TerrainGenerator = {
         registerMedievalFootprint(cgx - 6, cgz + 11, 13, 6, baseGy, baseGy + 3, stableVoxels);
       }
 
-      this.scene.add(cGroup);
-      if (this._ownedWorldObjects) this._ownedWorldObjects.push(cGroup);
+      if (cGroup) {
+        this.scene.add(cGroup);
+        if (this._ownedWorldObjects) this._ownedWorldObjects.push(cGroup);
+      }
     }
 
     // =========================================================================
@@ -2405,30 +2433,32 @@ export const TerrainGenerator = {
       registerMedievalFootprint(wgx - 3, wgz - 3, 7, 7, baseGy, baseGy + 11, millVoxels);
 
       // Conical Wooden Mill Cap + 4-Bladed Timber & Canvas Windmill Sails
-      const millGroup = new THREE.Group();
-      const topY = (baseGy + 11) * VOXEL_SIZE;
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(4.8, 4.4, 8), timberMat);
-      cap.position.set(wm.wx, topY + 2.1, wm.wz);
-      millGroup.add(cap);
+      if (!skipStaticProps) {
+        const millGroup = new THREE.Group();
+        const topY = (baseGy + 11) * VOXEL_SIZE;
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(4.8, 4.4, 8), timberMat);
+        cap.position.set(wm.wx, topY + 2.1, wm.wz);
+        millGroup.add(cap);
 
-      const sailHub = new THREE.Group();
-      sailHub.position.set(wm.wx + Math.sin(wm.yaw) * 4.2, topY - 1.2, wm.wz + Math.cos(wm.yaw) * 4.2);
-      sailHub.rotation.y = wm.yaw;
-      sailHub.rotation.z = 0.38;
-      for (let b = 0; b < 4; b++) {
-        const armGroup = new THREE.Group();
-        armGroup.rotation.z = (b * Math.PI) / 2;
-        const spar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 7.2, 0.24), timberMat);
-        spar.position.set(0, 3.6, 0);
-        armGroup.add(spar);
-        const sail = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 5.8), sailCanvasMat);
-        sail.position.set(0.78, 4.1, 0.05);
-        armGroup.add(sail);
-        sailHub.add(armGroup);
+        const sailHub = new THREE.Group();
+        sailHub.position.set(wm.wx + Math.sin(wm.yaw) * 4.2, topY - 1.2, wm.wz + Math.cos(wm.yaw) * 4.2);
+        sailHub.rotation.y = wm.yaw;
+        sailHub.rotation.z = 0.38;
+        for (let b = 0; b < 4; b++) {
+          const armGroup = new THREE.Group();
+          armGroup.rotation.z = (b * Math.PI) / 2;
+          const spar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 7.2, 0.24), timberMat);
+          spar.position.set(0, 3.6, 0);
+          armGroup.add(spar);
+          const sail = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 5.8), sailCanvasMat);
+          sail.position.set(0.78, 4.1, 0.05);
+          armGroup.add(sail);
+          sailHub.add(armGroup);
+        }
+        millGroup.add(sailHub);
+        this.scene.add(millGroup);
+        if (this._ownedWorldObjects) this._ownedWorldObjects.push(millGroup);
       }
-      millGroup.add(sailHub);
-      this.scene.add(millGroup);
-      if (this._ownedWorldObjects) this._ownedWorldObjects.push(millGroup);
     }
 
     // 7. Medieval Timber Palisade Breastworks & Sharpened Stakes along Siege Approaches
