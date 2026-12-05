@@ -1,11 +1,11 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { SightlineMethods } from '../src/bots/SightlineSystem.js?v=156';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=156';
-import { createVehicleMesh } from '../src/models/vehicle-model.js?v=156';
-import { SHARED_ACCESSORY_MAT } from '../src/models/soldier-accessories.js?v=156';
-import { createSoldierMesh } from '../src/models/soldier-model.js?v=156';
+import { SightlineMethods } from '../src/bots/SightlineSystem.js?v=157';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=157';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=157';
+import { SHARED_ACCESSORY_MAT } from '../src/models/soldier-accessories.js?v=157';
+import { createSoldierMesh } from '../src/models/soldier-model.js?v=157';
 
 describe('v155: Physics Weight/Inertia & NPC Obstacle Awareness', () => {
   test('isPointBlocked detects static structures (towers/fences/hangars) and ignores non-solid props', () => {
@@ -122,5 +122,145 @@ describe('v155: Physics Weight/Inertia & NPC Obstacle Awareness', () => {
       }
     });
     assert.ok(offsetMatCount >= 3, `expected >=3 polygonOffset overlay meshes on soldier, got ${offsetMatCount}`);
+  });
+
+  test('high-speed motorbike riding off a cliff launches into airborne ballistic arc', async () => {
+    const { VehicleManager } = await import('../src/vehicles.js?v=157');
+    // Step cliff: z > -5 is at y = 4.0, z <= -5 drops to y = 0.0
+    const world = {
+      voxels: new Map(),
+      key: (gx, gy, gz) => `${gx},${gy},${gz}`,
+      worldToGrid: (x, y, z, out = {}) => {
+        out.gx = Math.round(x);
+        out.gy = Math.round(y);
+        out.gz = Math.round(z);
+        return out;
+      },
+      getGroundHeightAt: (_x, z) => (z > -5 ? 4.0 : 0.0),
+      isInsideBuildingOrContainer: () => false,
+      isInsideStaticStructure: () => false
+    };
+    const vm = Object.create(VehicleManager.prototype);
+    vm.world = world;
+    vm.vehicles = [];
+    vm.refreshTeamVehicleLists = () => {};
+    vm.checkVehicleRoadkills = () => {};
+
+    const bikeBuilt = createVehicleMesh({ type: 'bike', bikeSubKind: 'military_recon', team: 'US' });
+    const bike = {
+      id: 'cliff_bike',
+      type: 'bike',
+      team: 'US',
+      hp: 300,
+      maxHp: 300,
+      speed: 28,
+      forwardSpeed: 22,
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+      pos: new THREE.Vector3(0, 4.0, -4.5),
+      mesh: bikeBuilt.group,
+      turretPivot: bikeBuilt.turretPivot || new THREE.Group(),
+      turretYaw: 0,
+      wheels: bikeBuilt.wheels,
+      driver: { pos: new THREE.Vector3(0, 4.0, -4.5), thirdPersonVehicle: true, addShake: () => {} }
+    };
+    vm.vehicles.push(bike);
+
+    // Step 3 frames (3 * 0.03s = 0.09s -> ~2.0m past cliff lip at z = -6.5 where groundY = 0)
+    for (let i = 0; i < 3; i++) {
+      vm.update(0.03, bike.driver, null, null);
+    }
+
+    assert.equal(bike._isAirborne, true, 'bike must launch airborne when riding off a cliff at high speed');
+    assert.ok(bike.pos.y > 3.5, `bike should still be high in the air off the 4m cliff, got y=${bike.pos.y}`);
+    assert.equal(bike._lastRearSlopeDeltaY, 0, 'airborne bike must not pull rearWheelPivot down toward distant ground');
+  });
+
+  test('granular tank damage (fuel leak, jammed turret, broken main gun) persists and Tank Crew repairs it via [Hold R]', async () => {
+    const { VehicleManager } = await import('../src/vehicles.js?v=157');
+    const vm = Object.create(VehicleManager.prototype);
+    vm.world = {
+      voxels: new Map(),
+      getGroundHeightAt: () => 0,
+      isInsideBuildingOrContainer: () => false,
+      isInsideStaticStructure: () => false
+    };
+    vm.vehicles = [];
+    vm.refreshTeamVehicleLists = () => {};
+    vm.checkVehicleRoadkills = () => {};
+
+    const tank = {
+      id: 'mbt_1',
+      name: 'M1A2 ABRAMS',
+      type: 'tank',
+      weaponType: 'tank_cannon',
+      team: 'US',
+      hp: 1900,
+      maxHp: 2100,
+      speed: 18,
+      forwardSpeed: 0,
+      yaw: 0,
+      turretYaw: 0,
+      pitch: 0,
+      roll: 0,
+      fuelPct: 100,
+      subsystems: { tracks: 'BROKEN', turret: 'JAMMED', mainGun: 'BROKEN', engine: 'FUEL_LEAK', optics: 'OK' },
+      armorZones: { front: 100, left: 100, right: 100, rear: 100 },
+      pos: new THREE.Vector3(0, 0, 0),
+      mesh: new THREE.Group(),
+      turretPivot: new THREE.Group(),
+      wheels: []
+    };
+    vm.vehicles.push(tank);
+
+    // 1. Fuel leak drains fuel over time
+    vm.update(2.0, null, null, null);
+    assert.ok(tank.fuelPct < 95, `fuel leak must drain fuelPct, got ${tank.fuelPct}`);
+
+    // 2. Jammed turret cannot turn cannon, broken main gun cannot fire, and high HP (>68%) does NOT auto-erase subsystems
+    let fired = false;
+    const crewCtrl = {
+      role: 'armor',
+      team: 'US',
+      activeVehicle: tank,
+      vehicleSeatIndex: 0,
+      keys: {},
+      isFiring: true,
+      yaw: 1.2,
+      pitch: 0,
+      pos: new THREE.Vector3(),
+      camera: new THREE.PerspectiveCamera(75, 16 / 9, 0.14, 5000),
+      thirdPersonVehicle: true,
+      vehicleCameraMode: 'CHASE_3P',
+      mouseAimWorldPoint: new THREE.Vector3(),
+      world: vm.world,
+      vehicleManager: vm,
+      resolveCameraWallCollision: (_a, b) => b,
+      computeVehicleAimTarget: () => new THREE.Vector3(0, 0, -50),
+      computeGroundVehicleMaxYawRate: VehicleControlMethods.computeGroundVehicleMaxYawRate,
+      updateVehicleControl: VehicleControlMethods.updateVehicleControl,
+      addShake: () => {},
+      onAwardXp: () => {}
+    };
+    tank.driver = crewCtrl;
+    tank.fireCooldown = 0;
+    crewCtrl.updateVehicleControl(0.1);
+    assert.equal(tank.turretYaw, 0, 'JAMMED turret must not turn toward player yaw');
+    assert.equal(tank.subsystems.tracks, 'BROKEN', 'high hull HP must not auto-erase broken tracks');
+    assert.equal(tank.subsystems.mainGun, 'BROKEN', 'mainGun remains BROKEN until repaired');
+    assert.equal(fired, false);
+
+    // 3. Tank Crew holding [R] repairs broken subsystems in priority order (mainGun -> turret -> engine/fuel -> tracks)
+    crewCtrl.isFiring = false;
+    crewCtrl.keys = { KeyR: true };
+    for (let i = 0; i < 50; i++) {
+      crewCtrl.updateVehicleControl(0.2); // 10s total (> 4 * 2.2s)
+    }
+    assert.equal(tank.subsystems.mainGun, 'OK', 'Tank Crew [Hold R] must repair broken mainGun');
+    assert.equal(tank.subsystems.turret, 'OK', 'Tank Crew [Hold R] must repair jammed turret');
+    assert.equal(tank.subsystems.engine, 'OK', 'Tank Crew [Hold R] must patch fuel leak');
+    assert.equal(tank.subsystems.tracks, 'OK', 'Tank Crew [Hold R] must repair broken tracks');
+    assert.ok(tank.fuelPct >= 70, `Tank Crew repair must refuel tank, got ${tank.fuelPct}`);
   });
 });

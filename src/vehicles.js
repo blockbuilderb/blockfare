@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=156';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=156';
+import { sound } from './audio.js?v=157';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=157';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=156';
+} from './assets/vehicle-defs.js?v=157';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=156';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=156';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=156';
-import { events, makeEventBridge } from './events.js?v=156';
+} from './models/vehicle-model.js?v=157';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=157';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=157';
+import { events, makeEventBridge } from './events.js?v=157';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=156';
+} from './core/StateMachines.js?v=157';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -617,7 +617,8 @@ export class VehicleManager {
     v.hullIntegrityPct = 100;
     v.armorZones = { front: 100, left: 100, right: 100, rear: 100 };
     v.eraBlocksIntact = v.maxEraBlocks || 0;
-    v.subsystems = { tracks: 'OK', turret: 'OK', engine: 'OK', optics: 'OK' };
+    v.subsystems = { tracks: 'OK', turret: 'OK', mainGun: 'OK', engine: 'OK', optics: 'OK' };
+    v.fuelPct = 100;
     v.isShotDown = false;
     v.isStalling = false;
     v.stallSinkVel = 0;
@@ -1018,7 +1019,8 @@ export class VehicleManager {
       armorZones: { front: 100, left: 100, right: 100, rear: 100 },
       maxEraBlocks: cfg.type === 'tank' ? 6 : cfg.type === 'apc' ? 2 : 0,
       eraBlocksIntact: cfg.type === 'tank' ? 6 : cfg.type === 'apc' ? 2 : 0,
-      subsystems: { tracks: 'OK', turret: 'OK', engine: 'OK', optics: 'OK' },
+      subsystems: { tracks: 'OK', turret: 'OK', mainGun: 'OK', engine: 'OK', optics: 'OK' },
+      fuelPct: 100,
       airframeParts: isPlane
         ? { leftWing: 100, rightWing: 100, engines: 100, tail: 100, avionics: 100, cockpit: 100 }
         : null,
@@ -1450,9 +1452,11 @@ export class VehicleManager {
     if (v.subsystems) {
       v.subsystems.tracks = 'OK';
       v.subsystems.turret = 'OK';
+      v.subsystems.mainGun = 'OK';
       v.subsystems.engine = 'OK';
       v.subsystems.optics = 'OK';
     }
+    v.fuelPct = 100;
     if (v.airframeParts) {
       v.airframeParts.leftWing = 100;
       v.airframeParts.rightWing = 100;
@@ -1887,6 +1891,7 @@ export class VehicleManager {
           v.subsystems[k] = 'OK';
         }
       }
+      v.fuelPct = 100;
       if (v.armorZones) {
         for (const k of Object.keys(v.armorZones)) {
           v.armorZones[k] = 100;
@@ -3800,29 +3805,72 @@ export class VehicleManager {
           }
         }
       } else if (vehicle.type === 'tank') {
-        const hitRearEngineDeck = frontDotAmr <= -0.52;
-        if (critRng < 0.65) {
-          vehicle.subsystems.optics = 'DAMAGED';
-          vehicle.opticsGlitchTimer = 16.0;
-          vehicle.lastSubsystemCrit = 'OPTICS';
+        const hitRearEngineDeck = frontDotAmr <= -0.45;
+        const hitHeightRel = refAmrPt && vehicle.pos ? refAmrPt.y - vehicle.pos.y : 1.5;
+        const isLowerTrackHit = Math.abs(frontDotAmr) < 0.58 && hitHeightRel < 1.35;
+        const isHighTurretHit = hitHeightRel >= 1.35;
+        let amrCritMsg = '';
+
+        if (hitRearEngineDeck) {
+          // Rear engine deck & external fuel cells: AMR punctures fuel lines / engine cooling!
+          vehicle.subsystems.engine =
+            vehicle.subsystems.engine === 'FUEL_LEAK' || (ballistics.is20mmAmr && critRng < 0.45)
+              ? 'CRITICAL'
+              : 'FUEL_LEAK';
+          vehicle.lastSubsystemCrit = vehicle.subsystems.engine === 'FUEL_LEAK' ? 'FUEL_LEAK' : 'ENGINE';
+          amrCritMsg =
+            vehicle.subsystems.engine === 'FUEL_LEAK'
+              ? '⛽ AMR PUNCTURED TANK FUEL LINES — FUEL LEAKING!'
+              : '🔥 AMR CRIPPLED TANK ENGINE DECK (CRITICAL)!';
+        } else if (isLowerTrackHit && (ballistics.is20mmAmr || critRng < 0.55)) {
+          vehicle.subsystems.tracks =
+            vehicle.subsystems.tracks === 'DAMAGED' || (ballistics.is20mmAmr && critRng < 0.35)
+              ? 'BROKEN'
+              : 'DAMAGED';
+          vehicle.lastSubsystemCrit = 'TRACKS';
+          amrCritMsg =
+            vehicle.subsystems.tracks === 'BROKEN'
+              ? '⛓️ AMR SNAPPED TANK TRACKS — IMMOBILIZED (HOLD [R] TO REPAIR)!'
+              : '⚙️ AMR DAMAGED TANK TRACKS — MOVING SLOWLY!';
+        } else if (isHighTurretHit) {
+          if (critRng < 0.35) {
+            vehicle.subsystems.optics = 'DAMAGED';
+            vehicle.opticsGlitchTimer = 16.0;
+            vehicle.lastSubsystemCrit = 'OPTICS';
+            amrCritMsg = '🔭 AMR SHATTERED TANK CITV / THERMAL OPTIC (BLINDED 16S)!';
+          } else if (critRng < 0.64) {
+            vehicle.subsystems.turret =
+              vehicle.subsystems.turret === 'DAMAGED' || (ballistics.is20mmAmr && critRng < 0.48)
+                ? 'JAMMED'
+                : 'DAMAGED';
+            vehicle.lastSubsystemCrit = 'TURRET';
+            amrCritMsg =
+              vehicle.subsystems.turret === 'JAMMED'
+                ? '🔧 AMR JAMMED TURRET RING — CANNOT TURN CANNON!'
+                : '⚙️ AMR DAMAGED TURRET RING — SLOW TRAVERSE!';
+          } else if (critRng < 0.90) {
+            vehicle.subsystems.mainGun =
+              vehicle.subsystems.mainGun === 'DAMAGED' || (ballistics.is20mmAmr && critRng < 0.76)
+                ? 'BROKEN'
+                : 'DAMAGED';
+            vehicle.lastSubsystemCrit = 'MAIN_GUN';
+            amrCritMsg =
+              vehicle.subsystems.mainGun === 'BROKEN'
+                ? '💥 AMR CRIPPLED MAIN GUN BARREL — CANNON BROKEN!'
+                : '⚠️ AMR DAMAGED MAIN GUN BREECH — SLOW RELOAD!';
+          }
         }
-        if (ballistics.is20mmAmr && Math.abs(frontDotAmr) < 0.52 && critRng < 0.55) {
-          vehicle.subsystems.tracks = 'DAMAGED';
-        }
+
         if (ballistics.is20mmAmr && hitRearEngineDeck) {
           amount = Math.min(34, Math.max(22, Math.round(amount * 0.22)));
-          vehicle.subsystems.engine = 'SMOKING';
-          vehicle.lastHitDesc = '🔥 20MM AMR PENETRATED MBT REAR ENGINE LOUVERS!';
+          vehicle.lastHitDesc = amrCritMsg || '🔥 20MM AMR PENETRATED MBT REAR ENGINE LOUVERS!';
+          if (onAwardXp) onAwardXp(30, vehicle.lastHitDesc);
         } else {
           vehicle.lastArmorRicochet = true;
           vehicle.lastHitDesc =
-            vehicle.lastSubsystemCrit === 'OPTICS'
-              ? '🔭 AMR SHATTERED TANK CITV / THERMAL OPTIC (0 HULL DMG — TANK BLINDED 16S)!'
-              : vehicle.subsystems.tracks === 'DAMAGED'
-              ? '⚙️ 20MM AMR DAMAGED TANK TRACK PIN (0 HULL DMG — MOBILITY DEGRADED)!'
-              : '🛡️ MBT COMPOSITE ARMOR STOPPED AMR ROUND (AIM AT OPTICS OR REAR LOUVERS!)';
-          if (vehicle.lastSubsystemCrit === 'OPTICS' && onAwardXp) {
-            onAwardXp(30, '🔭 ANTI-MATERIEL CRIT: SHATTERED ENEMY TANK OPTICS!');
+            amrCritMsg || '🛡️ MBT COMPOSITE ARMOR STOPPED AMR ROUND (AIM AT TRACKS, TURRET, GUN OR REAR!)';
+          if (amrCritMsg && onAwardXp) {
+            onAwardXp(30, `🎯 AMR CRIT: ${amrCritMsg}`);
           }
           if (vehicle.driver && typeof vehicle.driver.notifyVehicleHit === 'function') {
             vehicle.driver.notifyVehicleHit(0, attackerName, vehicle.lastHitDesc, attackerPos);
@@ -3999,8 +4047,13 @@ export class VehicleManager {
               Math.round((vehicle.armorZones.rear ?? 100) - (amount / Math.max(1, vehicle.maxHp)) * 165)
             );
             if (amount >= 75 || vehicle.armorZones.rear < 55) {
-              vehicle.subsystems.engine =
-                vehicle.hp - amount < vehicle.maxHp * 0.35 ? 'CRITICAL' : 'SMOKING';
+              if (vehicle.hp - amount < vehicle.maxHp * 0.35) {
+                vehicle.subsystems.engine = 'CRITICAL';
+                armorNote += ' • ENGINE CRITICAL';
+              } else {
+                vehicle.subsystems.engine = 'FUEL_LEAK';
+                armorNote += ' • ⛽ FUEL LEAK!';
+              }
             }
           } else {
             hitZone = rightDot >= 0 ? 'RIGHT' : 'LEFT';
@@ -4021,11 +4074,28 @@ export class VehicleManager {
               Math.round((vehicle.armorZones[sideKey] ?? 100) - (amount / Math.max(1, vehicle.maxHp)) * 145)
             );
             if (amount >= 105 || vehicle.armorZones[sideKey] < 45) {
-              vehicle.subsystems.tracks = 'DAMAGED';
-              armorNote += ' • TRACK MOBILITY DEGRADED';
+              vehicle.subsystems.tracks =
+                vehicle.subsystems.tracks === 'DAMAGED' || amount >= 260 ? 'BROKEN' : 'DAMAGED';
+              armorNote +=
+                vehicle.subsystems.tracks === 'BROKEN'
+                  ? ' • ⛓️ TRACKS BROKEN'
+                  : ' • ⚙️ TRACKS DAMAGED';
             }
             if (amount >= 145 || vehicle.hp - amount < vehicle.maxHp * 0.42) {
-              vehicle.subsystems.turret = 'DAMAGED';
+              vehicle.subsystems.turret =
+                vehicle.subsystems.turret === 'DAMAGED' || amount >= 280 ? 'JAMMED' : 'DAMAGED';
+              armorNote +=
+                vehicle.subsystems.turret === 'JAMMED'
+                  ? ' • 🔧 TURRET JAMMED'
+                  : ' • TURRET SLOW';
+            }
+            if (amount >= 190 && critRng < 0.35) {
+              vehicle.subsystems.mainGun =
+                vehicle.subsystems.mainGun === 'DAMAGED' || amount >= 310 ? 'BROKEN' : 'DAMAGED';
+              armorNote +=
+                vehicle.subsystems.mainGun === 'BROKEN'
+                  ? ' • 💥 MAIN GUN BROKEN'
+                  : ' • GUN BREECH DMG';
             }
           }
         }
@@ -5127,7 +5197,8 @@ export class VehicleManager {
           v.hullIntegrityPct = 100;
           v.armorZones = { front: 100, left: 100, right: 100, rear: 100 };
           v.eraBlocksIntact = v.maxEraBlocks || 0;
-          v.subsystems = { tracks: 'OK', turret: 'OK', engine: 'OK', optics: 'OK' };
+          v.subsystems = { tracks: 'OK', turret: 'OK', mainGun: 'OK', engine: 'OK', optics: 'OK' };
+    v.fuelPct = 100;
           v.lastHitZone = 'FRONT';
           v.lastHitDesc = '';
           v.climbOffsetY = 0;
@@ -6700,45 +6771,49 @@ export class VehicleManager {
           const targetSurfaceY = baseGroundY + v.climbOffsetY;
 
           if (v.type === 'bike' || v.type === 'atv') {
-            // Real vertical gravity + hill-crest airtime + damped suspension compression for bikes & ATVs!
+            // True Newtonian vertical physics for bikes & ATVs:
+            // Riding off a flat cliff lip OR cresting a hill at speed launches into a real parabolic arc!
             const safeDt = Math.max(0.004, Math.min(0.05, dt));
+            const gravityMs2 = 16.5;
+            const absBikeSpd = Math.abs(v.forwardSpeed || 0);
             const slopeVertVel = (targetSurfaceY - prevGroundY) / safeDt;
             if (typeof v._vertVel !== 'number') v._vertVel = 0;
-            if (v._isAirborne || (v.pos.y > targetSurfaceY + 0.14 && Math.abs(v.forwardSpeed || 0) > 6.5)) {
-              v._vertVel -= 18.5 * safeDt;
+
+            if (v._isAirborne) {
+              v._vertVel -= gravityMs2 * safeDt;
               const nextY = v.pos.y + v._vertVel * safeDt;
               if (nextY <= targetSurfaceY) {
                 const impactVy = Math.abs(v._vertVel);
                 v.pos.y = targetSurfaceY;
                 v._vertVel = 0;
                 v._isAirborne = false;
-                if (impactVy > 3.5) {
-                  v._suspCompression = Math.min(0.28, impactVy * 0.025);
+                if (impactVy > 2.8) {
+                  v._suspCompression = Math.min(0.32, impactVy * 0.028);
                   if (v.driver === player && player?.addShake) {
-                    player.addShake(Math.min(0.32, impactVy * 0.022));
+                    player.addShake(Math.min(0.36, impactVy * 0.024));
                   }
                 }
               } else {
                 v.pos.y = nextY;
-                v._isAirborne = true;
               }
             } else {
-              // Cresting a ridge at speed: if ground drops away faster than gravity, launch smoothly into airtime!
-              const prevSlopeVy = v._lastSlopeVy || 0;
-              if (
-                Math.abs(v.forwardSpeed || 0) > 9.0 &&
-                prevSlopeVy > 1.4 &&
-                slopeVertVel < prevSlopeVy - 2.6
-              ) {
-                v._vertVel = Math.min(7.5, prevSlopeVy * 0.85);
+              // Predict ballistic height if terrain drops away faster than gravity can pull the bike down
+              const launchVy = THREE.MathUtils.clamp(v._vertVel, -0.8, 10.5);
+              const nextBallisticVy = launchVy - gravityMs2 * safeDt;
+              const predictedY = prevGroundY + nextBallisticVy * safeDt;
+              const dropGap = predictedY - targetSurfaceY;
+              if (absBikeSpd > 5.0 && dropGap > 0.03) {
+                // Launched off a cliff lip or hill crest!
+                v._vertVel = nextBallisticVy;
+                v.pos.y = predictedY;
                 v._isAirborne = true;
-                v.pos.y = Math.max(targetSurfaceY, prevGroundY + v._vertVel * safeDt);
               } else {
                 v.pos.y = targetSurfaceY;
-                v._vertVel = 0;
                 v._isAirborne = false;
+                // Track terrain slope vertical velocity smoothly so hill crests carry true upward momentum
+                const clampedSlopeVy = THREE.MathUtils.clamp(slopeVertVel, -2.5, 10.5);
+                v._vertVel = THREE.MathUtils.lerp(v._vertVel, clampedSlopeVy, Math.min(1, safeDt * 18));
               }
-              v._lastSlopeVy = THREE.MathUtils.lerp(prevSlopeVy, slopeVertVel, Math.min(1, safeDt * 10));
             }
             if ((v._suspCompression || 0) > 0.002) {
               v._suspCompression = THREE.MathUtils.lerp(v._suspCompression, 0, Math.min(1, safeDt * 8.5));
@@ -6946,6 +7021,17 @@ export class VehicleManager {
       if (v.amrEngineSeizedTimer > 0) {
         v.amrEngineSeizedTimer = Math.max(0, v.amrEngineSeizedTimer - dt);
         v.forwardSpeed = (v.forwardSpeed || 0) * Math.max(0.2, 1 - dt * 4.5);
+      }
+      if (v.subsystems?.engine === 'FUEL_LEAK' && !v.dead) {
+        if (typeof v.fuelPct !== 'number') v.fuelPct = 100;
+        v.fuelPct = Math.max(0, v.fuelPct - 3.5 * dt);
+        v._fuelLeakSmokeTimer = (v._fuelLeakSmokeTimer || 0) - dt;
+        if (v._fuelLeakSmokeTimer <= 0 && this.world?.spawnDebris) {
+          v._fuelLeakSmokeTimer = 0.28;
+          const rearX = v.pos.x + Math.sin(v.yaw || 0) * 2.2;
+          const rearZ = v.pos.z + Math.cos(v.yaw || 0) * 2.2;
+          this.world.spawnDebris(tmpVec3(rearX, v.pos.y + 0.9, rearZ), COLOR_SMOKE_DARK, 2);
+        }
       }
       if (v.amrEngineFireTimer > 0 && !v.dead) {
         const prevFire = v.amrEngineFireTimer;

@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=156';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=156';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=156';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=156';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=156';
-import { events } from '../events.js?v=156';
+import { sound } from '../audio.js?v=157';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=157';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=157';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=157';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=157';
+import { events } from '../events.js?v=157';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=156';
+} from '../core/StateMachines.js?v=157';
 
 function markShared(asset) {
   if (asset) {
@@ -2198,8 +2198,11 @@ export const VehicleControlMethods = {
       return;
     }
 
-    // Passive Hull Self-Repair (Armor Crewman: +22 HP/s, Standard: +6 HP/s) & Active Trophy APS Interception
-    const regenRate = v.passiveRegenPerSec || (this.role === 'armor' ? 22 : 6);
+    // Passive Hull Self-Repair (Armor Crewman: +16 HP/s, Standard: +4 HP/s) & Active Trophy APS Interception
+    // Note: Broken subsystems (tracks, turret, mainGun, fuel leak, optics) do NOT auto-vanish at high HP —
+    // Tank Crew / Engineers must actively repair them via [Hold R / H] inside or [F / Wrench] outside!
+    const isTankCrewOrEng = this.role === 'armor' || this.role === 'engineer';
+    const regenRate = v.passiveRegenPerSec || (this.role === 'armor' ? 16 : 4);
     if (v.hp < v.maxHp) {
       v.hp = Math.min(v.maxHp, v.hp + regenRate * dt);
     }
@@ -2211,10 +2214,83 @@ export const VehicleControlMethods = {
       v.armorZones.right = Math.min(100, (v.armorZones.right ?? 100) + zoneRegen);
       v.armorZones.rear = Math.min(100, (v.armorZones.rear ?? 100) + zoneRegen);
     }
-    if (v.subsystems && (v.hullIntegrityPct >= 68 || (v.flareActiveTimer || 0) > 0)) {
-      v.subsystems.tracks = 'OK';
-      v.subsystems.turret = 'OK';
-      v.subsystems.engine = v.hullIntegrityPct < 35 ? 'CRITICAL' : v.hullIntegrityPct < 65 ? 'SMOKING' : 'OK';
+
+    // Active Tank Crew / Engineer In-Vehicle Field Repair (`Hold [R]` or `Hold [H]` when slowed < 3.0 m/s!)
+    const subObj = v.subsystems || null;
+    const hasBrokenSub = Boolean(
+      subObj &&
+        ((subObj.mainGun && subObj.mainGun !== 'OK') ||
+          (subObj.turret && subObj.turret !== 'OK') ||
+          (subObj.engine && subObj.engine !== 'OK') ||
+          (subObj.tracks && subObj.tracks !== 'OK') ||
+          (subObj.optics && subObj.optics !== 'OK') ||
+          (typeof v.fuelPct === 'number' && v.fuelPct < 99))
+    );
+    const wantsCrewRepair =
+      !v.isAircraft &&
+      !v.isEmplacement &&
+      Boolean(this.keys['KeyR'] || this.keys['KeyH']) &&
+      Math.abs(v.forwardSpeed || 0) < 3.2 &&
+      (hasBrokenSub || v.hp < v.maxHp * 0.99);
+
+    if (wantsCrewRepair) {
+      const repairTimePerPart = isTankCrewOrEng ? 2.2 : 4.8;
+      const crewHpPerSec = isTankCrewOrEng ? 75 : 32;
+      v.hp = Math.min(v.maxHp, v.hp + crewHpPerSec * dt);
+      let repairTargetKey = null;
+      let repairTargetLabel = 'HULL ARMOR';
+      if (subObj) {
+        if (subObj.mainGun && subObj.mainGun !== 'OK') {
+          repairTargetKey = 'mainGun';
+          repairTargetLabel = 'MAIN GUN';
+        } else if (subObj.turret && subObj.turret !== 'OK') {
+          repairTargetKey = 'turret';
+          repairTargetLabel = 'TURRET RING';
+        } else if (subObj.engine && subObj.engine !== 'OK') {
+          repairTargetKey = 'engine';
+          repairTargetLabel = subObj.engine === 'FUEL_LEAK' ? 'FUEL LEAK' : 'ENGINE';
+        } else if (subObj.tracks && subObj.tracks !== 'OK') {
+          repairTargetKey = 'tracks';
+          repairTargetLabel = 'TRACKS';
+        } else if (subObj.optics && subObj.optics !== 'OK') {
+          repairTargetKey = 'optics';
+          repairTargetLabel = 'OPTICS';
+        }
+      }
+      v._crewRepairActive = true;
+      v._crewRepairTarget = repairTargetLabel;
+      if (repairTargetKey) {
+        v._crewRepairProgress = Math.min(1, (v._crewRepairProgress || 0) + dt / repairTimePerPart);
+        if (v._crewRepairProgress >= 1) {
+          v._crewRepairProgress = 0;
+          subObj[repairTargetKey] = 'OK';
+          if (repairTargetKey === 'engine') {
+            v.amrEngineSeizedTimer = 0;
+            v.fuelPct = Math.max(v.fuelPct ?? 0, 70);
+          } else if (repairTargetKey === 'optics') {
+            v.opticsGlitchTimer = 0;
+          }
+          syncVehicleSubsystemsFSM(v);
+          sound.playReload?.();
+          if (this.onAwardXp) {
+            this.onAwardXp(
+              isTankCrewOrEng ? 35 : 15,
+              `🔧 ${isTankCrewOrEng ? 'TANK CREW' : 'FIELD'} REPAIRED ${repairTargetLabel}!`
+            );
+          }
+        }
+      } else {
+        // Refuel & patch hull once all broken subsystems are fixed
+        if (typeof v.fuelPct === 'number' && v.fuelPct < 100) {
+          v.fuelPct = Math.min(100, v.fuelPct + (isTankCrewOrEng ? 25 : 12) * dt);
+          v._crewRepairTarget = 'FUEL & HULL';
+        }
+        v._crewRepairProgress = Math.min(1, v.hp / Math.max(1, v.maxHp));
+      }
+    } else {
+      v._crewRepairActive = false;
+      v._crewRepairTarget = '';
+      v._crewRepairProgress = Math.max(0, (v._crewRepairProgress || 0) - dt * 0.6);
     }
     if ((v.flareActiveTimer || 0) > 0 && (v.hasTrophyAps || this.role === 'armor') && this.world?.projectiles) {
       for (let i = this.world.projectiles.length - 1; i >= 0; i--) {
@@ -2270,15 +2346,23 @@ export const VehicleControlMethods = {
     const isWheelieBoost = isMotoOrAtv && Boolean(this.keys['Space'] || (v.flareActiveTimer || 0) > 0);
     syncGroundVehicleFSM(v, { wheelieBoost: isWheelieBoost });
 
+    const trackBroken = v.subsystems && v.subsystems.tracks === 'BROKEN';
     const trackDamaged = v.subsystems && v.subsystems.tracks === 'DAMAGED';
     const engineCritical = v.subsystems && v.subsystems.engine === 'CRITICAL';
+    const engineFuelLeak = v.subsystems && v.subsystems.engine === 'FUEL_LEAK';
+    const engineSmoking = v.subsystems && v.subsystems.engine === 'SMOKING';
+    const fuelEmpty = typeof v.fuelPct === 'number' && v.fuelPct <= 0.05;
     const amrEngineSeized = (v.amrEngineSeizedTimer || 0) > 0;
+    const turretJammed = v.subsystems && v.subsystems.turret === 'JAMMED';
     const turretDamaged = v.subsystems && v.subsystems.turret === 'DAMAGED';
-    const subsystemSpeedMult =
-      (trackDamaged ? 0.72 : 1.0) *
-      (engineCritical ? 0.82 : 1.0) *
-      (amrEngineSeized ? 0.25 : 1.0);
-    const subsystemTurnMult = trackDamaged ? 0.75 : 1.0;
+    const mainGunBroken = v.subsystems && v.subsystems.mainGun === 'BROKEN';
+    const mainGunDamaged = v.subsystems && v.subsystems.mainGun === 'DAMAGED';
+    const subsystemSpeedMult = fuelEmpty
+      ? 0.0
+      : (trackBroken ? 0.16 : trackDamaged ? 0.52 : 1.0) *
+        (engineCritical ? 0.35 : engineFuelLeak ? 0.78 : engineSmoking ? 0.85 : 1.0) *
+        (amrEngineSeized ? 0.25 : 1.0);
+    const subsystemTurnMult = fuelEmpty ? 0.0 : trackBroken ? 0.32 : trackDamaged ? 0.62 : 1.0;
 
     const accelRate =
       (v.accelRate || (v.type === 'tank' ? 1.35 : v.type === 'apc' || v.type === 'aa' ? 1.85 : 2.45)) *
@@ -2686,11 +2770,14 @@ export const VehicleControlMethods = {
     this.pitch = THREE.MathUtils.clamp(this.pitch, minViewPitch, maxViewPitch);
 
     if (canControlTurret) {
-      if (turretDamaged && (v.type === 'tank' || v.type === 'apc')) {
+      if (turretJammed && (v.type === 'tank' || v.type === 'apc' || v.type === 'aa')) {
+        // Turret ring jammed: cannot turn cannon until repaired!
+        if (typeof v.turretYaw !== 'number') v.turretYaw = this.yaw;
+      } else if (turretDamaged && (v.type === 'tank' || v.type === 'apc' || v.type === 'aa')) {
         let tDiff = this.yaw - (v.turretYaw ?? this.yaw);
         while (tDiff > Math.PI) tDiff -= Math.PI * 2;
         while (tDiff < -Math.PI) tDiff += Math.PI * 2;
-        const maxSlew = 1.45 * dt;
+        const maxSlew = 0.48 * dt;
         v.turretYaw = (v.turretYaw ?? this.yaw) + THREE.MathUtils.clamp(tDiff, -maxSlew, maxSlew);
       } else {
         v.turretYaw = this.yaw;
@@ -2986,6 +3073,15 @@ export const VehicleControlMethods = {
       v.fireCooldown <= 0 &&
       groundPrimaryShotsThisFrame < (isAutoGroundGun ? 4 : 1)
     ) {
+      // Broken Main Gun Breech/Barrel lockout: cannot fire main cannon until repaired (coax MG [Space] still works!)
+      if (mainGunBroken && (v.weaponType === 'tank_cannon' || v.weaponType === 'autocannon')) {
+        v.fireCooldown = 0.65;
+        sound.playDryFire?.();
+        if (this.onAwardXp) {
+          this.onAwardXp(0, '💥 MAIN GUN BROKEN — HOLD [R] TO REPAIR (COAX [SPACE] STILL WORKS)!');
+        }
+        break;
+      }
       groundPrimaryShotsThisFrame++;
       const effectiveRpm =
         v.weaponType === 'aa_autocannon'
@@ -3003,7 +3099,7 @@ export const VehicleControlMethods = {
           : v.weaponType === 'mortar_tube' || v.weaponType === 'trebuchet_boulder'
           ? Math.max(v.rpm || 24, 24)
           : v.rpm || 28;
-      v.maxFireCooldown = 60 / effectiveRpm;
+      v.maxFireCooldown = (60 / effectiveRpm) * (mainGunDamaged ? 1.55 : 1.0);
       const prevGroundDebt =
         isAutoGroundGun && v.fireCooldown < 0
           ? Math.max(-v.maxFireCooldown * 3.0, v.fireCooldown)

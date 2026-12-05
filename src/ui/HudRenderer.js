@@ -1,6 +1,6 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=156';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=156';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=157';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=157';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -2109,20 +2109,28 @@ export const HudRenderer = {
         this.armorBadgeEl.textContent = `RIDER ARMOR: ${Math.ceil(this.player.armor)}/${
           this.player.maxArmor || 45
         } • STEED BARDING: ${horseBarding}/${horseMaxBarding}`;
-      } else if (activeVeh.type === 'tank' || activeVeh.type === 'apc') {
+      } else if (activeVeh.type === 'tank' || activeVeh.type === 'apc' || activeVeh.type === 'aa') {
         const az = activeVeh.armorZones || { front: 100, left: 100, right: 100, rear: 100 };
         const sidePct = Math.round(Math.min(az.left ?? 100, az.right ?? 100));
         const sub = activeVeh.subsystems || {};
-        const subStatus =
-          sub.tracks === 'DAMAGED'
-            ? '⚠️ TRACKS DMG'
-            : sub.engine === 'CRITICAL'
-            ? '🔥 ENG CRIT'
-            : sub.engine === 'SMOKING'
-            ? '💨 ENG SMOKE'
-            : sub.turret === 'DAMAGED'
-            ? '⚠️ TURRET RING'
-            : 'SYS OK';
+        const fuelVal = Math.round(activeVeh.fuelPct ?? 100);
+        const faults = [];
+        if (sub.mainGun === 'BROKEN') faults.push('💥 GUN BROKEN');
+        else if (sub.mainGun === 'DAMAGED') faults.push('⚠️ GUN DMG');
+        if (sub.turret === 'JAMMED') faults.push('🔧 TURRET JAMMED');
+        else if (sub.turret === 'DAMAGED') faults.push('⚙️ TURRET SLOW');
+        if (fuelVal <= 0) faults.push('⛽ NO FUEL');
+        else if (sub.engine === 'FUEL_LEAK') faults.push(`⛽ FUEL LEAK ${fuelVal}%`);
+        else if (sub.engine === 'CRITICAL') faults.push('🔥 ENG CRIT');
+        else if (sub.engine === 'SMOKING') faults.push('💨 ENG SMOKE');
+        if (sub.tracks === 'BROKEN') faults.push('⛓️ TRACKS BROKEN');
+        else if (sub.tracks === 'DAMAGED') faults.push('⚙️ TRACKS SLOW');
+        if (sub.optics && sub.optics !== 'OK') faults.push('🔭 OPTICS');
+        const subStatus = activeVeh._crewRepairActive
+          ? `🔧 FIXING ${activeVeh._crewRepairTarget || 'SYS'} ${Math.round((activeVeh._crewRepairProgress || 0) * 100)}%`
+          : faults.length > 0
+          ? `${faults.slice(0, 2).join(' • ')} [HOLD R]`
+          : `SYS OK • FUEL ${fuelVal}%`;
         this.armorBadgeEl.textContent = `HULL ${Math.round(hullPct)}% • F:${Math.round(
           az.front ?? 100
         )}% S:${sidePct}% R:${Math.round(az.rear ?? 100)}% • ${subStatus}`;
@@ -4584,9 +4592,23 @@ export const HudRenderer = {
       } else if (v.type === 'trebuchet' || v.type === 'emplace_mortar') {
         const rng = Math.round(this.player?.mortarRangeM || 200);
         topTxt = `🎯 IMPACT ARC ${rng}M`;
-      } else if (v.type === 'tank' || v.type === 'apc') {
-        if (v.subsystems?.optics && v.subsystems.optics !== 'OK') {
-          botTxt = '🔭 OPTICS CRACKED — REPAIR [F]/[T]';
+      } else if (v.type === 'tank' || v.type === 'apc' || v.type === 'aa') {
+        const sub = v.subsystems || {};
+        const fuelVal = Math.round(v.fuelPct ?? 100);
+        if (v._crewRepairActive) {
+          botTxt = `🔧 CREW REPAIRING ${v._crewRepairTarget || 'SUBSYSTEM'} (${Math.round((v._crewRepairProgress || 0) * 100)}%) — HOLD [R]`;
+        } else if (sub.mainGun === 'BROKEN') {
+          botTxt = '💥 MAIN GUN BROKEN — HOLD [R] TO REPAIR (COAX [SPACE] OK)';
+        } else if (sub.turret === 'JAMMED') {
+          botTxt = '🔧 TURRET RING JAMMED — CANNOT TURN CANNON (HOLD [R] REPAIR)';
+        } else if (fuelVal <= 0) {
+          botTxt = '⛽ OUT OF FUEL — ENGINE STALLED (HOLD [R] TO PATCH & REFUEL)';
+        } else if (sub.engine === 'FUEL_LEAK') {
+          botTxt = `⛽ FUEL LEAK (${fuelVal}% LEFT) — HOLD [R] TO PATCH`;
+        } else if (sub.tracks === 'BROKEN') {
+          botTxt = '⛓️ TRACKS BROKEN — LIMP MODE (HOLD [R] TO REPAIR)';
+        } else if (sub.optics && sub.optics !== 'OK') {
+          botTxt = '🔭 OPTICS CRACKED — HOLD [R] OR [F] WRENCH TO REPAIR';
         } else if (v.fireCooldown > 0.05 && v.weaponType === 'tank_cannon') {
           botTxt = `⏳ RELOADING (${v.fireCooldown.toFixed(1)}S)`;
         } else if (v.coaxOverheated) {

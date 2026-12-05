@@ -1,8 +1,8 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=156';
-import { sound } from '../audio.js?v=156';
-import { DISTANCES } from '../config.js?v=156';
-import { events } from '../events.js?v=156';
+import { VOXEL_SIZE } from '../world.js?v=157';
+import { sound } from '../audio.js?v=157';
+import { DISTANCES } from '../config.js?v=157';
+import { events } from '../events.js?v=157';
 
 export const FortificationMethods = {
   getBlueprintName() {
@@ -329,9 +329,11 @@ export const FortificationMethods = {
           (veh.subsystems.optics !== 'OK' ||
             veh.subsystems.tracks !== 'OK' ||
             veh.subsystems.turret !== 'OK' ||
+            (veh.subsystems.mainGun && veh.subsystems.mainGun !== 'OK') ||
             veh.subsystems.engine !== 'OK');
+        const needsFuel = typeof veh.fuelPct === 'number' && veh.fuelPct < 99;
         const hasSensorGlitch = (veh.sensorGlitchTimer || 0) > 0 || (veh.opticsGlitchTimer || 0) > 0;
-        if (veh.hp >= veh.maxHp && !hasDamagedSub && !hasSensorGlitch) continue;
+        if (veh.hp >= veh.maxHp && !hasDamagedSub && !needsFuel && !hasSensorGlitch) continue;
         const d = veh.pos.distanceTo(this.pos);
         if (d < bestDist) {
           bestDist = d;
@@ -348,13 +350,18 @@ export const FortificationMethods = {
         bestVeh.hp = Math.min(bestVeh.maxHp, bestVeh.hp + repairAmt);
         let subRepaired = false;
         if (bestVeh.subsystems) {
-          for (const k of ['optics', 'tracks', 'turret', 'engine']) {
+          for (const k of ['mainGun', 'turret', 'engine', 'tracks', 'optics']) {
             if (bestVeh.subsystems[k] && bestVeh.subsystems[k] !== 'OK') {
               bestVeh.subsystems[k] = 'OK';
               subRepaired = true;
             }
           }
         }
+        if (typeof bestVeh.fuelPct === 'number' && bestVeh.fuelPct < 100) {
+          bestVeh.fuelPct = 100;
+          subRepaired = true;
+        }
+        bestVeh.amrEngineSeizedTimer = 0;
         if ((bestVeh.sensorGlitchTimer || 0) > 0 || (bestVeh.opticsGlitchTimer || 0) > 0) {
           bestVeh.sensorGlitchTimer = 0;
           bestVeh.opticsGlitchTimer = 0;
@@ -365,7 +372,7 @@ export const FortificationMethods = {
         if (this.onAwardXp) {
           this.onAwardXp(
             50,
-            `🔧 REPAIRED ${bestVeh.name}${subRepaired ? ' + OPTICS/SENSORS RESTORED' : ''} (${Math.round(bestVeh.hp)}/${bestVeh.maxHp} HP)`
+            `🔧 REPAIRED ${bestVeh.name}${subRepaired ? ' + SUBSYSTEMS & FUEL RESTORED' : ''} (${Math.round(bestVeh.hp)}/${bestVeh.maxHp} HP)`
           );
         }
         if (!fromInteractKey) return 1;

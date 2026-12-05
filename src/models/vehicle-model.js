@@ -10,18 +10,18 @@ import {
   buildHumveeModel,
   buildApcModel,
   buildSpaagModel
-} from './armor-models.js?v=156';
+} from './armor-models.js?v=157';
 import {
   buildCasAircraftWingAndTail,
   buildBomberAircraftWingAndTail,
   buildEmplacementModel,
   buildDinoMountModel
-} from './air-emplacement-models.js?v=156';
+} from './air-emplacement-models.js?v=157';
 import {
   buildHelicopterModel,
   buildTroopTruckModel,
   syncVehicleOccupantMeshes
-} from './heli-truck-models.js?v=156';
+} from './heli-truck-models.js?v=157';
 
 export { syncVehicleOccupantMeshes };
 
@@ -77,7 +77,7 @@ export function syncMotoWheeliePose(v, world = null) {
     v.mesh.rotation.set(0, yaw, roll, 'YXZ');
 
     let slopeDeltaY = 0;
-    if (world && typeof world.getGroundHeightAt === 'function' && v.pos) {
+    if (!v._isAirborne && world && typeof world.getGroundHeightAt === 'function' && v.pos) {
       const rearWorldX = v.pos.x + Math.sin(yaw) * rearAxleZ;
       const rearWorldZ = v.pos.z + Math.cos(yaw) * rearAxleZ;
       const rearGroundY = world.getGroundHeightAt(rearWorldX, rearWorldZ) + (v.climbOffsetY || 0);
