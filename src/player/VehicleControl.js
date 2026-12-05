@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=155';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=155';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=155';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=155';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=155';
-import { events } from '../events.js?v=155';
+import { sound } from '../audio.js?v=156';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=156';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=156';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=156';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=156';
+import { events } from '../events.js?v=156';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=155';
+} from '../core/StateMachines.js?v=156';
 
 function markShared(asset) {
   if (asset) {
@@ -2535,6 +2535,7 @@ export const VehicleControlMethods = {
       isWarhorse;
 
     if (!v.isEmplacement) {
+      v._steerInput = steer;
       // Realistic Ackermann / Tracked Skid-Steer + Angular Yaw Inertia (turning takes physical time to spool & settle!):
       // - Tanks & SPAAGs can neutral-pivot on the spot (R = 0m at 0 km/h) via cross-drive tracks!
       // - Wheeled APCs (R_min = 8.8m) & Humvees/Tigrs (R_min = 7.5m) require rolling motion and obey lateral G-limits at top speed!

@@ -10,18 +10,18 @@ import {
   buildHumveeModel,
   buildApcModel,
   buildSpaagModel
-} from './armor-models.js?v=155';
+} from './armor-models.js?v=156';
 import {
   buildCasAircraftWingAndTail,
   buildBomberAircraftWingAndTail,
   buildEmplacementModel,
   buildDinoMountModel
-} from './air-emplacement-models.js?v=155';
+} from './air-emplacement-models.js?v=156';
 import {
   buildHelicopterModel,
   buildTroopTruckModel,
   syncVehicleOccupantMeshes
-} from './heli-truck-models.js?v=155';
+} from './heli-truck-models.js?v=156';
 
 export { syncVehicleOccupantMeshes };
 
@@ -2476,22 +2476,27 @@ export function createVehicleMesh(cfg) {
           ? primaryMat
           : accentMat;
 
+      const barY = (isSport ? 1.08 : isMilitaryAdv ? 1.29 : 1.25) * scale;
+      const barZ = (isSport ? -0.52 : -0.48) * scale;
+      const barHalfW = (isSport ? 0.34 : 0.39) * scale;
+
+      // Unified Front Steering Assembly Pivot (Handlebars + Grips + Levers + Dash + USD Forks + Front Wheel!)
+      const frontSteerPivot = new THREE.Group();
+      frontSteerPivot.name = 'frontSteerPivot';
+      frontSteerPivot.position.set(0, barY, barZ);
+      const steerInner = new THREE.Group();
+      steerInner.name = 'steerInner';
+      steerInner.position.set(0, -barY, -barZ);
+      frontSteerPivot.add(steerInner);
+      group.add(frontSteerPivot);
+      group.userData.frontSteerPivot = frontSteerPivot;
+
       // 1. Front (-Z) & Rear (+Z) Multi-Spoke Wheels, Drilled Wave Rotors & Rear Sprocket
       for (const isRear of [false, true]) {
         const wz = isRear ? wheelbaseHalf : -wheelbaseHalf;
         const wWidth = isRear ? rearWheelWidth : frontWheelWidth;
         const wheelPivot = new THREE.Group();
-        let steerMount = null;
-        if (!isRear) {
-          steerMount = new THREE.Group();
-          steerMount.name = 'frontSteerPivot';
-          steerMount.position.set(0, wheelRadius, wz);
-          wheelPivot.position.set(0, 0, 0);
-          steerMount.add(wheelPivot);
-          group.userData.frontSteerPivot = steerMount;
-        } else {
-          wheelPivot.position.set(0, wheelRadius, wz);
-        }
+        wheelPivot.position.set(0, wheelRadius, wz);
 
         if (isSport) {
           const tire = new THREE.Mesh(
@@ -2564,8 +2569,8 @@ export function createVehicleMesh(cfg) {
           wheelPivot.add(sprocket);
         }
 
-        if (steerMount) {
-          group.add(steerMount);
+        if (!isRear) {
+          steerInner.add(wheelPivot);
         } else {
           group.add(wheelPivot);
         }
@@ -2592,9 +2597,6 @@ export function createVehicleMesh(cfg) {
       group.add(kickstandPivot);
       group.userData.kickstandPivot = kickstandPivot;
 
-      const barY = (isSport ? 1.08 : isMilitaryAdv ? 1.29 : 1.25) * scale;
-      const barZ = (isSport ? -0.52 : -0.48) * scale;
-      const barHalfW = (isSport ? 0.34 : 0.39) * scale;
       const variantTag = `${sub}_${isSport ? 'sp' : isMilitaryAdv ? 'adv' : isMilitaryRecon ? 'mil' : 'mx'}_${isElectric ? 'ev' : isTwoStroke ? '2t' : '4t'}_${isAwdMoto ? 'awd' : '2wd'}_${scale.toFixed(2)}`;
 
       // 2. Inverted USD Forks, Gullwing Swingarm, Perimeter Frame, Engine/Headers & Levers (chromeMat / goldForkMat)
@@ -2614,29 +2616,17 @@ export function createVehicleMesh(cfg) {
         );
         upperFork.position.set(sx, 0.89 * scale, -0.61 * scale);
         upperFork.rotation.x = 0.36;
-        group.add(upperFork);
+        steerInner.add(upperFork);
       }
 
+      // Steerable Front Fork Sliders, Brake/Clutch Levers, Handlebar Tube, Grips, Handguards & TFT Dash
       _addVehMerged(
-        group,
-        `bike:v2:chrome:${variantTag}`,
+        steerInner,
+        `bike:v2:steerChrome:${variantTag}`,
         chromeMat,
         (p) => {
           for (const sx of [-0.125 * scale, 0.125 * scale]) {
-            // Lower fork stanchion sliders + axle pinch lugs
             p.push(_vPart(_getCachedCylGeo(0.027 * scale, 0.025 * scale, 0.48 * scale, 10), sx, 0.52 * scale, -0.76 * scale, 0.36, 0, 0));
-            // Gullwing braced rear swingarm + upper triangulated brace + rear axle block
-            p.push(_vPart(_getCachedBoxGeo(0.044 * scale, 0.088 * scale, 0.76 * scale), sx, 0.42 * scale, 0.53 * scale, -0.09, 0, 0));
-            p.push(_vPart(_getCachedBoxGeo(0.036 * scale, 0.055 * scale, 0.48 * scale), sx, 0.5 * scale, 0.44 * scale, -0.26, 0, 0));
-            // Serrated rider footpegs + passenger pillion pegs + brake/clutch levers
-            p.push(
-              _vPart(
-                _getCachedBoxGeo(0.13 * scale, 0.028 * scale, 0.055 * scale),
-                sx > 0 ? 0.21 * scale : -0.21 * scale,
-                (isSport ? 0.52 : 0.44) * scale,
-                (isSport ? 0.22 : 0.08) * scale
-              )
-            );
             p.push(
               _vPart(
                 _getCachedBoxGeo(0.12 * scale, 0.02 * scale, 0.03 * scale),
@@ -2648,13 +2638,69 @@ export function createVehicleMesh(cfg) {
                 0
               )
             );
-            // CHRISTINI II AWD 450 telescopic front-wheel-drive shafts!
             if (isAwdMoto) {
               p.push(_vPart(_getCachedCylGeo(0.014 * scale, 0.014 * scale, 0.72 * scale, 8), sx * 0.78, 0.72 * scale, -0.66 * scale, 0.36, 0, 0));
             }
           }
-          // Steering stem nut + progressive rear shock linkage
           p.push(_vPart(_getCachedCylGeo(0.024 * scale, 0.024 * scale, 0.04 * scale, 8), 0, 1.1 * scale, -0.5 * scale, 0.36, 0, 0));
+        },
+        true,
+        false
+      );
+      const handlebarTube = new THREE.Mesh(
+        _getCachedCylGeo(0.02 * scale, 0.02 * scale, barHalfW * 2, 8, Math.PI / 2),
+        darkMat
+      );
+      handlebarTube.position.set(0, barY, barZ);
+      steerInner.add(handlebarTube);
+      _addVehMerged(
+        steerInner,
+        `bike:v2:steerPrimary:${variantTag}`,
+        primaryMat,
+        (p) => {
+          for (const s of [-1, 1]) {
+            p.push(_vPart(_getCachedCylGeo(0.029 * scale, 0.029 * scale, 0.14 * scale, 8, Math.PI / 2), s * barHalfW, barY, barZ));
+            if (isMilitaryAdv) {
+              p.push(_vPart(_getCachedBoxGeo(0.16 * scale, 0.09 * scale, 0.07 * scale), s * (barHalfW - 0.04 * scale), barY, barZ - 0.07 * scale));
+            } else if (!isSport && isMilitaryRecon) {
+              p.push(_vPart(_getCachedBoxGeo(0.15 * scale, 0.085 * scale, 0.065 * scale), s * (barHalfW - 0.04 * scale), barY, barZ - 0.07 * scale));
+            }
+          }
+          if (!isSport && !isMilitaryAdv) {
+            p.push(_vPart(_getCachedBoxGeo(0.18 * scale, 0.05 * scale, 0.54 * scale), 0, 0.87 * scale, -0.82 * scale, 0.2, 0, 0));
+          }
+        },
+        false,
+        false
+      );
+      const tftDashMesh = new THREE.Mesh(
+        _getCachedBoxGeo(0.15 * scale, 0.03 * scale, 0.09 * scale),
+        ledHeadMat
+      );
+      tftDashMesh.position.set(0, barY + 0.04 * scale, barZ - 0.04 * scale);
+      tftDashMesh.rotation.x = -0.35;
+      steerInner.add(tftDashMesh);
+
+      _addVehMerged(
+        group,
+        `bike:v2:chrome:${variantTag}`,
+        chromeMat,
+        (p) => {
+          for (const sx of [-0.125 * scale, 0.125 * scale]) {
+            // Gullwing braced rear swingarm + upper triangulated brace + rear axle block
+            p.push(_vPart(_getCachedBoxGeo(0.044 * scale, 0.088 * scale, 0.76 * scale), sx, 0.42 * scale, 0.53 * scale, -0.09, 0, 0));
+            p.push(_vPart(_getCachedBoxGeo(0.036 * scale, 0.055 * scale, 0.48 * scale), sx, 0.5 * scale, 0.44 * scale, -0.26, 0, 0));
+            // Serrated rider footpegs + passenger pillion pegs
+            p.push(
+              _vPart(
+                _getCachedBoxGeo(0.13 * scale, 0.028 * scale, 0.055 * scale),
+                sx > 0 ? 0.21 * scale : -0.21 * scale,
+                (isSport ? 0.52 : 0.44) * scale,
+                (isSport ? 0.22 : 0.08) * scale
+              )
+            );
+          }
+          // Progressive rear shock linkage
           p.push(_vPart(_getCachedBoxGeo(0.14 * scale, 0.06 * scale, 0.18 * scale), 0, 0.38 * scale, 0.26 * scale, -0.2, 0, 0));
 
           if (!isElectric) {
@@ -2775,10 +2821,6 @@ export function createVehicleMesh(cfg) {
           // Multi-faceted sculpted fuel tank with knee cutouts + upper spine
           p.push(_vPart(_getCachedBoxGeo((isSport ? 0.46 : isMilitaryAdv ? 0.42 : 0.34) * scale, 0.24 * scale, 0.42 * scale), 0, 1.02 * scale, -0.22 * scale, -0.12, 0, 0));
           p.push(_vPart(_getCachedBoxGeo((isSport ? 0.34 : 0.26) * scale, 0.22 * scale, 0.32 * scale), 0, 0.97 * scale, 0.04 * scale, -0.18, 0, 0));
-          // Grips
-          for (const s of [-1, 1]) {
-            p.push(_vPart(_getCachedCylGeo(0.029 * scale, 0.029 * scale, 0.14 * scale, 8, Math.PI / 2), s * barHalfW, barY, barZ));
-          }
 
           if (isSport) {
             // Multi-layered Supersport shark-nose fairing + sculpted side fairings + stepped aero tail
@@ -2797,18 +2839,13 @@ export function createVehicleMesh(cfg) {
             p.push(_vPart(_getCachedBoxGeo(0.22 * scale, 0.06 * scale, 0.48 * scale), 0, 0.88 * scale, -0.82 * scale, 0.2, 0, 0));
             for (const s of [-1, 1]) {
               p.push(_vPart(_getCachedBoxGeo(0.055 * scale, 0.32 * scale, 0.56 * scale), s * 0.21 * scale, 0.94 * scale, -0.36 * scale, 0.18, s * -0.1, 0));
-              p.push(_vPart(_getCachedBoxGeo(0.16 * scale, 0.09 * scale, 0.07 * scale), s * (barHalfW - 0.04 * scale), barY, barZ - 0.07 * scale));
             }
             p.push(_vPart(_getCachedBoxGeo(0.24 * scale, 0.12 * scale, 0.62 * scale), 0, 1.02 * scale, 0.68 * scale, 0.18, 0, 0));
           } else {
-            // Motocross / Military Recon Enduro high front fender + swept radiator wings + sharp rear fender
-            p.push(_vPart(_getCachedBoxGeo(0.18 * scale, 0.05 * scale, 0.54 * scale), 0, 0.87 * scale, -0.82 * scale, 0.2, 0, 0));
+            // Motocross / Military Recon Enduro swept radiator wings + sharp rear fender (front fender is on steerInner)
             p.push(_vPart(_getCachedBoxGeo(0.21 * scale, 0.11 * scale, 0.64 * scale), 0, 1.03 * scale, 0.7 * scale, 0.24, 0, 0));
             for (const s of [-1, 1]) {
               p.push(_vPart(_getCachedBoxGeo(0.045 * scale, 0.28 * scale, 0.52 * scale), s * 0.19 * scale, 0.9 * scale, -0.28 * scale, 0.25, s * -0.12, 0));
-              if (isMilitaryRecon) {
-                p.push(_vPart(_getCachedBoxGeo(0.15 * scale, 0.085 * scale, 0.065 * scale), s * (barHalfW - 0.04 * scale), barY, barZ - 0.07 * scale));
-              }
             }
           }
         },
@@ -2828,9 +2865,8 @@ export function createVehicleMesh(cfg) {
         `bike:v2:saddleBars:${variantTag}`,
         saddleMat,
         (p) => {
-          // Contoured ribbed motorcycle saddle + rear tire mud-hugger + handlebars + master cylinder
+          // Contoured ribbed motorcycle saddle + rear tire mud-hugger (handlebars are on steerInner!)
           p.push(_vPart(_getCachedBoxGeo(0.26 * scale, 0.12 * scale, 0.68 * scale), 0, 0.97 * scale, 0.32 * scale, 0.08, 0, 0));
-          p.push(_vPart(_getCachedCylGeo(0.02 * scale, 0.02 * scale, barHalfW * 2, 8, Math.PI / 2), 0, barY, barZ));
           p.push(_vPart(_getCachedBoxGeo(0.18 * scale, 0.035 * scale, 0.34 * scale), 0, 0.64 * scale, 0.58 * scale, 0.48, 0, 0));
           if (isSport) {
             p.push(_vPart(_getCachedBoxGeo(0.14 * scale, 0.09 * scale, 0.12 * scale), 0, 0.92 * scale, -0.92 * scale));
@@ -2959,13 +2995,12 @@ export function createVehicleMesh(cfg) {
         group.add(windscreen);
       }
 
-      // Headlights, TFT Cockpit Dash & Rear LED Tail Light
+      // Headlights & Rear LED Tail Light (TFT Cockpit Dash is mounted on steerable handlebars!)
       _addVehMerged(
         group,
         `bike:v2:headlights:${isSport ? 'sp' : isMilitaryAdv ? 'adv' : 'mx'}_${scale.toFixed(2)}`,
         ledHeadMat,
         (p) => {
-          p.push(_vPart(_getCachedBoxGeo(0.15 * scale, 0.03 * scale, 0.09 * scale), 0, barY + 0.04 * scale, barZ - 0.04 * scale, -0.35, 0, 0));
           if (isSport) {
             for (const s of [-1, 1]) {
               p.push(_vPart(_getCachedBoxGeo(0.15 * scale, 0.075 * scale, 0.06 * scale), s * 0.14 * scale, 0.88 * scale, -0.91 * scale, 0, 0, s * -0.18));

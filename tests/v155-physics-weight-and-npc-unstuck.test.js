@@ -1,11 +1,11 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { SightlineMethods } from '../src/bots/SightlineSystem.js?v=155';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=155';
-import { createVehicleMesh } from '../src/models/vehicle-model.js?v=155';
-import { SHARED_ACCESSORY_MAT } from '../src/models/soldier-accessories.js?v=155';
-import { createSoldierMesh } from '../src/models/soldier-model.js?v=155';
+import { SightlineMethods } from '../src/bots/SightlineSystem.js?v=156';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=156';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=156';
+import { SHARED_ACCESSORY_MAT } from '../src/models/soldier-accessories.js?v=156';
+import { createSoldierMesh } from '../src/models/soldier-model.js?v=156';
 
 describe('v155: Physics Weight/Inertia & NPC Obstacle Awareness', () => {
   test('isPointBlocked detects static structures (towers/fences/hangars) and ignores non-solid props', () => {

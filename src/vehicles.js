@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=155';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=155';
+import { sound } from './audio.js?v=156';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=156';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=155';
+} from './assets/vehicle-defs.js?v=156';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=155';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=155';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=155';
-import { events, makeEventBridge } from './events.js?v=155';
+} from './models/vehicle-model.js?v=156';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=156';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=156';
+import { events, makeEventBridge } from './events.js?v=156';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=155';
+} from './core/StateMachines.js?v=156';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -6845,19 +6845,21 @@ export class VehicleManager {
             Math.min(1, dt * 5.2)
           );
         }
-        // Steer front wheel smoothly with turning rate (and turn into the lean when parked on kickstand!)
+        // Steer handlebars, forks & front wheel smoothly with steer input / yaw rate (and turn into the lean when parked!)
         const frontSteerPivot = v.mesh?.userData?.frontSteerPivot;
         if (frontSteerPivot) {
           const absSpdB = Math.abs(v.forwardSpeed || 0);
-          const spdSteerFade = THREE.MathUtils.clamp(1.0 - absSpdB / 46.0, 0.24, 1.0);
+          const spdSteerFade = THREE.MathUtils.clamp(1.0 - absSpdB / 46.0, 0.28, 1.0);
           const dirSignB = (v.forwardSpeed || 0) < -0.2 ? -1 : 1;
-          const targetSteerAngle = isParkedBike
-            ? 0.30
-            : THREE.MathUtils.clamp((v._yawRate || 0) * 0.28 * spdSteerFade * dirSignB, -0.46, 0.46);
+          const activeSteerCmd =
+            v.driver && typeof v._steerInput === 'number'
+              ? v._steerInput * 0.52 * spdSteerFade
+              : THREE.MathUtils.clamp((v._yawRate || 0) * 0.32 * spdSteerFade * dirSignB, -0.52, 0.52);
+          const targetSteerAngle = isParkedBike ? 0.34 : activeSteerCmd;
           v._frontSteerAngle = THREE.MathUtils.lerp(
             v._frontSteerAngle || 0,
             targetSteerAngle,
-            Math.min(1, dt * 10.0)
+            Math.min(1, dt * 11.0)
           );
           frontSteerPivot.rotation.y = v._frontSteerAngle;
         }
