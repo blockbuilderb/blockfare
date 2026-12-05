@@ -5,11 +5,11 @@
 // ============================================================================
 
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../assets/textures.js?v=154';
-import { WEAPON_DEFS } from '../assets/weapon-defs.js?v=154';
-import { createWeaponViewModel } from './weapon-model.js?v=154';
-import { applySoldierAccessories } from './soldier-accessories.js?v=154';
-export { applySoldierAccessories } from './soldier-accessories.js?v=154';
+import { TEXTURES } from '../assets/textures.js?v=155';
+import { WEAPON_DEFS } from '../assets/weapon-defs.js?v=155';
+import { createWeaponViewModel } from './weapon-model.js?v=155';
+import { applySoldierAccessories } from './soldier-accessories.js?v=155';
+export { applySoldierAccessories } from './soldier-accessories.js?v=155';
 
 export function getDefaultWeaponIdForRole(team = 'US', role = 'ASSAULT') {
   const r = String(role || 'ASSAULT').toUpperCase();
@@ -333,26 +333,26 @@ function getSharedGeometries() {
     const rpgLauncherTube = markShared(new THREE.CylinderGeometry(0.055, 0.065, 1.05, 8));
     const rpgWarheadCone = markShared(new THREE.ConeGeometry(0.095, 0.32, 6));
     sharedGeos = {
-      belt: markShared(new THREE.BoxGeometry(0.54, 0.12, 0.32)),
+      belt: markShared(new THREE.BoxGeometry(0.556, 0.12, 0.338)),
       thigh: markShared(new THREE.BoxGeometry(0.22, 0.36, 0.22)),
-      kneePad: markShared(new THREE.BoxGeometry(0.23, 0.1, 0.06)),
+      kneePad: markShared(new THREE.BoxGeometry(0.246, 0.1, 0.068)),
       shin: markShared(new THREE.BoxGeometry(0.2, 0.34, 0.2)),
       boot: markShared(new THREE.BoxGeometry(0.22, 0.14, 0.29)),
       torso: markShared(new THREE.BoxGeometry(0.52, 0.68, 0.28)),
-      vest: markShared(new THREE.BoxGeometry(0.56, 0.48, 0.35)),
-      magPouch: markShared(new THREE.BoxGeometry(0.11, 0.18, 0.06)),
+      vest: markShared(new THREE.BoxGeometry(0.575, 0.48, 0.365)),
+      magPouch: markShared(new THREE.BoxGeometry(0.11, 0.18, 0.065)),
       magPouchTrio: _mergeStaticBoxGeos([
-        [0.11, 0.18, 0.06, -0.14, 0.28, 0.19],
-        [0.11, 0.18, 0.06, 0, 0.28, 0.19],
-        [0.11, 0.18, 0.06, 0.14, 0.28, 0.19]
+        [0.11, 0.18, 0.065, -0.14, 0.28, 0.205],
+        [0.11, 0.18, 0.065, 0, 0.28, 0.205],
+        [0.11, 0.18, 0.065, 0.14, 0.28, 0.205]
       ]),
       backpack: markShared(new THREE.BoxGeometry(0.38, 0.42, 0.18)),
       medicCross: _mergeStaticBoxGeos([
-        [0.18, 0.05, 0.02, 0, 0.38, -0.315],
-        [0.05, 0.18, 0.02, 0, 0.38, -0.315]
+        [0.18, 0.05, 0.022, 0, 0.38, -0.32],
+        [0.05, 0.18, 0.024, 0, 0.38, -0.324]
       ]),
-      crossH: markShared(new THREE.BoxGeometry(0.18, 0.05, 0.02)),
-      crossV: markShared(new THREE.BoxGeometry(0.05, 0.18, 0.02)),
+      crossH: markShared(new THREE.BoxGeometry(0.18, 0.05, 0.022)),
+      crossV: markShared(new THREE.BoxGeometry(0.05, 0.18, 0.024)),
       rpgBackTube: markShared(new THREE.BoxGeometry(0.09, 0.78, 0.09)),
       rpgBackCone: markShared(new THREE.ConeGeometry(0.08, 0.24, 6)),
       reconAntenna: markShared(new THREE.BoxGeometry(0.025, 0.55, 0.025)),
@@ -360,11 +360,11 @@ function getSharedGeometries() {
       slAntennaTip: markShared(new THREE.BoxGeometry(0.06, 0.08, 0.06)),
       neck: markShared(new THREE.BoxGeometry(0.24, 0.12, 0.24)),
       head: markShared(new THREE.BoxGeometry(0.36, 0.36, 0.36)),
-      balaclava: markShared(new THREE.BoxGeometry(0.37, 0.17, 0.37)),
-      goggles: markShared(new THREE.BoxGeometry(0.35, 0.11, 0.06)),
-      helmet: markShared(new THREE.BoxGeometry(0.43, 0.21, 0.43)),
-      nvgMount: markShared(new THREE.BoxGeometry(0.1, 0.09, 0.05)),
-      rankBand: markShared(new THREE.BoxGeometry(0.445, 0.045, 0.445)),
+      balaclava: markShared(new THREE.BoxGeometry(0.39, 0.175, 0.39)),
+      goggles: markShared(new THREE.BoxGeometry(0.37, 0.11, 0.072)),
+      helmet: markShared(new THREE.BoxGeometry(0.435, 0.215, 0.435)),
+      nvgMount: markShared(new THREE.BoxGeometry(0.1, 0.09, 0.055)),
+      rankBand: markShared(new THREE.BoxGeometry(0.46, 0.048, 0.46)),
       upperArm: markShared(new THREE.BoxGeometry(0.17, 0.32, 0.17)),
       forearm: markShared(new THREE.BoxGeometry(0.15, 0.32, 0.15)),
       gunReceiver: markShared(new THREE.BoxGeometry(0.075, 0.12, 0.48)),
@@ -386,15 +386,15 @@ function getSharedMaterials(team) {
       skinMat: markShared(new THREE.MeshStandardMaterial({ color: 0xe0b899, roughness: 0.8, flatShading: true })),
       gunMat: markShared(new THREE.MeshStandardMaterial({ color: 0x1e2226, roughness: 0.55, flatShading: true })),
       bootMat: markShared(new THREE.MeshStandardMaterial({ color: 0x1b1e21, roughness: 0.9 })),
-      crossMat: markShared(new THREE.MeshBasicMaterial({ color: 0xffffff })),
+      crossMat: markShared(new THREE.MeshBasicMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })),
       warheadMat: markShared(new THREE.MeshStandardMaterial({ color: 0x4b6542, roughness: 0.7, flatShading: true })),
       rpgTubeMat: markShared(new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.75, flatShading: true })),
       rpgShoulderConeMat: markShared(new THREE.MeshStandardMaterial({ color: 0x4b6542, roughness: 0.65, flatShading: true })),
-      gogglesMat: markShared(new THREE.MeshBasicMaterial({ color: 0x161a20 })),
+      gogglesMat: markShared(new THREE.MeshBasicMaterial({ color: 0x161a20, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })),
       tipCmdMat: markShared(new THREE.MeshBasicMaterial({ color: 0xf1c40f })),
       tipSlMat: markShared(new THREE.MeshBasicMaterial({ color: 0x2ecc71 })),
-      bandCmdMat: markShared(new THREE.MeshBasicMaterial({ color: 0xf1c40f })),
-      bandSlMat: markShared(new THREE.MeshBasicMaterial({ color: 0x00d2d3 }))
+      bandCmdMat: markShared(new THREE.MeshBasicMaterial({ color: 0xf1c40f, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })),
+      bandSlMat: markShared(new THREE.MeshBasicMaterial({ color: 0x00d2d3, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }))
     };
   }
 
@@ -410,9 +410,9 @@ function getSharedMaterials(team) {
           roughness: 0.85
         })
       ),
-      vestMat: markShared(new THREE.MeshStandardMaterial({ color: vestColor, roughness: 0.8, flatShading: true })),
-      pouchMat: markShared(new THREE.MeshStandardMaterial({ color: pouchColor, roughness: 0.85, flatShading: true })),
-      helmetMat: markShared(new THREE.MeshStandardMaterial({ color: helmetColor, roughness: 0.65, flatShading: true })),
+      vestMat: markShared(new THREE.MeshStandardMaterial({ color: vestColor, roughness: 0.8, flatShading: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })),
+      pouchMat: markShared(new THREE.MeshStandardMaterial({ color: pouchColor, roughness: 0.85, flatShading: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })),
+      helmetMat: markShared(new THREE.MeshStandardMaterial({ color: helmetColor, roughness: 0.65, flatShading: true, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -1.5 })),
       markerMat: markShared(new THREE.MeshBasicMaterial({ color: teamKey === 'US' ? 0x3498db : 0xe74c3c }))
     };
   }

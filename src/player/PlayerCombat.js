@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=154';
+import { sound } from '../audio.js?v=155';
 import {
   DEV_OPTIONS,
   PLAYER,
@@ -9,22 +9,22 @@ import {
   DEPLOYABLES,
   getAllowedRoleIds,
   resolveRoleForEra
-} from '../config.js?v=154';
-import { events } from '../events.js?v=154';
+} from '../config.js?v=155';
+import { events } from '../events.js?v=155';
 import {
   WEAPON_DEFS,
   ATTACHMENT_CATALOG,
   createWeaponViewModel,
   getWeaponHipOffsetX
-} from '../weapons.js?v=154';
-import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=154';
+} from '../weapons.js?v=155';
+import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=155';
 import {
   evaluateMarksmanShot,
   computeBallisticSolution,
   syncActiveMarksmanTitle,
   saveMarksmanProfile,
   loadMarksmanProfile
-} from './MarksmanSystem.js?v=154';
+} from './MarksmanSystem.js?v=155';
 
 function markShared(asset) {
   if (asset) {
@@ -1723,12 +1723,31 @@ export const CombatMethods = {
     const bipodRecoilMult = bipodActive ? 0.45 : ledgeRested ? 0.78 : 1.0;
     const baseDefenseRecoilMult = this.inFriendlyForwardBase ? 0.70 : 1.0;
     const recoilScale = stanceScale * bipodRecoilMult * baseDefenseRecoilMult;
-    this.recoilKickZ = PLAYER.RECOIL_KICK_Z * recoilScale;
-    this.recoilOffsetPitch += (def.recoilPitch || 0.014) * recoilScale;
-    this.yaw += (Math.random() - 0.5) * (def.recoilYaw || 0.006) * recoilScale;
-    this.recoilVisualPitch = Math.min(0.11, (this.recoilVisualPitch || 0) + (def.recoilPitch || 0.016) * 1.65 * recoilScale);
+    const isRifleOrSniper =
+      def.category === 'rifle' ||
+      def.category === 'sniper' ||
+      def.category === 'dmr' ||
+      def.category === 'lmg' ||
+      def.category === 'amr' ||
+      def.isScoped;
+    const scopedKickMult = this.isAds && this.adsAmount > 0.45 && isRifleOrSniper ? 1.32 : 1.0;
+    this.recoilKickZ = PLAYER.RECOIL_KICK_Z * recoilScale * scopedKickMult;
+    this.recoilOffsetPitch += (def.recoilPitch || 0.014) * recoilScale * scopedKickMult;
+    const yawKick = (Math.random() - 0.5) * (def.recoilYaw || 0.006) * recoilScale;
+    this.yaw += yawKick;
+    this.recoilOffsetYaw = THREE.MathUtils.clamp(
+      (this.recoilOffsetYaw || 0) + yawKick * (this.isAds ? 1.65 : 0.8),
+      -0.06,
+      0.06
+    );
+    this.recoilScopeRoll = THREE.MathUtils.clamp(
+      (this.recoilScopeRoll || 0) + (Math.random() - 0.44) * (isRifleOrSniper ? 0.032 : 0.018) * recoilScale * scopedKickMult,
+      -0.055,
+      0.055
+    );
+    this.recoilVisualPitch = Math.min(0.14, (this.recoilVisualPitch || 0) + (def.recoilPitch || 0.016) * 1.85 * recoilScale * scopedKickMult);
     this.recoilVisualRoll = THREE.MathUtils.clamp(
-      (this.recoilVisualRoll || 0) + (Math.random() - 0.42) * 0.048 * recoilScale,
+      (this.recoilVisualRoll || 0) + (Math.random() - 0.42) * 0.052 * recoilScale * scopedKickMult,
       -0.12,
       0.12
     );

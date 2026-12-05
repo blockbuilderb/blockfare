@@ -10,7 +10,7 @@ import * as THREE from '../../vendor/three.module.js';
 import {
   SPECIAL_CHARACTERS,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=154';
+} from '../assets/soldier-cosmetics.js?v=155';
 
 const _geoCache = new Map();
 const _tmpMat = new THREE.Matrix4();
@@ -31,7 +31,10 @@ export const SHARED_ACCESSORY_MAT = (() => {
       color: 0xf4f6f8,
       vertexColors: true,
       roughness: 0.62,
-      metalness: 0.22
+      metalness: 0.22,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2
     })
   );
   m.userData.isCoolGear = true;

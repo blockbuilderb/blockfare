@@ -1,6 +1,6 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=154';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=154';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=155';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=155';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -1650,6 +1650,21 @@ export const HudRenderer = {
         this.scopeOverlayEl.classList.toggle('full-blackout', isBlackout);
         this.scopeOverlayEl.classList.toggle('reflex-vignette', !isBlackout);
         this.opticFrameEl.className = `optic-${opticType}`;
+
+        // CoD4-style physical scope-tube recoil kick & standing breathing sway on the reticle frame
+        const recKickPxY = -Math.min(26, ((this.player.recoilVisualPitch || 0) * 260 + (this.player.recoilKickZ || 0) * 110));
+        const recKickPxX = THREE.MathUtils.clamp((this.player.recoilOffsetYaw || 0) * 420, -18, 18);
+        const swayPxX = THREE.MathUtils.clamp((this.player.scopeSwayYaw || 0) * 1150, -14, 14);
+        const swayPxY = THREE.MathUtils.clamp(-(this.player.scopeSwayPitch || 0) * 1150, -14, 14);
+        const recScale = 1.0 + Math.min(0.055, (this.player.recoilKickZ || 0) * 0.45);
+        const recRotDeg = THREE.MathUtils.clamp(((this.player.recoilScopeRoll || 0) * 180) / Math.PI * 0.85, -3.2, 3.2);
+        const tx = (recKickPxX + swayPxX).toFixed(1);
+        const ty = (recKickPxY + swayPxY).toFixed(1);
+        const scTransform = `translate3d(${tx}px, ${ty}px, 0) scale(${recScale.toFixed(4)}) rotate(${recRotDeg.toFixed(2)}deg)`;
+        if (this._lastOpticTransform !== scTransform) {
+          this._lastOpticTransform = scTransform;
+          this.opticFrameEl.style.transform = scTransform;
+        }
 
         const zHint = zLevels && zLevels.length > 1 ? ` [SCROLL/V: ${activeZoom}]` : '';
         const polStr = this.player.scopeThermalPolarity === 'BHOT' ? 'BHOT' : 'WHOT';

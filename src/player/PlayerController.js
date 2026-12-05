@@ -1,31 +1,31 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=154';
-import { sound } from '../audio.js?v=154';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=154';
+import { VOXEL_SIZE } from '../world.js?v=155';
+import { sound } from '../audio.js?v=155';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=155';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=154';
+} from '../utils/KeyboardShortcuts.js?v=155';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=154';
-import { events, makeEventBridge } from '../events.js?v=154';
-import { GunsmithMethods } from './GunsmithState.js?v=154';
-import { FortificationMethods } from './FortificationBuilder.js?v=154';
-import { CommanderMethods } from './CommanderAbilities.js?v=154';
-import { VehicleControlMethods } from './VehicleControl.js?v=154';
-import { CombatMethods } from './PlayerCombat.js?v=154';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=154';
+} from '../models/weapon-model.js?v=155';
+import { events, makeEventBridge } from '../events.js?v=155';
+import { GunsmithMethods } from './GunsmithState.js?v=155';
+import { FortificationMethods } from './FortificationBuilder.js?v=155';
+import { CommanderMethods } from './CommanderAbilities.js?v=155';
+import { VehicleControlMethods } from './VehicleControl.js?v=155';
+import { CombatMethods } from './PlayerCombat.js?v=155';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=155';
 import {
   loadSavedSoldierAppearance,
   saveSoldierAppearance,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=154';
+} from '../assets/soldier-cosmetics.js?v=155';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -33,7 +33,7 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=154';
+} from '../core/StateMachines.js?v=155';
 
 const _pcUpAxis = new THREE.Vector3(0, 1, 0);
 const _pcAnchorOrigin = new THREE.Vector3();
@@ -324,6 +324,11 @@ export class PlayerController {
     this.slowReloadRoundsPacked = 0;
     this.keyRHoldTime = 0;
     this.recoilOffsetPitch = 0;
+    this.recoilOffsetYaw = 0;
+    this.recoilScopeRoll = 0;
+    this.scopeSwayPitch = 0;
+    this.scopeSwayYaw = 0;
+    this._scopeSwayPhase = 0;
     this.recoilKickZ = 0;
     this.muzzleFlashTimer = 0;
     this.shotsFired = 0;
@@ -2321,10 +2326,17 @@ export class PlayerController {
     _pcCamEuler.set(
       Math.min(
         Math.PI / 2 - 0.05,
-        this.pitch + this.recoilOffsetPitch + (this.lastShakePitch || 0)
+        this.pitch +
+          this.recoilOffsetPitch +
+          (this.scopeSwayPitch || 0) +
+          (this.lastShakePitch || 0)
       ),
-      this.yaw + (this.lastShakeYaw || 0),
-      this.downed ? PLAYER.EYE_HEIGHT_DOWNED : -this.leanAmount * PLAYER.LEAN_TILT,
+      this.yaw +
+        (this.recoilOffsetYaw || 0) +
+        (this.scopeSwayYaw || 0) +
+        (this.lastShakeYaw || 0),
+      (this.downed ? PLAYER.EYE_HEIGHT_DOWNED : -this.leanAmount * PLAYER.LEAN_TILT) +
+        (this.recoilScopeRoll || 0),
       'YXZ'
     );
     this.camera.quaternion.setFromEuler(_pcCamEuler);
@@ -2941,8 +2953,11 @@ export class PlayerController {
       this.crouching = false;
     }
 
-    if (this.camera && this.camera.near !== 0.08) {
-      this.camera.near = 0.08;
+    // Raise near plane slightly on foot (0.14m, and 0.45m inside blackout scopes where 1P gun is hidden)
+    // to dramatically boost 24-bit depth buffer precision at 100-400m and prevent distant NPC z-fighting!
+    const desiredFootNear = this.isAds && this.adsAmount > 0.7 && !this.useCantedSight && cur?.def?.isScoped ? 0.45 : 0.14;
+    if (this.camera && Math.abs(this.camera.near - desiredFootNear) > 0.01) {
+      this.camera.near = desiredFootNear;
       this.camera.updateProjectionMatrix();
     }
 
@@ -3346,10 +3361,45 @@ export class PlayerController {
     }
 
     // Decay recoil, visual roll/bolt/trigger kinematics, weapon sway, suppression & explosion trauma
-    this.recoilOffsetPitch *= Math.pow(0.08, dt);
+    this.recoilOffsetPitch *= Math.pow(0.055, dt);
+    this.recoilOffsetYaw = (this.recoilOffsetYaw || 0) * Math.pow(0.035, dt);
+    this.recoilScopeRoll = (this.recoilScopeRoll || 0) * Math.pow(0.03, dt);
     this.recoilKickZ *= Math.pow(0.02, dt);
     this.recoilVisualPitch = (this.recoilVisualPitch || 0) * Math.pow(0.015, dt);
     this.recoilVisualRoll = (this.recoilVisualRoll || 0) * Math.pow(0.018, dt);
+
+    // CoD4-style Standing Breathing / Idle Scope Sway (clearly visible in scope when standing,
+    // tighter when crouching, minimal when prone/bipod, steadied when holding breath [Shift])
+    if (this.isAds && this.adsAmount > 0.2 && !this.activeVehicle && !this.downed) {
+      const swayRate = this.isHoldingBreath ? 0.55 : 1.0 + Math.min(0.65, (this.horizSpeed || 0) * 0.14);
+      this._scopeSwayPhase = (this._scopeSwayPhase || 0) + dt * swayRate;
+      const t = this._scopeSwayPhase;
+      const curW = typeof this.currentWeapon === 'function' ? this.currentWeapon() : null;
+      const rested = typeof this.isRestingOnCoverLedge === 'function' ? this.isRestingOnCoverLedge() : false;
+      const bipod = Boolean(curW?.def?.hasBipod && (this.prone || this.crouching || rested));
+      const stanceAmp = bipod
+        ? 0.12
+        : this.prone
+        ? 0.22
+        : this.crouching
+        ? 0.48
+        : rested
+        ? 0.42
+        : 1.0;
+      const moveAmp = 1.0 + Math.min(0.85, (this.horizSpeed || 0) * 0.18);
+      const breathAmp = this.isHoldingBreath ? 0.06 : 1.0;
+      const suppAmp = 1.0 + (this.suppressionLevel || 0) * 0.85;
+      // Scale smoothly with zoom FOV so standing sway is clearly readable in 1x–40x optics
+      const fovScale = THREE.MathUtils.clamp((this.camera?.fov || 60) / 65, 0.14, 1.0);
+      const baseRad = 0.0092 * fovScale * stanceAmp * moveAmp * breathAmp * suppAmp * this.adsAmount;
+      const targetSwayYaw = (Math.sin(t * 1.15) * 0.72 + Math.sin(t * 2.35 + 1.1) * 0.28) * baseRad * 1.25;
+      const targetSwayPitch = (Math.sin(t * 2.3 + 0.5) * 0.65 + Math.cos(t * 0.85) * 0.35) * baseRad;
+      this.scopeSwayYaw = THREE.MathUtils.lerp(this.scopeSwayYaw || 0, targetSwayYaw, Math.min(1, dt * 8.0));
+      this.scopeSwayPitch = THREE.MathUtils.lerp(this.scopeSwayPitch || 0, targetSwayPitch, Math.min(1, dt * 8.0));
+    } else {
+      this.scopeSwayYaw = THREE.MathUtils.lerp(this.scopeSwayYaw || 0, 0, Math.min(1, dt * 10.0));
+      this.scopeSwayPitch = THREE.MathUtils.lerp(this.scopeSwayPitch || 0, 0, Math.min(1, dt * 10.0));
+    }
     this.boltCycleTimer = Math.max(0, (this.boltCycleTimer || 0) - dt);
     this.triggerPullTimer = Math.max(0, (this.triggerPullTimer || 0) - dt);
     this.weaponDrawTimer = Math.max(0, (this.weaponDrawTimer || 0) - dt);

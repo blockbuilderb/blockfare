@@ -20,10 +20,10 @@ export {
   CASE_GOLD_CHANCE,
   CASE_GUN_POOL,
   GOLD_SPECIAL_POOL
-} from './assets/weapon-defs.js?v=154';
-export { ATTACHMENT_CATALOG } from './assets/attachment-defs.js?v=154';
+} from './assets/weapon-defs.js?v=155';
+export { ATTACHMENT_CATALOG } from './assets/attachment-defs.js?v=155';
 export {
   createWeaponViewModel,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from './models/weapon-model.js?v=154';
+} from './models/weapon-model.js?v=155';

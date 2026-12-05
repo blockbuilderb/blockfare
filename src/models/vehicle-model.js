@@ -10,18 +10,18 @@ import {
   buildHumveeModel,
   buildApcModel,
   buildSpaagModel
-} from './armor-models.js?v=154';
+} from './armor-models.js?v=155';
 import {
   buildCasAircraftWingAndTail,
   buildBomberAircraftWingAndTail,
   buildEmplacementModel,
   buildDinoMountModel
-} from './air-emplacement-models.js?v=154';
+} from './air-emplacement-models.js?v=155';
 import {
   buildHelicopterModel,
   buildTroopTruckModel,
   syncVehicleOccupantMeshes
-} from './heli-truck-models.js?v=154';
+} from './heli-truck-models.js?v=155';
 
 export { syncVehicleOccupantMeshes };
 
@@ -2295,7 +2295,17 @@ export function createVehicleMesh(cfg) {
       const scootTireGeo = _getMergedTreadTireGeo(0.29, 0.19, 16, 10, 0.2, 0.032, 0.055, 0.285);
       for (const wz of [-0.78, 0.78]) {
         const wheelPivot = new THREE.Group();
-        wheelPivot.position.set(0, 0.29, wz);
+        let steerMount = null;
+        if (wz < 0) {
+          steerMount = new THREE.Group();
+          steerMount.name = 'frontSteerPivot';
+          steerMount.position.set(0, 0.29, wz);
+          wheelPivot.position.set(0, 0, 0);
+          steerMount.add(wheelPivot);
+          group.userData.frontSteerPivot = steerMount;
+        } else {
+          wheelPivot.position.set(0, 0.29, wz);
+        }
 
         const tire = new THREE.Mesh(scootTireGeo, darkMat);
         tire.castShadow = true;
@@ -2307,9 +2317,33 @@ export function createVehicleMesh(cfg) {
         brakeDisc.position.x = 0.11;
         wheelPivot.add(brakeDisc);
 
-        group.add(wheelPivot);
+        if (steerMount) {
+          group.add(steerMount);
+        } else {
+          group.add(wheelPivot);
+        }
         wheels.push(wheelPivot);
       }
+
+      // Retractable Left-Side Kickstand for Scooter
+      const kickstandPivot = new THREE.Group();
+      kickstandPivot.name = 'kickstandPivot';
+      kickstandPivot.position.set(-0.14, 0.30, 0.14);
+      const ksLeg = new THREE.Mesh(
+        _getCachedCylGeo(0.013, 0.011, 0.35, 6),
+        darkMat
+      );
+      ksLeg.position.set(0, -0.175, 0);
+      kickstandPivot.add(ksLeg);
+      const ksFoot = new THREE.Mesh(
+        _getCachedBoxGeo(0.055, 0.014, 0.07),
+        darkMat
+      );
+      ksFoot.position.set(0, -0.35, 0);
+      kickstandPivot.add(ksFoot);
+      kickstandPivot.rotation.set(0.12, 0, 0.56);
+      group.add(kickstandPivot);
+      group.userData.kickstandPivot = kickstandPivot;
 
       // Forged Anodized C-Arm Suspension, Kick-Plate, Neck Gusset & Grips (primaryMat)
       _addVehMerged(
@@ -2447,7 +2481,17 @@ export function createVehicleMesh(cfg) {
         const wz = isRear ? wheelbaseHalf : -wheelbaseHalf;
         const wWidth = isRear ? rearWheelWidth : frontWheelWidth;
         const wheelPivot = new THREE.Group();
-        wheelPivot.position.set(0, wheelRadius, wz);
+        let steerMount = null;
+        if (!isRear) {
+          steerMount = new THREE.Group();
+          steerMount.name = 'frontSteerPivot';
+          steerMount.position.set(0, wheelRadius, wz);
+          wheelPivot.position.set(0, 0, 0);
+          steerMount.add(wheelPivot);
+          group.userData.frontSteerPivot = steerMount;
+        } else {
+          wheelPivot.position.set(0, wheelRadius, wz);
+        }
 
         if (isSport) {
           const tire = new THREE.Mesh(
@@ -2520,9 +2564,33 @@ export function createVehicleMesh(cfg) {
           wheelPivot.add(sprocket);
         }
 
-        group.add(wheelPivot);
+        if (steerMount) {
+          group.add(steerMount);
+        } else {
+          group.add(wheelPivot);
+        }
         wheels.push(wheelPivot);
       }
+
+      // Retractable Left-Side Kickstand (deploys when parked with side lean, folds up when riding)
+      const kickstandPivot = new THREE.Group();
+      kickstandPivot.name = 'kickstandPivot';
+      kickstandPivot.position.set(-0.15 * scale, 0.34 * scale, 0.14 * scale);
+      const ksLeg = new THREE.Mesh(
+        _getCachedCylGeo(0.015 * scale, 0.012 * scale, 0.42 * scale, 6),
+        darkMat
+      );
+      ksLeg.position.set(0, -0.21 * scale, 0);
+      kickstandPivot.add(ksLeg);
+      const ksFoot = new THREE.Mesh(
+        _getCachedBoxGeo(0.065 * scale, 0.016 * scale, 0.08 * scale),
+        darkMat
+      );
+      ksFoot.position.set(0, -0.42 * scale, 0);
+      kickstandPivot.add(ksFoot);
+      kickstandPivot.rotation.set(0.12, 0, 0.56);
+      group.add(kickstandPivot);
+      group.userData.kickstandPivot = kickstandPivot;
 
       const barY = (isSport ? 1.08 : isMilitaryAdv ? 1.29 : 1.25) * scale;
       const barZ = (isSport ? -0.52 : -0.48) * scale;

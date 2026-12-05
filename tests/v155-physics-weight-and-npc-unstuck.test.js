@@ -1,8 +1,11 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { SightlineMethods } from '../src/bots/SightlineSystem.js?v=154';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=154';
+import { SightlineMethods } from '../src/bots/SightlineSystem.js?v=155';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=155';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=155';
+import { SHARED_ACCESSORY_MAT } from '../src/models/soldier-accessories.js?v=155';
+import { createSoldierMesh } from '../src/models/soldier-model.js?v=155';
 
 describe('v155: Physics Weight/Inertia & NPC Obstacle Awareness', () => {
   test('isPointBlocked detects static structures (towers/fences/hangars) and ignores non-solid props', () => {
@@ -95,5 +98,29 @@ describe('v155: Physics Weight/Inertia & NPC Obstacle Awareness', () => {
     assert.ok(transport._heliYawRate < attack._heliYawRate, 'transport should have heavier yaw inertia than attack heli');
     // Rotor thrust should spool gradually rather than snapping to max in 50ms
     assert.ok(transport._heliRotorThrust > 9.81 && transport._heliRotorThrust < 12.0);
+  });
+
+  test('motorcycles and scooters expose frontSteerPivot and kickstandPivot for wheel steering and parked lean', () => {
+    const bike = createVehicleMesh({ type: 'bike', bikeSubKind: 'military_recon', team: 'US' });
+    assert.ok(bike.group.userData.frontSteerPivot, 'motorcycle must have frontSteerPivot');
+    assert.ok(bike.group.userData.kickstandPivot, 'motorcycle must have kickstandPivot');
+
+    const scooter = createVehicleMesh({ type: 'bike', bikeSubKind: 'scooter_g4max', team: 'US' });
+    assert.ok(scooter.group.userData.frontSteerPivot, 'scooter must have frontSteerPivot');
+    assert.ok(scooter.group.userData.kickstandPivot, 'scooter must have kickstandPivot');
+  });
+
+  test('soldier overlay and accessory materials enable polygonOffset to prevent distant z-fighting', () => {
+    assert.equal(SHARED_ACCESSORY_MAT.polygonOffset, true);
+    assert.ok(SHARED_ACCESSORY_MAT.polygonOffsetFactor < 0);
+
+    const s = createSoldierMesh('US', 'MEDIC', 'COMMANDER', 'modern');
+    let offsetMatCount = 0;
+    (s.group || s.root || s).traverse((obj) => {
+      if (obj.isMesh && obj.material && obj.material.polygonOffset) {
+        offsetMatCount++;
+      }
+    });
+    assert.ok(offsetMatCount >= 3, `expected >=3 polygonOffset overlay meshes on soldier, got ${offsetMatCount}`);
   });
 });

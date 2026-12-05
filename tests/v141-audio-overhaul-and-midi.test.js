@@ -11,9 +11,9 @@ import {
   MidiSynthEngine,
   buildStandardMidiBytes,
   parseStandardMidiBytes
-} from '../src/audio/index.js?v=154';
-import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=154';
-import { AUDIO } from '../src/config.js?v=154';
+} from '../src/audio/index.js?v=155';
+import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=155';
+import { AUDIO } from '../src/config.js?v=155';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');

@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=154';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=154';
+import { sound } from './audio.js?v=155';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=155';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=154';
+} from './assets/vehicle-defs.js?v=155';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=154';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=154';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=154';
-import { events, makeEventBridge } from './events.js?v=154';
+} from './models/vehicle-model.js?v=155';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=155';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=155';
+import { events, makeEventBridge } from './events.js?v=155';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=154';
+} from './core/StateMachines.js?v=155';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -6833,9 +6833,49 @@ export class VehicleManager {
           v._terrainPitch = THREE.MathUtils.lerp(v._terrainPitch || 0, rawTPitch, Math.min(1, dt * 8.0));
           v._terrainRoll = THREE.MathUtils.lerp(v._terrainRoll || 0, rawTRoll, Math.min(1, dt * 8.0));
         }
+        const isParkedBike =
+          v.type === 'bike' && !v.driver && !v.npcDriver && Math.abs(v.forwardSpeed || 0) < 0.45;
         if (!v.driver) {
           v.pitch = THREE.MathUtils.lerp(v.pitch || 0, v._terrainPitch || 0, Math.min(1, dt * 6.0));
-          v.roll = THREE.MathUtils.lerp(v.roll || 0, (v._terrainRoll || 0) * (v.type === 'atv' ? 0.85 : 0.45), Math.min(1, dt * 6.0));
+          // Parked motorcycles lean naturally onto their left kickstand (~12 deg)
+          const parkedLeanRoll = isParkedBike ? 0.21 : 0;
+          v.roll = THREE.MathUtils.lerp(
+            v.roll || 0,
+            parkedLeanRoll + (v._terrainRoll || 0) * (v.type === 'atv' ? 0.85 : 0.45),
+            Math.min(1, dt * 5.2)
+          );
+        }
+        // Steer front wheel smoothly with turning rate (and turn into the lean when parked on kickstand!)
+        const frontSteerPivot = v.mesh?.userData?.frontSteerPivot;
+        if (frontSteerPivot) {
+          const absSpdB = Math.abs(v.forwardSpeed || 0);
+          const spdSteerFade = THREE.MathUtils.clamp(1.0 - absSpdB / 46.0, 0.24, 1.0);
+          const dirSignB = (v.forwardSpeed || 0) < -0.2 ? -1 : 1;
+          const targetSteerAngle = isParkedBike
+            ? 0.30
+            : THREE.MathUtils.clamp((v._yawRate || 0) * 0.28 * spdSteerFade * dirSignB, -0.46, 0.46);
+          v._frontSteerAngle = THREE.MathUtils.lerp(
+            v._frontSteerAngle || 0,
+            targetSteerAngle,
+            Math.min(1, dt * 10.0)
+          );
+          frontSteerPivot.rotation.y = v._frontSteerAngle;
+        }
+        // Deploy kickstand when parked; fold smoothly along frame while riding
+        const kickstandPivot = v.mesh?.userData?.kickstandPivot;
+        if (kickstandPivot) {
+          const targetKsX = isParkedBike ? 0.12 : 1.38;
+          const targetKsZ = isParkedBike ? 0.56 : 0.0;
+          kickstandPivot.rotation.x = THREE.MathUtils.lerp(
+            kickstandPivot.rotation.x,
+            targetKsX,
+            Math.min(1, dt * 7.5)
+          );
+          kickstandPivot.rotation.z = THREE.MathUtils.lerp(
+            kickstandPivot.rotation.z,
+            targetKsZ,
+            Math.min(1, dt * 7.5)
+          );
         }
         syncMotoWheeliePose(v, this.world);
         if ((v._suspCompression || 0) > 0.002 && v.mesh) {
