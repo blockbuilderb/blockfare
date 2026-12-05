@@ -1,9 +1,9 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=153';
-import { BOT } from '../config.js?v=153';
-import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=153';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=153';
-import { events } from '../events.js?v=153';
+import { sound } from '../audio.js?v=154';
+import { BOT } from '../config.js?v=154';
+import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=154';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=154';
+import { events } from '../events.js?v=154';
 
 const BACKBLAST_COLOR = new THREE.Color(0x95a5a6);
 
@@ -2691,11 +2691,29 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
           bot._unstuckSlideTimer = Math.min(1.25, Math.max(0.28, rLen / 4.2));
           setBotDetourWaypoint(bot, pushedOut.x, pushedOut.z, 2.4);
         }
+      } else if (
+        this.world.isInsideStaticStructure &&
+        this.world.isInsideStaticStructure(bot.pos.x, bot.pos.z, 0.75) &&
+        typeof this.world.pushOutOfStaticStructures === 'function'
+      ) {
+        const pushedOut = this.world.pushOutOfStaticStructures(bot.pos.x, bot.pos.z, 1.65);
+        const rx = pushedOut.x - bot.pos.x;
+        const rz = pushedOut.z - bot.pos.z;
+        const rLen = Math.hypot(rx, rz);
+        if (rLen > 0.05) {
+          bot._unstuckDirX = rx / rLen;
+          bot._unstuckDirZ = rz / rLen;
+          bot._unstuckSlideTimer = Math.min(1.1, Math.max(0.28, rLen / 4.2));
+          setBotDetourWaypoint(bot, pushedOut.x, pushedOut.z, 2.2);
+        }
       }
 
-      // Check if soldier's center head/chest column overlaps a wall voxel; slide smoothly outward via velocity!
+      // Check if soldier's center head/chest column overlaps a solid wall voxel; slide smoothly outward via velocity!
       const gCenterHead = this.world.worldToGrid(bot.pos.x, bot.pos.y + 1.75, bot.pos.z);
-      if (this.world.voxels.has(this.world.key(gCenterHead.gx, gCenterHead.gy, gCenterHead.gz))) {
+      const centerHeadVox = this.world.getVoxel
+        ? this.world.getVoxel(gCenterHead.gx, gCenterHead.gy, gCenterHead.gz)
+        : this.world.voxels.get(this.world.key(gCenterHead.gx, gCenterHead.gy, gCenterHead.gz));
+      if (centerHeadVox && !centerHeadVox.isProp) {
         for (let aIdx = 0; aIdx < ESCAPE_ANGLES.length; aIdx++) {
           const ang = (bot.yaw || 0) + Math.PI + ESCAPE_ANGLES[aIdx];
           const ux = Math.sin(ang);
@@ -2714,13 +2732,14 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
       }
     }
 
-    if ((bot._unstuckSlideTimer || 0) > 0) {
+    const isUnstuckSliding = (bot._unstuckSlideTimer || 0) > 0;
+    if (isUnstuckSliding) {
       bot._unstuckSlideTimer = Math.max(0, bot._unstuckSlideTimer - dt);
-      const slideSpd = 4.4;
-      bot.velX = THREE.MathUtils.lerp(bot.velX || 0, (bot._unstuckDirX || 0) * slideSpd, Math.min(1, dt * 12));
-      bot.velZ = THREE.MathUtils.lerp(bot.velZ || 0, (bot._unstuckDirZ || 0) * slideSpd, Math.min(1, dt * 12));
-      bot.pos.x += bot.velX * dt;
-      bot.pos.z += bot.velZ * dt;
+      desiredDir.set(bot._unstuckDirX || 0, 0, bot._unstuckDirZ || 0);
+      if (desiredDir.lengthSq() > 0.001) {
+        desiredDir.normalize();
+        desiredSpeed = Math.max(desiredSpeed, 4.2);
+      }
     }
 
     if (bot.avoidanceTimer > 0) {
@@ -2773,118 +2792,174 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
           );
 
         if (centerBlockedNear || centerBlockedFar) {
-          // 1) Smart Persistent Building AABB Exterior Corner Detour (+3.35m clearance around building corners!)
+          // 1) Smart Persistent Building, Container & Static-Structure AABB Exterior Corner Detour
           let foundDetour = false;
-          if (Array.isArray(this.world.buildings)) {
-            let hitBld = null;
-            const sGrid = this.world._spatialFootprintGrid;
-            for (let pi = 0; pi < DETOUR_PROBE_DISTS.length; pi++) {
-              const stepDist = DETOUR_PROBE_DISTS[pi];
-              const px = bot.pos.x + Math.sin(baseAngle) * stepDist;
-              const pz = bot.pos.z + Math.cos(baseAngle) * stepDist;
-              if (sGrid) {
-                const cxG = (px - -2048) >> 5;
-                const czG = (pz - -1280) >> 5;
-                if (cxG >= 0 && cxG < 128 && czG >= 0 && czG < 80) {
-                  const bucket = sGrid[czG * 128 + cxG];
-                  if (bucket) {
-                    for (let bi = 0; bi < bucket.length; bi++) {
-                      const cand = bucket[bi];
-                      if (
-                        cand.floors &&
-                        !cand.collapsed &&
-                        px >= cand.minWx - 1.55 &&
-                        px <= cand.maxWx + 1.55 &&
-                        pz >= cand.minWz - 1.55 &&
-                        pz <= cand.maxWz + 1.55
-                      ) {
-                        hitBld = cand;
-                        break;
-                      }
+          let hitBoxMinX = 0;
+          let hitBoxMaxX = 0;
+          let hitBoxMinZ = 0;
+          let hitBoxMaxZ = 0;
+          let hasHitBox = false;
+          let hitPad = 3.1;
+
+          const sGrid = this.world._spatialFootprintGrid;
+          const stGrid = this.world._staticStructGrid;
+          for (let pi = 0; pi < DETOUR_PROBE_DISTS.length && !hasHitBox; pi++) {
+            const stepDist = DETOUR_PROBE_DISTS[pi];
+            const px = bot.pos.x + Math.sin(baseAngle) * stepDist;
+            const pz = bot.pos.z + Math.cos(baseAngle) * stepDist;
+            if (sGrid) {
+              const cxG = (px - -2048) >> 5;
+              const czG = (pz - -1280) >> 5;
+              if (cxG >= 0 && cxG < 128 && czG >= 0 && czG < 80) {
+                const bucket = sGrid[czG * 128 + cxG];
+                if (bucket) {
+                  for (let bi = 0; bi < bucket.length; bi++) {
+                    const cand = bucket[bi];
+                    if (
+                      !cand.collapsed &&
+                      px >= cand.minWx - 1.55 &&
+                      px <= cand.maxWx + 1.55 &&
+                      pz >= cand.minWz - 1.55 &&
+                      pz <= cand.maxWz + 1.55
+                    ) {
+                      hitBoxMinX = cand.minWx;
+                      hitBoxMaxX = cand.maxWx;
+                      hitBoxMinZ = cand.minWz;
+                      hitBoxMaxZ = cand.maxWz;
+                      hasHitBox = true;
+                      hitPad = cand.floors ? 3.35 : 2.5;
+                      break;
                     }
                   }
                 }
-              } else {
-                for (let bi = 0; bi < this.world.buildings.length; bi++) {
-                  const bld = this.world.buildings[bi];
-                  if (
-                    px >= bld.minWx - 1.55 &&
-                    px <= bld.maxWx + 1.55 &&
-                    pz >= bld.minWz - 1.55 &&
-                    pz <= bld.maxWz + 1.55
-                  ) {
-                    hitBld = bld;
-                    break;
+              }
+            } else if (Array.isArray(this.world.buildings)) {
+              for (let bi = 0; bi < this.world.buildings.length; bi++) {
+                const bld = this.world.buildings[bi];
+                if (
+                  !bld.collapsed &&
+                  px >= bld.minWx - 1.55 &&
+                  px <= bld.maxWx + 1.55 &&
+                  pz >= bld.minWz - 1.55 &&
+                  pz <= bld.maxWz + 1.55
+                ) {
+                  hitBoxMinX = bld.minWx;
+                  hitBoxMaxX = bld.maxWx;
+                  hitBoxMinZ = bld.minWz;
+                  hitBoxMaxZ = bld.maxWz;
+                  hasHitBox = true;
+                  hitPad = bld.floors ? 3.35 : 2.5;
+                  break;
+                }
+              }
+            }
+            // Also check static structures (ATC towers, guard booths, hangar walls, fences, fuel tanks)
+            if (!hasHitBox && stGrid) {
+              const cxS = (px - -2048) >> 5;
+              const czS = (pz - -1280) >> 5;
+              if (cxS >= 0 && cxS < 128 && czS >= 0 && czS < 80) {
+                const sBucket = stGrid[czS * 128 + cxS];
+                if (sBucket) {
+                  for (let si = 0; si < sBucket.length; si++) {
+                    const st = sBucket[si];
+                    if (
+                      px >= st.minX - 1.1 &&
+                      px <= st.maxX + 1.1 &&
+                      pz >= st.minZ - 1.1 &&
+                      pz <= st.maxZ + 1.1
+                    ) {
+                      hitBoxMinX = st.minX;
+                      hitBoxMaxX = st.maxX;
+                      hitBoxMinZ = st.minZ;
+                      hitBoxMaxZ = st.maxZ;
+                      hasHitBox = true;
+                      hitPad = 2.25;
+                      break;
+                    }
                   }
                 }
               }
-              if (hitBld) break;
             }
+          }
 
-            if (hitBld) {
-              const pad = 3.35;
-              let bestCornerX = 0;
-              let bestCornerZ = 0;
-              let hasBestCorner = false;
-              let bestCornerCost = Infinity;
-              for (let ci = 0; ci < 4; ci++) {
-                const cx = (ci & 1) === 0 ? hitBld.minWx - pad : hitBld.maxWx + pad;
-                const cz = ci < 2 ? hitBld.minWz - pad : hitBld.maxWz + pad;
-                const dBot = Math.hypot(cx - bot.pos.x, cz - bot.pos.z);
-                if (dBot < 1.5) continue;
-                // Reject corners where the midpoint from bot -> corner cuts right through this building's interior!
-                const midX = (bot.pos.x + cx) * 0.5;
-                const midZ = (bot.pos.z + cz) * 0.5;
-                const cutsInterior =
-                  midX > hitBld.minWx + 0.4 &&
-                  midX < hitBld.maxWx - 0.4 &&
-                  midZ > hitBld.minWz + 0.4 &&
-                  midZ < hitBld.maxWz - 0.4;
-                if (cutsInterior) continue;
-                const dGoal = Math.hypot(navTargetX - cx, navTargetZ - cz);
-                const cost = dBot + dGoal * 0.88;
-                if (cost < bestCornerCost && !this.isPointBlocked(cx, bot.pos.y, cz, 0.2)) {
-                  bestCornerCost = cost;
-                  bestCornerX = cx;
-                  bestCornerZ = cz;
-                  hasBestCorner = true;
-                }
+          if (hasHitBox) {
+            let bestCornerX = 0;
+            let bestCornerZ = 0;
+            let hasBestCorner = false;
+            let bestCornerCost = Infinity;
+            for (let ci = 0; ci < 4; ci++) {
+              const cx = (ci & 1) === 0 ? hitBoxMinX - hitPad : hitBoxMaxX + hitPad;
+              const cz = ci < 2 ? hitBoxMinZ - hitPad : hitBoxMaxZ + hitPad;
+              const dBot = Math.hypot(cx - bot.pos.x, cz - bot.pos.z);
+              if (dBot < 1.5) continue;
+              // Reject corners where the midpoint from bot -> corner cuts right through this obstacle's interior!
+              const midX = (bot.pos.x + cx) * 0.5;
+              const midZ = (bot.pos.z + cz) * 0.5;
+              const cutsInterior =
+                midX > hitBoxMinX + 0.35 &&
+                midX < hitBoxMaxX - 0.35 &&
+                midZ > hitBoxMinZ + 0.35 &&
+                midZ < hitBoxMaxZ - 0.35;
+              if (cutsInterior) continue;
+              const dGoal = Math.hypot(navTargetX - cx, navTargetZ - cz);
+              const cost = dBot + dGoal * 0.88;
+              if (cost < bestCornerCost && !this.isPointBlocked(cx, bot.pos.y, cz, 0.25)) {
+                bestCornerCost = cost;
+                bestCornerX = cx;
+                bestCornerZ = cz;
+                hasBestCorner = true;
               }
-              if (hasBestCorner) {
-                setBotDetourWaypoint(
-                  bot,
-                  bestCornerX,
-                  bestCornerZ,
-                  Math.min(7.0, Math.max(2.6, Math.hypot(bestCornerX - bot.pos.x, bestCornerZ - bot.pos.z) / 2.2))
-                );
-                const ang = Math.atan2(bestCornerX - bot.pos.x, bestCornerZ - bot.pos.z);
-                bot._cachedSteerAngle = ang;
-                bot.avoidanceTimer = Math.max(bot.avoidanceTimer || 0, 1.4);
-                foundDetour = true;
-              }
+            }
+            if (hasBestCorner) {
+              setBotDetourWaypoint(
+                bot,
+                bestCornerX,
+                bestCornerZ,
+                Math.min(6.0, Math.max(2.2, Math.hypot(bestCornerX - bot.pos.x, bestCornerZ - bot.pos.z) / 2.4))
+              );
+              const ang = Math.atan2(bestCornerX - bot.pos.x, bestCornerZ - bot.pos.z);
+              bot._cachedSteerAngle = ang;
+              bot.avoidanceTimer = Math.max(bot.avoidanceTimer || 0, 1.4);
+              foundDetour = true;
             }
           }
 
           if (!foundDetour) {
             const sign = bot.avoidanceSign || 1;
             let chosenAngle = baseAngle + 1.58 * sign;
+            let foundDeepClear = false;
+            let fallbackAngle = null;
             for (let fIdx = 0; fIdx < FAN_BASE_OFFSETS.length; fIdx++) {
               const offset = FAN_BASE_OFFSETS[fIdx] * sign;
               const testAngle = baseAngle + offset;
+              const sx = Math.sin(testAngle);
+              const sz = Math.cos(testAngle);
               const nearClear = !this.isPointBlocked(
-                bot.pos.x + Math.sin(testAngle) * 2.35,
+                bot.pos.x + sx * 1.65,
                 bot.pos.y,
-                bot.pos.z + Math.cos(testAngle) * 2.35,
-                0.3
+                bot.pos.z + sz * 1.65,
+                0.32
               );
-              if (nearClear) {
+              if (!nearClear) continue;
+              if (fallbackAngle === null) fallbackAngle = testAngle;
+              const farClear = !this.isPointBlocked(
+                bot.pos.x + sx * 3.35,
+                bot.pos.y,
+                bot.pos.z + sz * 3.35,
+                0.32
+              );
+              if (farClear) {
                 chosenAngle = testAngle;
+                foundDeepClear = true;
                 if (bot.avoidanceTimer <= 0) {
                   bot.avoidanceSign = Math.sign(offset) || 1;
-                  bot.avoidanceTimer = 1.6;
+                  bot.avoidanceTimer = 1.8;
                 }
                 break;
               }
+            }
+            if (!foundDeepClear && fallbackAngle !== null) {
+              chosenAngle = fallbackAngle;
             }
             bot._cachedSteerAngle = chosenAngle;
           }
@@ -2911,17 +2986,25 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
     const targetVelZ = desiredDir.z * targetSpeedTotal;
     const curBotSpeed = Math.hypot(bot.velX || 0, bot.velZ || 0);
     const isAccelerating = targetSpeedTotal > curBotSpeed + 0.15;
+    const botMassFactor =
+      bot.role === 'SUPPORT' || bot.role === 'ARMOR'
+        ? 1.16
+        : bot.role === 'RECON'
+        ? 0.92
+        : 1.0;
+    const dotMoveAlign =
+      curBotSpeed > 0.25 && targetSpeedTotal > 0.1
+        ? ((bot.velX || 0) * desiredDir.x + (bot.velZ || 0) * desiredDir.z) / curBotSpeed
+        : 1;
     const maxAccelMs2 = bot.isMountedKnight
       ? isAccelerating
-        ? 4.2
-        : 7.5
+        ? 3.8
+        : 6.8
       : bot.isDinosaur
       ? isAccelerating
-        ? 5.2
-        : 8.5
-      : isAccelerating
-      ? 9.5
-      : 14.5;
+        ? 4.8
+        : 7.8
+      : (dotMoveAlign < 0.15 ? 11.8 : isAccelerating ? 7.4 : 10.6) / botMassFactor;
     const dvx = targetVelX - (bot.velX || 0);
     const dvz = targetVelZ - (bot.velZ || 0);
     const dvMag = Math.hypot(dvx, dvz);
@@ -3020,14 +3103,19 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
       const nextZ = bot.pos.z + bot.velZ * dt;
 
       const entersBuilding =
-        this.world.isInsideBuildingOrContainer &&
-        this.world.isInsideBuildingOrContainer(nextX, nextZ, 1.42);
+        (this.world.isInsideBuildingOrContainer &&
+          this.world.isInsideBuildingOrContainer(nextX, nextZ, 1.42)) ||
+        (this.world.isInsideStaticStructure &&
+          this.world.isInsideStaticStructure(nextX, nextZ, 0.72));
       const gWaist = this.world.worldToGrid(nextX, bot.pos.y + 0.8, nextZ);
       const gHead = this.world.worldToGrid(nextX, bot.pos.y + 1.9, nextZ);
       const gAbove = this.world.worldToGrid(nextX, bot.pos.y + 2.9, nextZ);
-      const blockedLow = this.world.voxels.get(this.world.key(gWaist.gx, gWaist.gy, gWaist.gz));
-      const blockedHigh = this.world.voxels.get(this.world.key(gHead.gx, gHead.gy, gHead.gz));
-      const blockedAbove = this.world.voxels.get(this.world.key(gAbove.gx, gAbove.gy, gAbove.gz));
+      const rawLow = this.world.voxels.get(this.world.key(gWaist.gx, gWaist.gy, gWaist.gz));
+      const rawHigh = this.world.voxels.get(this.world.key(gHead.gx, gHead.gy, gHead.gz));
+      const rawAbove = this.world.voxels.get(this.world.key(gAbove.gx, gAbove.gy, gAbove.gz));
+      const blockedLow = rawLow && !rawLow.isProp ? rawLow : null;
+      const blockedHigh = rawHigh && !rawHigh.isProp ? rawHigh : null;
+      const blockedAbove = rawAbove && !rawAbove.isProp ? rawAbove : null;
 
       if (!blockedLow && !blockedHigh && !entersBuilding) {
         bot.pos.x = nextX;
@@ -3061,20 +3149,23 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
         } else {
           bot.velX *= Math.pow(0.03, dt);
           bot.velZ *= Math.pow(0.03, dt);
-          bot.strafeDir = -bot.strafeDir;
-          bot.avoidanceSign = -(bot.avoidanceSign || 1);
-          bot.avoidanceTimer = 1.4;
+          // Only flip avoidanceSign when lockout has expired (prevents frame-to-frame left/right ping-pong!)
+          if ((bot.avoidanceTimer || 0) <= 0) {
+            bot.strafeDir = -bot.strafeDir;
+            bot.avoidanceSign = -(bot.avoidanceSign || 1);
+            bot.avoidanceTimer = 1.6;
+          }
         }
       }
     }
 
-    // Anti-Stuck Progress Watchdog (Inertia-Preserving Detour Steering — ZERO Position Snaps / Teleports!)
+    // Anti-Stuck Progress Watchdog (12-Direction Open-Corridor Probing + Inertia-Preserving Detour Steering!)
     if (!bot.lastProgressPos) {
       bot.lastProgressPos = bot.pos.clone();
     }
-    if (desiredSpeed > 1.35 && !bot.rescueTarget && (bot.postReviveTimer || 0) <= 0) {
+    if (desiredSpeed > 0.65 && !bot.rescueTarget && (bot.postReviveTimer || 0) <= 0) {
       bot.stuckTimer = (bot.stuckTimer || 0) + dt;
-      if (bot.stuckTimer >= 0.65) {
+      if (bot.stuckTimer >= 0.6) {
         const movedDist = Math.hypot(
           bot.pos.x - bot.lastProgressPos.x,
           bot.pos.z - bot.lastProgressPos.z
@@ -3082,49 +3173,85 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
         bot.lastProgressPos.copy(bot.pos);
         bot.stuckTimer = 0;
 
-        if (movedDist < 0.42) {
+        if (movedDist < 0.45) {
           bot.stuckCount = (bot.stuckCount || 0) + 1;
-          bot.avoidanceSign = -(bot.avoidanceSign || 1);
-          bot.avoidanceTimer = 1.8;
-          if (bot.stuckCount >= 2) {
-            const pushedOut = this.world.pushOutOfBuildingFootprint
-              ? this.world.pushOutOfBuildingFootprint(bot.pos.x, bot.pos.z, 3.1)
-              : { x: bot.pos.x, z: bot.pos.z };
-            const perpSideX = -desiredDir.z * (bot.avoidanceSign || 1);
-            const perpSideZ = desiredDir.x * (bot.avoidanceSign || 1);
-            const candX = pushedOut.x + perpSideX * 3.2 - desiredDir.x * 0.8;
-            const candZ = pushedOut.z + perpSideZ * 3.2 - desiredDir.z * 0.8;
-            let detourX = candX;
-            let detourZ = candZ;
-            if (this.isPointBlocked(detourX, bot.pos.y, detourZ) && bot.stuckCount >= 4) {
-              const safePos = this.world.findSafeSpawnPoint(
-                pushedOut.x + perpSideX * 4.2,
-                pushedOut.z + perpSideZ * 4.2
-              );
-              detourX = safePos.x;
-              detourZ = safePos.z;
+          // Clear any failed detour waypoint immediately instead of waiting 6s!
+          if (bot.stuckCount >= 1 && bot._detourWaypoint) {
+            bot._detourWaypoint = null;
+          }
+          if ((bot.avoidanceTimer || 0) <= 0 || bot.stuckCount >= 2) {
+            bot.avoidanceSign = -(bot.avoidanceSign || 1);
+            bot.avoidanceTimer = 2.0;
+          }
+          // 12-direction 360° open-corridor probe: finds the longest unobstructed escape corridor around L-corners, containers & rocks!
+          const goalAng = Math.atan2(desiredDir.x || 0, desiredDir.z || 1);
+          let bestEscX = 0;
+          let bestEscZ = 0;
+          let bestEscScore = -Infinity;
+          let foundCorridor = false;
+          for (let dIdx = 0; dIdx < 12; dIdx++) {
+            const ang = goalAng + (dIdx * Math.PI * 2) / 12;
+            const ux = Math.sin(ang);
+            const uz = Math.cos(ang);
+            let clearDist = 0;
+            for (const probeD of [1.8, 3.6, 5.8]) {
+              const px = bot.pos.x + ux * probeD;
+              const pz = bot.pos.z + uz * probeD;
+              const py = this.world.getGroundHeightAt(px, pz);
+              if (this.isPointBlocked(px, py, pz, 0.32)) break;
+              clearDist = probeD;
             }
-            const dxD = detourX - bot.pos.x;
-            const dzD = detourZ - bot.pos.z;
+            if (clearDist >= 1.8) {
+              // Favor deep open corridors + gentle preference for forward/flanking angles over direct backtrack
+              const align = ux * (desiredDir.x || 0) + uz * (desiredDir.z || 0);
+              const score = clearDist * 2.2 + align * 1.1 + (bot.stuckCount >= 2 ? (dIdx % 2 === 0 ? 0.3 : 0) : 0);
+              if (score > bestEscScore) {
+                bestEscScore = score;
+                bestEscX = bot.pos.x + ux * Math.max(3.2, clearDist);
+                bestEscZ = bot.pos.z + uz * Math.max(3.2, clearDist);
+                foundCorridor = true;
+              }
+            }
+          }
+
+          if (foundCorridor) {
+            const dxD = bestEscX - bot.pos.x;
+            const dzD = bestEscZ - bot.pos.z;
+            const dLen = Math.hypot(dxD, dzD) || 1;
+            const ux = dxD / dLen;
+            const uz = dzD / dLen;
+            setBotDetourWaypoint(bot, bestEscX, bestEscZ, Math.min(4.8, Math.max(1.8, dLen / 2.8)));
+            bot._cachedSteerAngle = Math.atan2(ux, uz);
+            bot._unstuckDirX = ux;
+            bot._unstuckDirZ = uz;
+            bot._unstuckSlideTimer = Math.min(0.95, Math.max(0.4, dLen / 5.2));
+          } else if (bot.stuckCount >= 2) {
+            // Deeply wedged inside overlapping geometry: push out smoothly via building/static footprint pushout + safe point
+            let pushedOut = this.world.pushOutOfBuildingFootprint
+              ? this.world.pushOutOfBuildingFootprint(bot.pos.x, bot.pos.z, 3.2)
+              : { x: bot.pos.x, z: bot.pos.z };
+            if (typeof this.world.pushOutOfStaticStructures === 'function') {
+              pushedOut = this.world.pushOutOfStaticStructures(pushedOut.x, pushedOut.z, 2.4);
+            }
+            const safePos =
+              bot.stuckCount >= 3 && typeof this.world.findSafeSpawnPoint === 'function'
+                ? this.world.findSafeSpawnPoint(pushedOut.x, pushedOut.z)
+                : pushedOut;
+            const dxD = safePos.x - bot.pos.x;
+            const dzD = safePos.z - bot.pos.z;
             const dLen = Math.hypot(dxD, dzD);
             if (dLen > 0.25) {
               const ux = dxD / dLen;
               const uz = dzD / dLen;
-              setBotDetourWaypoint(
-                bot,
-                detourX,
-                detourZ,
-                Math.min(5.5, Math.max(1.8, dLen / 3.2))
-              );
+              setBotDetourWaypoint(bot, safePos.x, safePos.z, Math.min(5.0, Math.max(1.8, dLen / 3.0)));
               bot._cachedSteerAngle = Math.atan2(ux, uz);
-              // Smooth velocity steer away from obstruction (never teleports `bot.pos`!)
               bot._unstuckDirX = ux;
               bot._unstuckDirZ = uz;
-              bot._unstuckSlideTimer = Math.min(0.85, Math.max(0.32, dLen / 5.5));
+              bot._unstuckSlideTimer = Math.min(0.95, Math.max(0.35, dLen / 5.0));
             }
-            if (bot.stuckCount >= 5) {
-              bot.stuckCount = 0;
-            }
+          }
+          if (bot.stuckCount >= 5) {
+            bot.stuckCount = 0;
           }
         } else {
           bot.stuckCount = 0;

@@ -8,4 +8,4 @@ export {
   updateSoldierEquippedWeapon,
   getDefaultWeaponIdForRole,
   applySoldierAccessories
-} from '../models/soldier-model.js?v=153';
+} from '../models/soldier-model.js?v=154';

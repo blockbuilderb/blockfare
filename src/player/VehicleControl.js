@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=153';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=153';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=153';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=153';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=153';
-import { events } from '../events.js?v=153';
+import { sound } from '../audio.js?v=154';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=154';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=154';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=154';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=154';
+import { events } from '../events.js?v=154';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=153';
+} from '../core/StateMachines.js?v=154';
 
 function markShared(asset) {
   if (asset) {
@@ -2534,27 +2534,53 @@ export const VehicleControlMethods = {
       isMotoOrAtv ||
       isWarhorse;
 
-    if (!v.isEmplacement && (absGroundSpd > 0.18 || (canStandstillPivot && steer !== 0))) {
-      // Realistic Ackermann / Tracked Skid-Steer + High-Speed Tire/Track Lateral Grip Envelope:
+    if (!v.isEmplacement) {
+      // Realistic Ackermann / Tracked Skid-Steer + Angular Yaw Inertia (turning takes physical time to spool & settle!):
       // - Tanks & SPAAGs can neutral-pivot on the spot (R = 0m at 0 km/h) via cross-drive tracks!
       // - Wheeled APCs (R_min = 8.8m) & Humvees/Tigrs (R_min = 7.5m) require rolling motion and obey lateral G-limits at top speed!
-      const maxYawRate = this.computeGroundVehicleMaxYawRate(v, absGroundSpd, subsystemTurnMult);
+      const canSteerNow = absGroundSpd > 0.18 || (canStandstillPivot && steer !== 0);
+      const maxYawRate = canSteerNow
+        ? this.computeGroundVehicleMaxYawRate(v, absGroundSpd, subsystemTurnMult)
+        : 0;
       const dirSign = v.forwardSpeed < -0.18 ? -1 : 1;
-      v.yaw += steer * dt * maxYawRate * dirSign;
-      if (isMotoOrAtv && !isWarhorse && !isDinoMount) {
-        this.yaw += steer * dt * maxYawRate * dirSign * 0.55;
+      const targetYawRate = canSteerNow ? steer * maxYawRate * dirSign : 0;
+      const yawInertiaAccel =
+        v.type === 'tank' || v.type === 'truck_transport'
+          ? 3.2
+          : v.type === 'apc' || v.type === 'aa'
+          ? 4.4
+          : isWarhorse || isDinoMount
+          ? 5.2
+          : isMotoOrAtv
+          ? 7.8
+          : 5.0;
+      const curYawRate = v._yawRate || 0;
+      const maxYawStep = yawInertiaAccel * dt;
+      v._yawRate =
+        curYawRate + THREE.MathUtils.clamp(targetYawRate - curYawRate, -maxYawStep, maxYawStep);
+      if (Math.abs(v._yawRate) < 0.002 && targetYawRate === 0) v._yawRate = 0;
+      if (v._yawRate !== 0) {
+        v.yaw += v._yawRate * dt;
+        if (isMotoOrAtv && !isWarhorse && !isDinoMount) {
+          this.yaw += v._yawRate * dt * 0.55;
+        }
       }
     }
 
-    // Dynamic Motorcycle / Scooter / E-Moto Cornering Lean (v.roll), Wheelie Pitch (v.pitch) & 3D Rider Visibility
+    // Dynamic Motorcycle / Scooter / E-Moto Cornering Lean (v.roll), Terrain Slope + Wheelie Pitch (v.pitch) & 3D Rider Visibility
     if (isMotoOrAtv) {
       const spdNorm = THREE.MathUtils.clamp(Math.abs(v.forwardSpeed) / Math.max(12, v.speed * 0.55), 0, 1);
-      const targetBikeRoll = isWarhorse
-        ? steer * spdNorm * 0.08
-        : v.type === 'atv'
-        ? -steer * spdNorm * 0.14
-        : steer * spdNorm * 0.48;
-      const targetBikePitch =
+      const terrainPitch = v._terrainPitch || 0;
+      const terrainRoll = v._terrainRoll || 0;
+      const leanRateNorm = THREE.MathUtils.clamp((v._yawRate || 0) / Math.max(0.6, v.turnRate || 1.6), -1.2, 1.2);
+      const targetBikeRoll =
+        (isWarhorse
+          ? leanRateNorm * spdNorm * 0.08
+          : v.type === 'atv'
+          ? -leanRateNorm * spdNorm * 0.14
+          : leanRateNorm * spdNorm * 0.46) +
+        terrainRoll * (v.type === 'atv' ? 0.85 : 0.45);
+      const wheeliePitch =
         isWheelieBoost && v.forwardSpeed > 3.5
           ? isWarhorse
             ? 0.14
@@ -2564,8 +2590,16 @@ export const VehicleControlMethods = {
             ? 0.24
             : 0.36
           : 0;
-      v.roll = THREE.MathUtils.lerp(v.roll || 0, targetBikeRoll, Math.min(1, dt * 8.5));
-      v.pitch = THREE.MathUtils.lerp(v.pitch || 0, targetBikePitch, Math.min(1, dt * 7.5));
+      // Add subtle acceleration squat / braking dive pitch + terrain slope pitch!
+      const squatDivePitch =
+        accel > 0 && v.forwardSpeed > 1.0
+          ? 0.045 * (1 - spdNorm * 0.5)
+          : accel < 0 && v.forwardSpeed > 2.5
+          ? -0.075 * spdNorm
+          : 0;
+      const targetBikePitch = THREE.MathUtils.clamp(terrainPitch + wheeliePitch + squatDivePitch, -0.45, 0.55);
+      v.roll = THREE.MathUtils.lerp(v.roll || 0, targetBikeRoll, Math.min(1, dt * 6.5));
+      v.pitch = THREE.MathUtils.lerp(v.pitch || 0, targetBikePitch, Math.min(1, dt * 6.5));
 
       const riderGroup = v.mesh?.userData?.riderGroup;
       if (riderGroup) {
@@ -4771,7 +4805,8 @@ export const VehicleControlMethods = {
             tailFracH *
             (0.46 + 0.54 * weathercockScale);
         }
-        const maxYawAccel = (onPadOrRoof && collectiveInput <= 0 ? 4.8 : 2.55) * yawAuthMult * tailFracH;
+        const heliMassScale = isAttackHeli ? 0.9 : 0.76;
+        const maxYawAccel = (onPadOrRoof && collectiveInput <= 0 ? 3.8 : 1.95) * yawAuthMult * tailFracH * heliMassScale;
         v._heliYawRate += THREE.MathUtils.clamp(
           desYawRate - v._heliYawRate,
           -maxYawAccel * dt,
@@ -4967,13 +5002,14 @@ export const VehicleControlMethods = {
       }
 
       // ─── SHARED NEWTONIAN ROTORCRAFT DYNAMICS (BOTH EASY & HARD MODES) ──────
-      // 1. Airframe Rotational Inertia (`I_xx`, `I_zz` hub torque slew — cannot snap pitch/roll in 1 frame!)
-      const maxPitchRate = (isHeliEasyMode ? 1.08 : 1.48) * rollAgilityMult;
-      const maxRollRate = (isHeliEasyMode ? 1.42 : 1.92) * rollAgilityMult;
-      const maxPitchAccel = (onPadOrRoof && collectiveInput <= 0 ? 6.5 : 3.45) * rollAgilityMult;
-      const maxRollAccel = (onPadOrRoof && collectiveInput <= 0 ? 7.0 : 4.5) * rollAgilityMult;
+      // 1. Airframe Rotational Inertia (`I_xx`, `I_zz` hub torque slew — heavy 9t transport vs agile attack gunship)
+      const hubInertiaScale = isAttackHeli ? 0.9 : 0.76;
+      const maxPitchRate = (isHeliEasyMode ? 0.96 : 1.38) * rollAgilityMult * hubInertiaScale;
+      const maxRollRate = (isHeliEasyMode ? 1.24 : 1.76) * rollAgilityMult * hubInertiaScale;
+      const maxPitchAccel = (onPadOrRoof && collectiveInput <= 0 ? 5.2 : 2.55) * rollAgilityMult * hubInertiaScale;
+      const maxRollAccel = (onPadOrRoof && collectiveInput <= 0 ? 5.8 : 3.35) * rollAgilityMult * hubInertiaScale;
 
-      const desPitchRate = THREE.MathUtils.clamp((cmdPitch - (v.pitch || 0)) * 3.6, -maxPitchRate, maxPitchRate);
+      const desPitchRate = THREE.MathUtils.clamp((cmdPitch - (v.pitch || 0)) * 2.95, -maxPitchRate, maxPitchRate);
       v._heliPitchRate += THREE.MathUtils.clamp(
         desPitchRate - v._heliPitchRate,
         -maxPitchAccel * dt,
@@ -4981,7 +5017,7 @@ export const VehicleControlMethods = {
       );
       v.pitch = THREE.MathUtils.clamp((v.pitch || 0) + v._heliPitchRate * dt, -0.62, 0.52);
 
-      const desRollRate = THREE.MathUtils.clamp((cmdRoll - (v.roll || 0)) * 4.0, -maxRollRate, maxRollRate);
+      const desRollRate = THREE.MathUtils.clamp((cmdRoll - (v.roll || 0)) * 3.25, -maxRollRate, maxRollRate);
       v._heliRollRate += THREE.MathUtils.clamp(
         desRollRate - v._heliRollRate,
         -maxRollAccel * dt,
@@ -4990,10 +5026,12 @@ export const VehicleControlMethods = {
       v.roll = THREE.MathUtils.clamp((v.roll || 0) + v._heliRollRate * dt, -0.68, 0.68);
 
       // 2. Main-Rotor Collective Spool & 3D Thrust Vector Integration (`F = m*a`)
+      // Turbine/rotor collective takes tangible time to spool up on takeoff & settle on descent
+      const rotorSpoolRate = reqRotorThrust > v._heliRotorThrust ? 2.65 : 3.25;
       v._heliRotorThrust = THREE.MathUtils.lerp(
         v._heliRotorThrust,
         reqRotorThrust,
-        Math.min(1, dt * 4.4)
+        Math.min(1, dt * rotorSpoolRate)
       );
 
       const noseFwdX = -Math.sin(v.yaw || 0);

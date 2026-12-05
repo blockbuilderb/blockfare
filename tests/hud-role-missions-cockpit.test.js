@@ -1,8 +1,8 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { CommandPanel } from '../src/ui/CommandPanel.js?v=153';
-import { HudRenderer } from '../src/ui/HudRenderer.js?v=153';
+import { CommandPanel } from '../src/ui/CommandPanel.js?v=154';
+import { HudRenderer } from '../src/ui/HudRenderer.js?v=154';
 
 function makeMockElement(id = '') {
   const attrs = new Map();
@@ -243,5 +243,89 @@ describe('Bottom-Right Aircraft Cockpit HUD: Engine RPM, Climb/Dive Profile & Co
     ui.updateAircraftCockpitHud(jet, 1.0);
     assert.notEqual(ui.el('air-hud-hp-val').textContent, '100%');
     assert.match(ui.el('air-hud-hp-val').textContent, /ENG 15%/);
+  });
+
+  test('switches Turn Coordinator, Climb/Dive, Compass, and Body-vs-View silhouettes to helicopter shapes when flying a heli', () => {
+    const domMap = new Map();
+    const getEl = (id) => {
+      if (!domMap.has(id)) domMap.set(id, makeMockElement(id));
+      return domMap.get(id);
+    };
+    const heli = {
+      isAircraft: true,
+      isHelicopter: true,
+      aircraftRole: 'heli_transport',
+      type: 'heli_transport',
+      team: 'US',
+      hp: 1200,
+      maxHp: 1200,
+      speed: 24,
+      maxSpeed: 56,
+      cruiseSpeed: 32,
+      minSpeed: 0,
+      throttlePct: 0.72,
+      yaw: 0,
+      pitch: 0.05,
+      roll: 0,
+      pos: { x: 0, y: 45, z: 0 },
+      velVector: { x: 0, y: 2, z: -24 },
+      airframeParts: { avionics: 100, cockpit: 100, leftWing: 100, rightWing: 100, engines: 100, tail: 100 }
+    };
+    const ui = {
+      el: getEl,
+      player: { activeVehicle: heli, yaw: 0, pitch: 0, keys: {} },
+      world: { getGroundHeightAt: () => 0 },
+      _setText: HudRenderer._setText,
+      updateAircraftCockpitHud: HudRenderer.updateAircraftCockpitHud
+    };
+
+    ui.updateAircraftCockpitHud(heli, 0.05);
+
+    assert.equal(ui.el('air-hud-icon').textContent, '🚁');
+    assert.match(ui.el('air-tc-plane').innerHTML, /y1="42" x2="105" y2="42"/);
+    assert.doesNotMatch(ui.el('air-profile-shape').innerHTML, /air-profile-ab-flame/);
+    assert.match(ui.el('air-profile-shape').innerHTML, /#7bed9f/);
+    assert.match(ui.el('air-compass-shape').innerHTML, /#7bed9f/);
+    assert.match(ui.el('air-bvv-shape').innerHTML, /x1="30" y1="24" x2="82" y2="66"/);
+
+    // B-2 Spirit & Wright Flyer also swap Turn Coordinator, Compass, and BVV silhouettes cleanly
+    const b2 = { ...heli, isHelicopter: false, aircraftRole: 'b2_spirit', type: 'plane' };
+    ui._airCockpitHudAccum = 0.05;
+    ui.updateAircraftCockpitHud(b2, 0.05);
+    assert.match(ui.el('air-tc-plane').innerHTML, /#00d2d3/);
+    assert.match(ui.el('air-compass-shape').innerHTML, /#00d2d3/);
+
+    const wright = { ...heli, isHelicopter: false, aircraftRole: 'wright_flyer', type: 'plane' };
+    ui._airCockpitHudAccum = 0.05;
+    ui.updateAircraftCockpitHud(wright, 0.05);
+    assert.match(ui.el('air-tc-plane').innerHTML, /#ffeaa7/);
+    assert.match(ui.el('air-bvv-shape').innerHTML, /#f39c12/);
+  });
+
+  test('renders accurate ground vehicle & emplacement silhouettes for 6x6 truck, HMG pit, and AA pit', () => {
+    const domMap = new Map();
+    const getEl = (id) => {
+      if (!domMap.has(id)) domMap.set(id, makeMockElement(id));
+      return domMap.get(id);
+    };
+    const ui = {
+      el: getEl,
+      player: { yaw: 0, keys: {} },
+      world: {},
+      _setText: HudRenderer._setText,
+      updateVehicleOrientationHud: HudRenderer.updateVehicleOrientationHud
+    };
+
+    ui.updateVehicleOrientationHud({ type: 'truck_transport', yaw: 0, turretYaw: 0, speed: 5, hp: 900, maxHp: 900 });
+    assert.match(ui.el('veh-svg-hull').innerHTML, /6×6/);
+    assert.doesNotMatch(ui.el('veh-svg-hull').innerHTML, /4×4/);
+
+    ui.updateVehicleOrientationHud({ type: 'emplace_hmg', yaw: 0, turretYaw: 0, speed: 0, hp: 500, maxHp: 500 });
+    assert.equal(ui.el('veh-orient-title').textContent, 'HEAVY MG BUNKER EMPLACEMENT');
+    assert.doesNotMatch(ui.el('veh-svg-hull').innerHTML, /4×4/);
+
+    ui.updateVehicleOrientationHud({ type: 'emplace_aa', yaw: 0, turretYaw: 0, speed: 0, hp: 600, maxHp: 600 });
+    assert.match(ui.el('veh-svg-hull').innerHTML, /AA PIT/);
+    assert.doesNotMatch(ui.el('veh-svg-hull').innerHTML, /SPAAG/);
   });
 });

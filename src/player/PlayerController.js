@@ -1,31 +1,31 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=153';
-import { sound } from '../audio.js?v=153';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=153';
+import { VOXEL_SIZE } from '../world.js?v=154';
+import { sound } from '../audio.js?v=154';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=154';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=153';
+} from '../utils/KeyboardShortcuts.js?v=154';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=153';
-import { events, makeEventBridge } from '../events.js?v=153';
-import { GunsmithMethods } from './GunsmithState.js?v=153';
-import { FortificationMethods } from './FortificationBuilder.js?v=153';
-import { CommanderMethods } from './CommanderAbilities.js?v=153';
-import { VehicleControlMethods } from './VehicleControl.js?v=153';
-import { CombatMethods } from './PlayerCombat.js?v=153';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=153';
+} from '../models/weapon-model.js?v=154';
+import { events, makeEventBridge } from '../events.js?v=154';
+import { GunsmithMethods } from './GunsmithState.js?v=154';
+import { FortificationMethods } from './FortificationBuilder.js?v=154';
+import { CommanderMethods } from './CommanderAbilities.js?v=154';
+import { VehicleControlMethods } from './VehicleControl.js?v=154';
+import { CombatMethods } from './PlayerCombat.js?v=154';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=154';
 import {
   loadSavedSoldierAppearance,
   saveSoldierAppearance,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=153';
+} from '../assets/soldier-cosmetics.js?v=154';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -33,7 +33,7 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=153';
+} from '../core/StateMachines.js?v=154';
 
 const _pcUpAxis = new THREE.Vector3(0, 1, 0);
 const _pcAnchorOrigin = new THREE.Vector3();
@@ -3067,13 +3067,21 @@ export class PlayerController {
       this.vel.x = THREE.MathUtils.lerp(this.vel.x, moveDir.x * baseSpeed, Math.min(1, dt * 3.5));
       this.vel.z = THREE.MathUtils.lerp(this.vel.z, moveDir.z * baseSpeed, Math.min(1, dt * 3.5));
     } else if (!this.bhopEnabled) {
-      // Tactical Ground & Air Movement with Physical Human Mass & Stride Ramp-Up:
-      // Starting from a standstill builds momentum smoothly through walk -> jog -> sprint (~0.6s ramp),
-      // while releasing WASD applies natural boot-ground friction deceleration.
+      // Tactical Ground & Air Movement with Physical Human Mass & Stride Momentum:
+      // Starting from a standstill builds momentum smoothly through walk -> jog -> sprint,
+      // changing direction carries real body inertia, and releasing WASD brakes naturally.
       if (this.isGrounded) {
         const curH = Math.hypot(this.vel.x, this.vel.z);
+        // Subtle loadout/stance mass factor (1.0 standard, up to ~1.22 for heavy armor/LMG/RPG or prone)
+        const curWep = typeof this.currentWeapon === 'function' ? this.currentWeapon() : null;
+        const heavyKitBonus =
+          (curWep && (curWep.category === 'lmg' || curWep.category === 'launcher' || curWep.category === 'amr') ? 0.12 : 0) +
+          ((this.armor || 0) >= 60 ? 0.06 : 0) +
+          (this.prone ? 0.14 : this.crouching ? 0.06 : 0);
+        const massFactor = 1.0 + heavyKitBonus;
+
         if (!isMoving) {
-          const decelMs2 = 18.5 + curH * 1.4;
+          const decelMs2 = (11.5 + curH * 0.95) / massFactor;
           if (curH <= decelMs2 * dt) {
             this.vel.x = 0;
             this.vel.z = 0;
@@ -3082,23 +3090,24 @@ export class PlayerController {
             this.vel.x *= scale;
             this.vel.z *= scale;
           }
-          this._strideSpool = Math.max(0, (this._strideSpool || 0) - dt * 3.5);
+          this._strideSpool = Math.max(0, (this._strideSpool || 0) - dt * 2.8);
         } else {
-          this._strideSpool = Math.min(1.0, (this._strideSpool || 0) + dt * 2.1);
+          this._strideSpool = Math.min(1.0, (this._strideSpool || 0) + dt * 1.85);
           const spdFrac = THREE.MathUtils.clamp(curH / Math.max(1, baseSpeed), 0, 1.1);
-          // Progressive leg-drive curve: controlled initial push-off -> strong mid-stride -> smooth top-end taper
+          // Progressive leg-drive curve: weighted initial push-off -> strong mid-stride -> smooth top-end taper
           const strideAccelMs2 =
-            (sprinting ? 14.5 : 16.0) *
-            (0.45 + 0.55 * this._strideSpool) *
-            Math.max(0.18, 1.0 - 0.65 * spdFrac * spdFrac);
+            ((sprinting ? 10.5 : 12.0) / massFactor) *
+            (0.38 + 0.62 * this._strideSpool) *
+            Math.max(0.2, 1.0 - 0.62 * spdFrac * spdFrac);
           const targetVx = moveDir.x * baseSpeed;
           const targetVz = moveDir.z * baseSpeed;
           const dvx = targetVx - this.vel.x;
           const dvz = targetVz - this.vel.z;
           const dvLen = Math.hypot(dvx, dvz);
-          // pivoting against current momentum uses stronger braking traction
+          // Pivoting/reversing against current momentum requires real deceleration first (no instant A/D snap)
           const dotAlign = curH > 0.2 ? (this.vel.x * moveDir.x + this.vel.z * moveDir.z) / curH : 1;
-          const maxStep = (dotAlign < 0.2 ? 24.0 : strideAccelMs2) * dt;
+          const pivotDecelMs2 = (dotAlign < -0.25 ? 15.5 : 13.8) / massFactor;
+          const maxStep = (dotAlign < 0.2 ? pivotDecelMs2 : strideAccelMs2) * dt;
           if (dvLen <= maxStep) {
             this.vel.x = targetVx;
             this.vel.z = targetVz;
@@ -3108,8 +3117,8 @@ export class PlayerController {
           }
         }
       } else {
-        this.vel.x = THREE.MathUtils.lerp(this.vel.x, moveDir.x * baseSpeed, Math.min(1, dt * 3.2));
-        this.vel.z = THREE.MathUtils.lerp(this.vel.z, moveDir.z * baseSpeed, Math.min(1, dt * 3.2));
+        this.vel.x = THREE.MathUtils.lerp(this.vel.x, moveDir.x * baseSpeed, Math.min(1, dt * 2.2));
+        this.vel.z = THREE.MathUtils.lerp(this.vel.z, moveDir.z * baseSpeed, Math.min(1, dt * 2.2));
       }
     } else if (this.isGrounded && !jumpedThisFrame) {
       // 1) Ground Friction (`PM_Friction`)

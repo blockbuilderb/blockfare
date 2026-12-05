@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=153';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=153';
+import { sound } from './audio.js?v=154';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=154';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=153';
+} from './assets/vehicle-defs.js?v=154';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=153';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=153';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=153';
-import { events, makeEventBridge } from './events.js?v=153';
+} from './models/vehicle-model.js?v=154';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=154';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=154';
+import { events, makeEventBridge } from './events.js?v=154';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=153';
+} from './core/StateMachines.js?v=154';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -6685,6 +6685,7 @@ export class VehicleManager {
         }
 
         if (!stepRes.blocked) {
+          const prevGroundY = v.pos.y;
           v.pos.x = Math.max(-2800, Math.min(2800, finalX));
           v.pos.z = Math.max(-1800, Math.min(1800, finalZ));
           const baseGroundY = this.world.getGroundHeightAt(v.pos.x, v.pos.z);
@@ -6696,9 +6697,69 @@ export class VehicleManager {
             Math.min(1, dt * climbLerpRate)
           );
           if (v.climbOffsetY < 0.01) v.climbOffsetY = 0;
-          v.pos.y = baseGroundY + v.climbOffsetY;
+          const targetSurfaceY = baseGroundY + v.climbOffsetY;
+
+          if (v.type === 'bike' || v.type === 'atv') {
+            // Real vertical gravity + hill-crest airtime + damped suspension compression for bikes & ATVs!
+            const safeDt = Math.max(0.004, Math.min(0.05, dt));
+            const slopeVertVel = (targetSurfaceY - prevGroundY) / safeDt;
+            if (typeof v._vertVel !== 'number') v._vertVel = 0;
+            if (v._isAirborne || (v.pos.y > targetSurfaceY + 0.14 && Math.abs(v.forwardSpeed || 0) > 6.5)) {
+              v._vertVel -= 18.5 * safeDt;
+              const nextY = v.pos.y + v._vertVel * safeDt;
+              if (nextY <= targetSurfaceY) {
+                const impactVy = Math.abs(v._vertVel);
+                v.pos.y = targetSurfaceY;
+                v._vertVel = 0;
+                v._isAirborne = false;
+                if (impactVy > 3.5) {
+                  v._suspCompression = Math.min(0.28, impactVy * 0.025);
+                  if (v.driver === player && player?.addShake) {
+                    player.addShake(Math.min(0.32, impactVy * 0.022));
+                  }
+                }
+              } else {
+                v.pos.y = nextY;
+                v._isAirborne = true;
+              }
+            } else {
+              // Cresting a ridge at speed: if ground drops away faster than gravity, launch smoothly into airtime!
+              const prevSlopeVy = v._lastSlopeVy || 0;
+              if (
+                Math.abs(v.forwardSpeed || 0) > 9.0 &&
+                prevSlopeVy > 1.4 &&
+                slopeVertVel < prevSlopeVy - 2.6
+              ) {
+                v._vertVel = Math.min(7.5, prevSlopeVy * 0.85);
+                v._isAirborne = true;
+                v.pos.y = Math.max(targetSurfaceY, prevGroundY + v._vertVel * safeDt);
+              } else {
+                v.pos.y = targetSurfaceY;
+                v._vertVel = 0;
+                v._isAirborne = false;
+              }
+              v._lastSlopeVy = THREE.MathUtils.lerp(prevSlopeVy, slopeVertVel, Math.min(1, safeDt * 10));
+            }
+            if ((v._suspCompression || 0) > 0.002) {
+              v._suspCompression = THREE.MathUtils.lerp(v._suspCompression, 0, Math.min(1, safeDt * 8.5));
+            } else {
+              v._suspCompression = 0;
+            }
+          } else {
+            v.pos.y = targetSurfaceY;
+          }
         } else {
-          v.forwardSpeed = 0;
+          const prevSpd = v.forwardSpeed || 0;
+          const impactSpd = Math.abs(prevSpd);
+          if (impactSpd > 5.0 && v.type !== 'trebuchet' && !v.isEmplacement) {
+            // Physical impact recoil & camera jolt instead of dead-brick freeze
+            v.forwardSpeed = -Math.sign(prevSpd) * Math.min(3.0, impactSpd * 0.22);
+            if (v.driver === player && player?.addShake) {
+              player.addShake(Math.min(0.45, impactSpd * 0.025));
+            }
+          } else {
+            v.forwardSpeed = 0;
+          }
           if (!v.driver && v.npcDriver && v.patrolPoints) {
             v.patrolIndex = (v.patrolIndex + 1) % v.patrolPoints.length;
           }
@@ -6751,11 +6812,35 @@ export class VehicleManager {
       }
 
       if (v.type === 'bike' || v.type === 'atv') {
+        // Sample local terrain slope under bike/ATV wheels so bikes tilt naturally up/down hills & ridges!
+        if (this.world && typeof this.world.getGroundHeightAt === 'function') {
+          const fwdX = -Math.sin(v.yaw || 0);
+          const fwdZ = -Math.cos(v.yaw || 0);
+          const rightX = Math.cos(v.yaw || 0);
+          const rightZ = -Math.sin(v.yaw || 0);
+          const spanL = v.type === 'atv' ? 1.05 : 0.95;
+          const spanW = v.type === 'atv' ? 0.68 : 0.42;
+          const fY = this.world.getGroundHeightAt(v.pos.x + fwdX * spanL, v.pos.z + fwdZ * spanL);
+          const rY = this.world.getGroundHeightAt(v.pos.x - fwdX * spanL, v.pos.z - fwdZ * spanL);
+          const rtY = this.world.getGroundHeightAt(v.pos.x + rightX * spanW, v.pos.z + rightZ * spanW);
+          const ltY = this.world.getGroundHeightAt(v.pos.x - rightX * spanW, v.pos.z - rightZ * spanW);
+          const rawTPitch = v._isAirborne
+            ? THREE.MathUtils.clamp((v._vertVel || 0) * 0.045, -0.32, 0.34)
+            : THREE.MathUtils.clamp(Math.atan2(fY - rY, spanL * 2), -0.38, 0.38);
+          const rawTRoll = v._isAirborne
+            ? 0
+            : THREE.MathUtils.clamp(Math.atan2(ltY - rtY, spanW * 2), -0.3, 0.3);
+          v._terrainPitch = THREE.MathUtils.lerp(v._terrainPitch || 0, rawTPitch, Math.min(1, dt * 8.0));
+          v._terrainRoll = THREE.MathUtils.lerp(v._terrainRoll || 0, rawTRoll, Math.min(1, dt * 8.0));
+        }
         if (!v.driver) {
-          v.pitch = THREE.MathUtils.lerp(v.pitch || 0, 0, dt * 6.0);
-          v.roll = THREE.MathUtils.lerp(v.roll || 0, 0, dt * 6.0);
+          v.pitch = THREE.MathUtils.lerp(v.pitch || 0, v._terrainPitch || 0, Math.min(1, dt * 6.0));
+          v.roll = THREE.MathUtils.lerp(v.roll || 0, (v._terrainRoll || 0) * (v.type === 'atv' ? 0.85 : 0.45), Math.min(1, dt * 6.0));
         }
         syncMotoWheeliePose(v, this.world);
+        if ((v._suspCompression || 0) > 0.002 && v.mesh) {
+          v.mesh.position.y -= v._suspCompression;
+        }
 
         // Show 3D Articulated Rider Model in 3rd-Person Chase View (or when driven by an AI bot)
         const riderGroup = v.mesh?.userData?.riderGroup;

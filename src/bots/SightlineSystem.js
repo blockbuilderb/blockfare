@@ -1,5 +1,5 @@
-import { BOT } from '../config.js?v=153';
-import { tmpVec3 } from '../utils/VectorPool.js?v=153';
+import { BOT } from '../config.js?v=154';
+import { tmpVec3 } from '../utils/VectorPool.js?v=154';
 
 /**
  * Multi-Ray "Vision Tube" Sightline Check:
@@ -153,25 +153,31 @@ export function canBotSeeTarget(bot, targetKey, targetPos, checkFov = true, targ
   return vis;
 }
 
+function isSolidBotVoxel(world, gx, gy, gz) {
+  if (typeof world.getVoxel === 'function') {
+    const v = world.getVoxel(gx, gy, gz);
+    return Boolean(v && !v.isProp);
+  }
+  if (world.voxels) {
+    const v = world.voxels.get(world.key(gx, gy, gz));
+    return Boolean(v && !v.isProp);
+  }
+  return world.hasVoxel ? world.hasVoxel(gx, gy, gz) : false;
+}
+
 function isColumnBlocked(world, ox, wy, oz) {
   const gWaist = world.worldToGrid(ox, wy + 0.75, oz);
-  if (
-    world.hasVoxel
-      ? world.hasVoxel(gWaist.gx, gWaist.gy, gWaist.gz)
-      : world.voxels.has(world.key(gWaist.gx, gWaist.gy, gWaist.gz))
-  ) {
+  if (isSolidBotVoxel(world, gWaist.gx, gWaist.gy, gWaist.gz)) {
     return true;
   }
   const gHead = world.worldToGrid(ox, wy + 1.75, oz);
-  return world.hasVoxel
-    ? world.hasVoxel(gHead.gx, gHead.gy, gHead.gz)
-    : world.voxels.has(world.key(gHead.gx, gHead.gy, gHead.gz));
+  return isSolidBotVoxel(world, gHead.gx, gHead.gy, gHead.gz);
 }
 
 /**
- * Checks if a world position is blocked by waist/head-level voxels (including a soldier
- * shoulder-clearance radius) OR lies inside a building/container footprint so bots steer
- * cleanly around structures, castle curtain walls, towers, and corners.
+ * Checks if a world position is blocked by waist/head-level solid voxels (including a soldier
+ * shoulder-clearance radius) OR lies inside a building/container/static-structure footprint so bots
+ * steer cleanly around structures, shipping containers, castle walls, towers, fences, and corners.
  * Unrolled with zero per-call array or string allocations.
  */
 export function isPointBlocked(wx, wy, wz, padRadius = 0.52) {
@@ -180,6 +186,12 @@ export function isPointBlocked(wx, wy, wz, padRadius = 0.52) {
   if (
     world.isInsideBuildingOrContainer &&
     world.isInsideBuildingOrContainer(wx, wz, bldMargin)
+  ) {
+    return true;
+  }
+  if (
+    world.isInsideStaticStructure &&
+    world.isInsideStaticStructure(wx, wz, Math.max(0.55, padRadius + 0.35))
   ) {
     return true;
   }

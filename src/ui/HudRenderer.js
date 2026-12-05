@@ -1,6 +1,6 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=153';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=153';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=154';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=154';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -2132,36 +2132,117 @@ export const HudRenderer = {
       }
     }
 
-    // Update Tactical Soldier Limb & Modular Airframe Paper-Doll SVGs + Fracture Badge (dirty-checked!)
+    // Update Tactical Soldier Limb & Modular Airframe / Rotorcraft Paper-Doll SVGs + Fracture Badge (dirty-checked!)
     const soldierSvgEl = this.el('soldier-limb-svg');
     const airSvgEl = this.el('aircraft-dmg-svg');
+    const heliSvgEl = this.el('heli-dmg-svg');
     const fracBadgeEl = this.el('fracture-badge');
     const zoneHex = (pct) =>
       pct <= 0 ? '#2f3542' : pct <= 30 ? '#ff4757' : pct <= 65 ? '#ffa502' : pct <= 88 ? '#eccc68' : '#2ecc71';
     if (soldierSvgEl && airSvgEl) {
       const showAirDoll = Boolean(inAircraftVitals && activeVeh && activeVeh.airframeParts);
+      const isHeliDoll = Boolean(
+        showAirDoll &&
+          (activeVeh.isHelicopter ||
+            activeVeh.aircraftRole === 'heli_transport' ||
+            activeVeh.aircraftRole === 'heli_attack')
+      );
+      const showPlaneSvg = showAirDoll && !isHeliDoll;
+      const showHeliSvg = showAirDoll && isHeliDoll;
       if (soldierSvgEl.classList.contains('hidden') !== showAirDoll) {
         soldierSvgEl.classList.toggle('hidden', showAirDoll);
       }
-      if (airSvgEl.classList.contains('hidden') === showAirDoll) {
-        airSvgEl.classList.toggle('hidden', !showAirDoll);
+      if (airSvgEl.classList.contains('hidden') === showPlaneSvg) {
+        airSvgEl.classList.toggle('hidden', !showPlaneSvg);
+      }
+      if (heliSvgEl && heliSvgEl.classList.contains('hidden') === showHeliSvg) {
+        heliSvgEl.classList.toggle('hidden', !showHeliSvg);
       }
       if (showAirDoll) {
+        // Reset infantry pose cache so exiting aircraft/heli always restores STAND/AIRBORNE label immediately
+        soldierSvgEl._lastPoseSig = '';
         const ap = activeVeh.airframeParts;
-        const airSig = `${ap.avionics}|${ap.cockpit}|${ap.leftWing}|${ap.rightWing}|${ap.engines}|${ap.tail}`;
-        if (airSvgEl._lastSig !== airSig) {
-          airSvgEl._lastSig = airSig;
-          this.el('air-svg-avionics')?.setAttribute('fill', zoneHex(ap.avionics ?? 100));
-          this.el('air-svg-cockpit')?.setAttribute('fill', zoneHex(ap.cockpit ?? 100));
-          this.el('air-svg-lwing')?.setAttribute('fill', zoneHex(ap.leftWing ?? 100));
-          this.el('air-svg-rwing')?.setAttribute('fill', zoneHex(ap.rightWing ?? 100));
-          this.el('air-svg-engines')?.setAttribute('fill', zoneHex(ap.engines ?? 100));
-          this.el('air-svg-tail')?.setAttribute('fill', zoneHex(ap.tail ?? 100));
+        const airRoleKey = isHeliDoll ? 'heli' : activeVeh.aircraftRole || 'fighter';
+        const airSig = `${airRoleKey}|${ap.avionics}|${ap.cockpit}|${ap.leftWing}|${ap.rightWing}|${ap.engines}|${ap.tail}`;
+        if (isHeliDoll && heliSvgEl) {
+          if (heliSvgEl._lastSig !== airSig) {
+            heliSvgEl._lastSig = airSig;
+            this.el('heli-svg-avionics')?.setAttribute('fill', zoneHex(ap.avionics ?? 100));
+            this.el('heli-svg-cockpit')?.setAttribute('fill', zoneHex(ap.cockpit ?? 100));
+            this.el('heli-svg-engines')?.setAttribute('fill', zoneHex(ap.engines ?? 100));
+            this.el('heli-svg-tail')?.setAttribute('fill', zoneHex(ap.tail ?? 100));
+            const lRotHex = zoneHex(ap.leftWing ?? 100);
+            const rRotHex = zoneHex(ap.rightWing ?? 100);
+            this.el('heli-svg-lrotor')?.setAttribute('stroke', lRotHex);
+            this.el('heli-svg-rrotor')?.setAttribute('stroke', rRotHex);
+            const hubPct = Math.min(ap.engines ?? 100, ap.leftWing ?? 100, ap.rightWing ?? 100);
+            this.el('heli-svg-hub')?.setAttribute('fill', zoneHex(hubPct));
+          }
+        } else {
+          if (airSvgEl._lastRole !== airRoleKey) {
+            airSvgEl._lastRole = airRoleKey;
+            airSvgEl._lastSig = '';
+            if (airRoleKey === 'b2_spirit') {
+              airSvgEl.innerHTML = `
+                <polygon id="air-svg-avionics" points="28,9 21,17 35,17" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <polygon id="air-svg-cockpit" points="21,17 35,17 33,24 23,24" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <polygon id="air-svg-lwing" points="21,17 3,34 8,40 23,31" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <polygon id="air-svg-rwing" points="35,17 53,34 48,40 33,31" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <polygon id="air-svg-engines" points="23,24 33,24 34,35 22,35" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <polygon id="air-svg-tail" points="16,35 22,35 28,31 34,35 40,35 35,41 28,37 21,41" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+              `;
+            } else if (airRoleKey === 'gunship') {
+              airSvgEl.innerHTML = `
+                <polygon id="air-svg-avionics" points="28,4 23,11 33,11" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <rect id="air-svg-cockpit" x="23" y="11" width="10" height="8" rx="2" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <rect id="air-svg-lwing" x="4" y="21" width="19" height="6.5" rx="1.5" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <rect id="air-svg-rwing" x="33" y="21" width="19" height="6.5" rx="1.5" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <rect id="air-svg-engines" x="23" y="19" width="10" height="23" rx="2" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <polygon id="air-svg-tail" points="24,42 14,47 14,51 28,49 42,51 42,47 32,42" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+              `;
+            } else if (airRoleKey === 'wright_flyer') {
+              airSvgEl.innerHTML = `
+                <rect id="air-svg-avionics" x="18" y="8" width="20" height="4" rx="1.5" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <rect id="air-svg-cockpit" x="25" y="12" width="6" height="9" rx="1.5" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <rect id="air-svg-lwing" x="4" y="21" width="21" height="8" rx="1.5" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <rect id="air-svg-rwing" x="31" y="21" width="21" height="8" rx="1.5" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <rect id="air-svg-engines" x="24.5" y="21" width="7" height="14" rx="1.5" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <polygon id="air-svg-tail" points="24,35 21,49 35,49 32,35" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+              `;
+            } else {
+              airSvgEl.innerHTML = `
+                <polygon id="air-svg-avionics" points="28,3 24,13 32,13" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <rect id="air-svg-cockpit" x="24.5" y="13" width="7" height="9" rx="2" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <polygon id="air-svg-lwing" points="24,20 4,31 4,36 24,31" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <polygon id="air-svg-rwing" points="32,20 52,31 52,36 32,31" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <rect id="air-svg-engines" x="23.5" y="22" width="9" height="17" rx="2" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+                <polygon id="air-svg-tail" points="24,39 15,49 15,52 28,48 41,52 41,49 32,39" fill="#2ecc71" stroke="#0c1218" stroke-width="1"/>
+              `;
+            }
+            // Clear cached child refs since innerHTML replaced those SVG nodes
+            if (this._elCache) {
+              this._elCache.delete('air-svg-avionics');
+              this._elCache.delete('air-svg-cockpit');
+              this._elCache.delete('air-svg-lwing');
+              this._elCache.delete('air-svg-rwing');
+              this._elCache.delete('air-svg-engines');
+              this._elCache.delete('air-svg-tail');
+            }
+          }
+          if (airSvgEl._lastSig !== airSig) {
+            airSvgEl._lastSig = airSig;
+            this.el('air-svg-avionics')?.setAttribute('fill', zoneHex(ap.avionics ?? 100));
+            this.el('air-svg-cockpit')?.setAttribute('fill', zoneHex(ap.cockpit ?? 100));
+            this.el('air-svg-lwing')?.setAttribute('fill', zoneHex(ap.leftWing ?? 100));
+            this.el('air-svg-rwing')?.setAttribute('fill', zoneHex(ap.rightWing ?? 100));
+            this.el('air-svg-engines')?.setAttribute('fill', zoneHex(ap.engines ?? 100));
+            this.el('air-svg-tail')?.setAttribute('fill', zoneHex(ap.tail ?? 100));
+          }
         }
         const poseLblEl = this.el('vitals-pose-label');
         if (poseLblEl) {
-          this._setText(poseLblEl, 'FLIGHT');
-          poseLblEl.style.color = '#48dbfb';
+          this._setText(poseLblEl, isHeliDoll ? 'ROTOR' : 'FLIGHT');
+          poseLblEl.style.color = isHeliDoll ? '#7bed9f' : '#48dbfb';
         }
       } else {
         const lh = this.player.limbHealth || {
@@ -3353,6 +3434,42 @@ export const HudRenderer = {
 
     const tcPlaneEl = this.el('air-tc-plane');
     if (tcPlaneEl) {
+      const tcKind = isHeli ? 'heli' : isB2 ? 'b2' : isWright ? 'wright' : 'plane';
+      if (this._lastAirTcKind !== tcKind) {
+        this._lastAirTcKind = tcKind;
+        if (isHeli) {
+          tcPlaneEl.innerHTML = `
+            <line x1="25" y1="42" x2="105" y2="42" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" />
+            <line x1="65" y1="42" x2="65" y2="48" stroke="#dfe6e9" stroke-width="2.4" stroke-linecap="round" />
+            <rect x="56" y="48" width="18" height="12" rx="5.5" fill="#f1c40f" stroke="#111" stroke-width="1.3" />
+            <rect x="59" y="50" width="12" height="5" rx="2" fill="#48dbfb" opacity="0.88" />
+            <path d="M 52 65 L 78 65 M 58 60 L 56 65 M 72 60 L 74 65" fill="none" stroke="#dfe6e9" stroke-width="1.9" stroke-linecap="round" />
+          `;
+        } else if (isB2) {
+          tcPlaneEl.innerHTML = `
+            <path d="M 22 57 L 54 51 L 65 48 L 76 51 L 108 57 L 76 56 L 65 58 L 54 56 Z" fill="rgba(0, 210, 211, 0.35)" stroke="#00d2d3" stroke-width="2.2" stroke-linejoin="round" />
+            <circle cx="65" cy="53" r="3.2" fill="#f1c40f" stroke="#111" stroke-width="1" />
+          `;
+        } else if (isWright) {
+          tcPlaneEl.innerHTML = `
+            <line x1="26" y1="46" x2="104" y2="46" stroke="#ffeaa7" stroke-width="2.6" stroke-linecap="round" />
+            <line x1="26" y1="58" x2="104" y2="58" stroke="#ffeaa7" stroke-width="2.6" stroke-linecap="round" />
+            <line x1="38" y1="46" x2="38" y2="58" stroke="#f39c12" stroke-width="1.4" />
+            <line x1="54" y1="46" x2="54" y2="58" stroke="#f39c12" stroke-width="1.4" />
+            <line x1="76" y1="46" x2="76" y2="58" stroke="#f39c12" stroke-width="1.4" />
+            <line x1="92" y1="46" x2="92" y2="58" stroke="#f39c12" stroke-width="1.4" />
+            <circle cx="65" cy="54" r="4" fill="#f1c40f" stroke="#111" stroke-width="1.2" />
+          `;
+        } else {
+          tcPlaneEl.innerHTML = `
+            <path d="M 25 50 L 29 54 L 101 54 L 105 50" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+            <line x1="52" y1="45" x2="78" y2="45" stroke="#dfe6e9" stroke-width="1.8" stroke-linecap="round" />
+            <line x1="65" y1="37" x2="65" y2="54" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" />
+            <circle cx="65" cy="54" r="5.2" fill="#f1c40f" stroke="#111" stroke-width="1.4" />
+            <circle cx="65" cy="54" r="1.8" fill="#111" />
+          `;
+        }
+      }
       tcPlaneEl.setAttribute('transform', `rotate(${tcPlaneAngle.toFixed(1)} 65 54)`);
     }
     const tcRateValEl = this.el('air-tc-rate-val');
@@ -3467,6 +3584,15 @@ export const HudRenderer = {
           <line x1="48" y1="51" x2="66" y2="51" stroke="#ffeaa7" stroke-width="2.4"/>
           <rect x="74" y="53" width="6" height="3" fill="#81ecec" opacity="0.85"/>
         `;
+      } else if (isHeli) {
+        profShapeEl.innerHTML = `
+          <line x1="30" y1="42" x2="86" y2="42" stroke="#7bed9f" stroke-width="2.2" stroke-linecap="round"/>
+          <line x1="58" y1="42" x2="58" y2="49" stroke="#dfe6e9" stroke-width="2"/>
+          <polygon points="22,52 24,45 28,46 30,52 46,52 51,48 68,48 80,55 76,61 48,61 44,56 26,56" fill="rgba(46,204,113,0.34)" stroke="#7bed9f" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M 64 50 L 76 55 L 64 56 Z" fill="#48dbfb" opacity="0.88"/>
+          <circle cx="24" cy="49" r="3.6" fill="none" stroke="#f1c40f" stroke-width="1.2"/>
+          <path d="M 48 65 L 75 65 M 54 61 L 52 65 M 69 61 L 71 65" fill="none" stroke="#dfe6e9" stroke-width="1.4" stroke-linecap="round"/>
+        `;
       } else if (isWright) {
         profShapeEl.innerHTML = `
           <line x1="26" y1="56" x2="80" y2="56" stroke="#f39c12" stroke-width="2"/>
@@ -3517,6 +3643,43 @@ export const HudRenderer = {
     const compassRingEl = this.el('air-compass-ring');
     if (compassRingEl) {
       compassRingEl.setAttribute('transform', `rotate(${(-hdgDeg).toFixed(1)} 56 56)`);
+    }
+    const compassShapeEl = this.el('air-compass-shape');
+    if (compassShapeEl) {
+      const compassKind = isHeli ? 'heli' : isB2 ? 'b2' : isGunship ? 'gunship' : isWright ? 'wright' : 'plane';
+      if (this._lastAirCompassKind !== compassKind) {
+        this._lastAirCompassKind = compassKind;
+        if (isHeli) {
+          compassShapeEl.innerHTML = `
+            <rect x="52.5" y="45" width="7" height="14" rx="3" fill="rgba(123, 237, 159, 0.38)" stroke="#7bed9f" stroke-width="1.2"/>
+            <path d="M 55 59 L 57 59 L 56.5 72 L 60 71 L 60 72.8 L 52 72.8 L 52 71 L 55.5 72 Z" fill="rgba(123, 237, 159, 0.45)" stroke="#7bed9f" stroke-width="1"/>
+            <line x1="44" y1="43" x2="68" y2="63" stroke="#f1c40f" stroke-width="1.8" stroke-linecap="round"/>
+            <line x1="68" y1="43" x2="44" y2="63" stroke="#f1c40f" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="56" cy="53" r="2.2" fill="#f1c40f"/>
+          `;
+        } else if (isB2) {
+          compassShapeEl.innerHTML = `
+            <polygon points="56,45 71,61 67,65 60,59 56,63 52,59 45,65 41,61" fill="rgba(0, 210, 211, 0.36)" stroke="#00d2d3" stroke-width="1.3"/>
+          `;
+        } else if (isGunship) {
+          compassShapeEl.innerHTML = `
+            <rect x="41" y="53" width="30" height="4" rx="1" fill="rgba(241, 196, 15, 0.38)" stroke="#f1c40f" stroke-width="1.1"/>
+            <rect x="53.5" y="44" width="5" height="25" rx="2" fill="rgba(241, 196, 15, 0.44)" stroke="#f1c40f" stroke-width="1.2"/>
+            <rect x="49" y="66" width="14" height="2.8" rx="0.8" fill="rgba(241, 196, 15, 0.38)" stroke="#f1c40f" stroke-width="1"/>
+          `;
+        } else if (isWright) {
+          compassShapeEl.innerHTML = `
+            <rect x="42" y="52" width="28" height="6" rx="1.2" fill="rgba(255, 234, 167, 0.36)" stroke="#f39c12" stroke-width="1.2"/>
+            <rect x="50" y="44" width="12" height="2.6" rx="0.8" fill="#ffeaa7"/>
+            <line x1="56" y1="46" x2="56" y2="69" stroke="#f39c12" stroke-width="1.6"/>
+            <rect x="52" y="67" width="8" height="3" rx="0.8" fill="#ffeaa7"/>
+          `;
+        } else {
+          compassShapeEl.innerHTML = `
+            <path d="M 56 43 L 58.5 53 L 70 59 L 70 62 L 58.5 59 L 58 67 L 63 70 L 63 72 L 56 70.5 L 49 72 L 49 70 L 54 67 L 53.5 59 L 42 62 L 42 59 L 53.5 53 Z" fill="rgba(241, 196, 15, 0.38)" stroke="#f1c40f" stroke-width="1.3" />
+          `;
+        }
+      }
     }
     const compassBugEl = this.el('air-compass-tgt-bug');
     const compassFooterEl = this.el('air-compass-footer');
@@ -3618,6 +3781,27 @@ export const HudRenderer = {
           <line x1="51" y1="42" x2="36" y2="42" stroke="#ff6b6b" stroke-width="2"/>
           <line x1="51" y1="56" x2="34" y2="56" stroke="#ff9f43" stroke-width="2.3"/>
           <line x1="51" y1="67" x2="32" y2="67" stroke="#ffd32a" stroke-width="2.8"/>
+        `;
+      } else if (isHeli) {
+        // Top-Down Helicopter Silhouette (Fuselage Pod + Tail Boom + 4-Blade Main Rotor X + Attack Stub Wings)
+        const stubWings = isHeliAttack
+          ? `<rect x="38" y="45" width="36" height="5" rx="1.5" fill="rgba(123,237,159,0.34)" stroke="#7bed9f" stroke-width="1.2"/>`
+          : '';
+        bvvShapeEl.innerHTML = `
+          ${stubWings}
+          <rect x="49.5" y="30" width="13" height="27" rx="5.5" fill="rgba(123,237,159,0.34)" stroke="#7bed9f" stroke-width="1.5"/>
+          <path d="M 54 57 L 58 57 L 57.3 83 L 65 81 L 65 84.5 L 47 84.5 L 47 81 L 54.7 83 Z" fill="rgba(123,237,159,0.38)" stroke="#7bed9f" stroke-width="1.2" stroke-linejoin="round"/>
+          <line x1="30" y1="24" x2="82" y2="66" stroke="#f1c40f" stroke-width="2.4" stroke-linecap="round"/>
+          <line x1="82" y1="24" x2="30" y2="66" stroke="#f1c40f" stroke-width="2.4" stroke-linecap="round"/>
+          <circle cx="56" cy="45" r="3.4" fill="#f1c40f" stroke="#111" stroke-width="1.1"/>
+        `;
+      } else if (isWright) {
+        bvvShapeEl.innerHTML = `
+          <rect x="22" y="46" width="68" height="12" rx="2" fill="rgba(255,234,167,0.30)" stroke="#f39c12" stroke-width="1.5"/>
+          <rect x="42" y="29" width="28" height="5" rx="1.5" fill="rgba(255,234,167,0.45)" stroke="#f39c12" stroke-width="1.2"/>
+          <line x1="50" y1="34" x2="50" y2="79" stroke="#f39c12" stroke-width="1.4"/>
+          <line x1="62" y1="34" x2="62" y2="79" stroke="#f39c12" stroke-width="1.4"/>
+          <rect x="48" y="76" width="16" height="6" rx="1.2" fill="rgba(255,234,167,0.4)" stroke="#f39c12" stroke-width="1.2"/>
         `;
       } else {
         bvvShapeEl.innerHTML = `<polygon points="56,22 61,44 88,58 88,64 61,58 59,76 68,83 68,87 56,84 44,87 44,83 53,76 51,58 24,64 24,58 51,44" fill="rgba(241,196,15,0.32)" stroke="#f1c40f" stroke-width="1.5"/>`;
@@ -4497,18 +4681,46 @@ export const HudRenderer = {
           <text id="moto-dial-kmh" x="60" y="83" fill="#00d2d3" font-size="12" font-weight="900" font-family="Consolas, monospace" text-anchor="middle">000</text>
           <text id="moto-dial-gear" x="60" y="94" fill="#f1c40f" font-size="7.5" font-weight="900" text-anchor="middle">KM/H • N</text>
         `;
-      } else if (v.type === 'humvee' || v.type === 'truck_transport' || v.type === 'emplace_hmg') {
-        const isTroopTruck = v.type === 'truck_transport';
-        pTitle = isTroopTruck ? '6×6 TROOP & LOGISTICS CONVOY' : '4×4 TACTICAL MRAP & RWS';
-        legTur = isTroopTruck ? '▲ CAB VIEW' : '▲ .50 CAL RWS';
-        legHul = isTroopTruck ? '▬ 6×6 CHASSIS' : '▬ 4×4 CHASSIS';
-        l1 = isTroopTruck ? 'VIEW HDG' : 'RWS HDG';
+      } else if (v.type === 'truck_transport') {
+        pTitle = '6×6 TROOP & LOGISTICS CONVOY';
+        legTur = '▲ CAB VIEW';
+        legHul = '▬ 6×6 CHASSIS';
+        l1 = 'VIEW HDG';
         l2 = 'CHASSIS HDG';
-        l3 = isTroopTruck ? 'LOOK OFFSET' : 'MOUNT OFFSET';
+        l3 = 'LOOK OFFSET';
         l4 = 'DRIVETRAIN';
-        ctrlText = isTroopTruck
-          ? 'WASD Drive 6×6 Convoy • 10 Seats + <=14m Squad Resupply Aura • [F1–F8] Seats • [E] Exit'
-          : 'WASD Drive 4×4 • Mouse Aim Roof .50 Cal HMG • LMB Fire • [E] Exit Vehicle';
+        ctrlText =
+          'WASD Drive 6×6 Convoy • 10 Seats + <=14m Squad Resupply Aura • [F1–F8] Seats • [E] Exit';
+        hullSvg = `
+          <rect x="35" y="25" width="6" height="14" rx="2" fill="rgba(25, 32, 38, 0.95)" stroke="#2ecc71" stroke-width="1.3"/>
+          <rect x="79" y="25" width="6" height="14" rx="2" fill="rgba(25, 32, 38, 0.95)" stroke="#2ecc71" stroke-width="1.3"/>
+          <rect x="35" y="58" width="6" height="13" rx="2" fill="rgba(25, 32, 38, 0.95)" stroke="#2ecc71" stroke-width="1.3"/>
+          <rect x="79" y="58" width="6" height="13" rx="2" fill="rgba(25, 32, 38, 0.95)" stroke="#2ecc71" stroke-width="1.3"/>
+          <rect x="35" y="75" width="6" height="13" rx="2" fill="rgba(25, 32, 38, 0.95)" stroke="#2ecc71" stroke-width="1.3"/>
+          <rect x="79" y="75" width="6" height="13" rx="2" fill="rgba(25, 32, 38, 0.95)" stroke="#2ecc71" stroke-width="1.3"/>
+          <rect x="41" y="22" width="38" height="23" rx="4" fill="rgba(46, 204, 113, 0.28)" stroke="#2ecc71" stroke-width="2"/>
+          <rect x="45" y="29" width="30" height="9" rx="2" fill="rgba(0, 210, 211, 0.22)" stroke="#2ecc71" stroke-width="1.2"/>
+          <rect x="41" y="47" width="38" height="45" rx="3" fill="rgba(46, 204, 113, 0.16)" stroke="#2ecc71" stroke-width="1.9"/>
+          <line x1="47" y1="51" x2="47" y2="87" stroke="rgba(123, 237, 159, 0.55)" stroke-width="2.4" stroke-linecap="round"/>
+          <line x1="73" y1="51" x2="73" y2="87" stroke="rgba(123, 237, 159, 0.55)" stroke-width="2.4" stroke-linecap="round"/>
+          <polygon points="60,15 53,22 67,22" fill="#2ecc71"/>
+          <text x="60" y="74" fill="#2ecc71" font-size="7.5" font-weight="900" text-anchor="middle">6×6</text>
+        `;
+        turretSvg = `
+          <polygon points="60,42 36,10 84,10" fill="rgba(0, 210, 211, 0.13)"/>
+          <line x1="60" y1="42" x2="60" y2="14" stroke="#00d2d3" stroke-width="1.8" stroke-dasharray="3 2"/>
+          <polygon points="60,10 56,18 64,18" fill="#00d2d3"/>
+          <circle cx="60" cy="42" r="4.5" fill="rgba(12, 22, 32, 0.95)" stroke="#00d2d3" stroke-width="1.8"/>
+        `;
+      } else if (v.type === 'humvee') {
+        pTitle = '4×4 TACTICAL MRAP & RWS';
+        legTur = '▲ .50 CAL RWS';
+        legHul = '▬ 4×4 CHASSIS';
+        l1 = 'RWS HDG';
+        l2 = 'CHASSIS HDG';
+        l3 = 'MOUNT OFFSET';
+        l4 = 'DRIVETRAIN';
+        ctrlText = 'WASD Drive 4×4 • Mouse Aim Roof .50 Cal HMG • LMB Fire • [E] Exit Vehicle';
         hullSvg = `
           <rect x="35" y="32" width="6" height="16" rx="2" fill="rgba(25, 32, 38, 0.95)" stroke="#2ecc71" stroke-width="1.3"/>
           <rect x="79" y="32" width="6" height="16" rx="2" fill="rgba(25, 32, 38, 0.95)" stroke="#2ecc71" stroke-width="1.3"/>
@@ -4554,15 +4766,25 @@ export const HudRenderer = {
           <polygon points="60,9 55,17 65,17" fill="#00d2d3"/>
         `;
       } else if (v.type === 'aa' || v.type === 'emplace_aa') {
-        pTitle = 'SPAAG AIR-DEFENSE RADAR & FLAK';
+        const isStaticAa = v.type === 'emplace_aa';
+        pTitle = isStaticAa ? 'STATIC AA FLAK & SAM PIT' : 'SPAAG AIR-DEFENSE RADAR & FLAK';
         legTur = '▲ TWIN AA + SAM';
-        legHul = '▬ SPAAG HULL';
+        legHul = isStaticAa ? '▬ SANDBAG PIT' : '▬ SPAAG HULL';
         l1 = 'RADAR HDG';
-        l2 = 'CHASSIS HDG';
+        l2 = isStaticAa ? 'PIT BEARING' : 'CHASSIS HDG';
         l3 = 'TURRET OFFSET';
-        l4 = 'CHASSIS DRIVE';
-        ctrlText = 'WASD Drive • Mouse Aim Flak & SAM Radar • LMB Twin AA • [SPACE] Fire Locked SAM • [E] Exit';
-        hullSvg = `
+        l4 = isStaticAa ? 'EMPLACEMENT' : 'CHASSIS DRIVE';
+        ctrlText = isStaticAa
+          ? 'Mouse Aim Twin AA Flak & SAM Radar • LMB Twin AA • [SPACE] Fire Locked SAM • [E] Exit'
+          : 'WASD Drive • Mouse Aim Flak & SAM Radar • LMB Twin AA • [SPACE] Fire Locked SAM • [E] Exit';
+        hullSvg = isStaticAa
+          ? `
+          <circle cx="60" cy="60" r="30" fill="rgba(46, 204, 113, 0.14)" stroke="#2ecc71" stroke-width="2.2" stroke-dasharray="6 3"/>
+          <circle cx="60" cy="60" r="20" fill="none" stroke="rgba(46, 204, 113, 0.4)" stroke-width="1.2"/>
+          <polygon points="60,24 53,32 67,32" fill="#2ecc71"/>
+          <text x="60" y="86" fill="#2ecc71" font-size="6.8" font-weight="900" text-anchor="middle">AA PIT</text>
+        `
+          : `
           <rect x="36" y="28" width="7" height="64" rx="2" fill="rgba(39, 174, 96, 0.25)" stroke="#2ecc71" stroke-width="1.5"/>
           <rect x="77" y="28" width="7" height="64" rx="2" fill="rgba(39, 174, 96, 0.25)" stroke="#2ecc71" stroke-width="1.5"/>
           <rect x="43" y="30" width="34" height="60" rx="4" fill="rgba(46, 204, 113, 0.2)" stroke="#2ecc71" stroke-width="2"/>
