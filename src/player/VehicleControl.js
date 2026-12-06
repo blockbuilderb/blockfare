@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=178';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=178';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=178';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=178';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=178';
-import { events } from '../events.js?v=178';
+import { sound } from '../audio.js?v=179';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=179';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=179';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=179';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=179';
+import { events } from '../events.js?v=179';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=178';
+} from '../core/StateMachines.js?v=179';
 
 function markShared(asset) {
   if (asset) {
@@ -632,16 +632,12 @@ export const VehicleControlMethods = {
     const strictDoctrine = this.squadDoctrineEnabled !== false;
     if (!silent && era === 'modern') {
       if (nearVehicle.isAircraft) {
-        if (
-          strictDoctrine &&
-          this.role !== 'pilot' &&
-          nearVehicle.aircraftRole !== 'heli_transport'
-        ) {
+        if (strictDoctrine && this.role !== 'pilot') {
           sound.playEmptyClick?.();
           if (this.onAwardXp) {
             this.onAwardXp(
               0,
-              '🔒 REQUIRES [COMBAT PILOT] LICENSE TO FLY JETS & ATTACK HELIS! (TRANSPORT HELICOPTERS ARE OPEN TO ALL CLASSES!)'
+              '🔒 REQUIRES [COMBAT PILOT] LICENSE TO FLY JETS & HELICOPTERS! (SWITCH TO PILOT [L] OR TOGGLE DOCTRINE OFF IN ⚙️ SETTINGS)'
             );
           }
           return false;
@@ -660,14 +656,14 @@ export const VehicleControlMethods = {
       } else if (
         strictDoctrine &&
         !(nearVehicle.rideTask && nearVehicle.rideTask.active) &&
-        (nearVehicle.type === 'tank' || nearVehicle.type === 'apc' || nearVehicle.type === 'aa') &&
+        (nearVehicle.type === 'tank' || nearVehicle.type === 'aa') &&
         this.role !== 'armor'
       ) {
         sound.playEmptyClick?.();
         if (this.onAwardXp) {
           this.onAwardXp(
             0,
-            '🔒 REQUIRES [ARMOR CREWMAN] LICENSE TO OPERATE TANKS, IFVs & AA! (SWITCH TO ARMOR CREW [L] OR TOGGLE DOCTRINE OFF IN ⚙️ SETTINGS)'
+            '🔒 REQUIRES [ARMOR CREWMAN] LICENSE TO OPERATE TANKS & SPAAG AA! (APC/HUMVEE/TRUCK TRANSPORTS ARE OPEN TO ALL INFANTRY!)'
           );
         }
         return false;
@@ -683,6 +679,16 @@ export const VehicleControlMethods = {
     );
     nearVehicle.claimedByPlayer = false;
     nearVehicle.claimedByPlayerTimer = 0;
+    // Automatically embark available nearby friendly AI crew/gunners/observers when boarding a vehicle!
+    if (nearVehicle.team === this.team && this.vehicleManager?.populateVehicleAiCrew) {
+      const addedCrew = this.vehicleManager.populateVehicleAiCrew(nearVehicle, this.botManager, this);
+      if (addedCrew > 0 && !silent) {
+        this.onAwardXp?.(
+          0,
+          `👥 +${addedCrew} AI CREW / SPOTTER${addedCrew > 1 ? 'S' : ''} ABOARD (OPERATES SECONDARY GUNS & MARKS ENEMIES)`
+        );
+      }
+    }
     if (nearVehicle.isWarehouseBike || nearVehicle.type === 'bike' || nearVehicle.type === 'atv') {
       nearVehicle.team = this.team;
     }

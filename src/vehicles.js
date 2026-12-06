@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=178';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=178';
+import { sound } from './audio.js?v=179';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=179';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=178';
+} from './assets/vehicle-defs.js?v=179';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=178';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=178';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=178';
-import { events, makeEventBridge } from './events.js?v=178';
+} from './models/vehicle-model.js?v=179';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=179';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=179';
+import { events, makeEventBridge } from './events.js?v=179';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=178';
+} from './core/StateMachines.js?v=179';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -681,6 +681,140 @@ export class VehicleManager {
       }
     }
     return v;
+  }
+
+  /**
+   * Embarks available nearby friendly AI crew/riders (gunners, co-pilots, observers) into a vehicle
+   * so cars, tanks, APCs, helicopters, and multi-seat planes have active AI occupants.
+   */
+  populateVehicleAiCrew(v, botManager, player = null, maxSearchDist = 95) {
+    if (!v || v.dead || v.isEmplacement || v.type === 'bike' || v.type === 'atv' || v.type === 'warhorse') {
+      return 0;
+    }
+    const bots = botManager?.bots;
+    if (!Array.isArray(bots) || bots.length === 0) return 0;
+    if (!Array.isArray(v.aiPassengers)) v.aiPassengers = [];
+    const targetCrew = v.isAircraft
+      ? v.isHelicopter
+        ? 3
+        : v.aircraftRole === 'gunship'
+        ? 2
+        : 1
+      : v.type === 'tank' || v.type === 'aa'
+      ? 2
+      : v.type === 'apc'
+      ? 4
+      : 3; // humvee / car / truck
+    if (v.aiPassengers.length >= targetCrew) return 0;
+
+    const maxDistSq = maxSearchDist * maxSearchDist;
+    let added = 0;
+    for (let i = 0; i < bots.length && v.aiPassengers.length < targetCrew; i++) {
+      const b = bots[i];
+      if (!b || b.dead || b.downed || b.team !== v.team || !b.pos) continue;
+      if (b.drivingVehicle || b.ridingVehicle || b.parachuting) continue;
+      if (b === v.npcDriver) continue;
+      const dx = b.pos.x - v.pos.x;
+      const dz = b.pos.z - v.pos.z;
+      if (dx * dx + dz * dz > maxDistSq) continue;
+      b.ridingVehicle = v;
+      b.ridingSeatIndex = v.aiPassengers.length;
+      if (b.mesh) b.mesh.visible = false;
+      v.aiPassengers.push(b);
+      added++;
+    }
+    return added;
+  }
+
+  /**
+   * Periodic AI Vehicle Occupant Spotter & Secondary Gunner loop (~1 Hz):
+   * - Auto-populates active friendly/enemy multi-seat vehicles with AI crew/observers.
+   * - AI occupants scan & mark nearby enemy infantry/vehicles (`spottedTimer = 7.0`) and warn the player!
+   */
+  stepVehicleAiCrewAndSpotters(dt, botManager, player = null) {
+    this._crewSpotterAccum = (this._crewSpotterAccum || 0) + (dt || 0);
+    if (this._crewSpotterAccum < 0.9) return;
+    this._crewSpotterAccum = 0;
+    const bots = botManager?.bots;
+    if (!Array.isArray(bots) || bots.length === 0) return;
+
+    const nowMs = Date.now();
+    for (let vi = 0; vi < this.vehicles.length; vi++) {
+      const v = this.vehicles[vi];
+      if (!v || v.dead || v.isEmplacement) continue;
+      const isOccupied = Boolean(v.driver || v.npcDriver || v.aiPilotActive);
+      if (!isOccupied) continue;
+
+      // Clean out any dead passengers
+      if (Array.isArray(v.aiPassengers) && v.aiPassengers.length > 0) {
+        for (let pi = v.aiPassengers.length - 1; pi >= 0; pi--) {
+          const pax = v.aiPassengers[pi];
+          if (!pax || pax.dead || pax.downed || pax.ridingVehicle !== v) {
+            v.aiPassengers.splice(pi, 1);
+          }
+        }
+      }
+
+      // Periodically ensure occupied tanks/cars/APCs/planes have AI crew/riders if nearby friendlies exist
+      if ((!v.aiPassengers || v.aiPassengers.length === 0) && (!v._lastCrewCheckMs || nowMs - v._lastCrewCheckMs > 6000)) {
+        v._lastCrewCheckMs = nowMs;
+        this.populateVehicleAiCrew(v, botManager, player, 65);
+      }
+
+      if (!v.aiPassengers || v.aiPassengers.length === 0) continue;
+
+      // AI Occupant Observer / Spotter: scans within 120m (240m for aircraft!) and marks hostile units!
+      const spotRange = v.isAircraft ? 240 : 120;
+      const spotRangeSq = spotRange * spotRange;
+      let spottedEnemies = 0;
+      let closestEnemyDist = Infinity;
+      let closestEnemyType = 'INFANTRY';
+
+      for (let bi = 0; bi < bots.length; bi++) {
+        const eb = bots[bi];
+        if (!eb || eb.dead || eb.downed || eb.team === v.team || !eb.pos) continue;
+        const dx = eb.pos.x - v.pos.x;
+        const dz = eb.pos.z - v.pos.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > spotRangeSq) continue;
+        eb.spottedTimer = Math.max(eb.spottedTimer || 0, 7.0);
+        spottedEnemies++;
+        const d = Math.sqrt(dSq);
+        if (d < closestEnemyDist) {
+          closestEnemyDist = d;
+          closestEnemyType = eb.role === 'ENGINEER' ? 'AT INFANTRY' : 'INFANTRY';
+        }
+      }
+
+      for (let ovi = 0; ovi < this.vehicles.length; ovi++) {
+        const ev = this.vehicles[ovi];
+        if (!ev || ev.dead || ev.team === v.team || !ev.pos) continue;
+        const dx = ev.pos.x - v.pos.x;
+        const dz = ev.pos.z - v.pos.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > spotRangeSq) continue;
+        ev.spottedTimer = Math.max(ev.spottedTimer || 0, 8.0);
+        spottedEnemies++;
+        const d = Math.sqrt(dSq);
+        if (d < closestEnemyDist) {
+          closestEnemyDist = d;
+          closestEnemyType = ev.isAircraft ? 'AIRCRAFT' : ev.type === 'tank' ? 'ENEMY TANK' : 'VEHICLE';
+        }
+      }
+
+      if (
+        player &&
+        v.driver === player &&
+        spottedEnemies > 0 &&
+        (!v._lastCrewSpotCalloutMs || nowMs - v._lastCrewSpotCalloutMs > 8500)
+      ) {
+        v._lastCrewSpotCalloutMs = nowMs;
+        player.onAwardXp?.(
+          0,
+          `👁️ CREW SPOTTER (${v.aiPassengers.length} ABOARD): MARKED ${spottedEnemies} HOSTILE${spottedEnemies > 1 ? 'S' : ''} — NEAREST ${closestEnemyType} AT ${Math.round(closestEnemyDist)}M!`
+        );
+      }
+    }
   }
 
   /**
@@ -5109,6 +5243,7 @@ export class VehicleManager {
     );
     this.refreshTeamVehicleLists();
     this.updatePilotSupportRequests(dt, player, botManager, isDeployFlag);
+    this.stepVehicleAiCrewAndSpotters(dt, botManager, player);
 
     // Precompute 3D Camera Frustum & Fog-Safe Distance LOD once per frame to cull 600+ off-screen / 2.8km HQ apron draw calls!
     let hasVehFrustum = false;

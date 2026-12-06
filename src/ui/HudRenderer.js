@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=178';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=178';
-import { sound } from '../audio.js?v=178';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=179';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=179';
+import { sound } from '../audio.js?v=179';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -1302,6 +1302,11 @@ export const HudRenderer = {
     const slotListEl = this.el('slot-list');
     const selWepIndEl = this.el('selected-weapon-indicator');
 
+    // Always sync/hide the 3D-projected NOSE GUN / GUN BORE pipper on every HUD frame (including on-foot after exiting!)
+    this.updateAircraftNoseBoresightPipper?.(
+      activeVeh && !activeVeh.isSecretOmegaFlyer ? activeVeh : null
+    );
+
     if (activeVeh && activeVeh.isSecretOmegaFlyer) {
       this.vehicleOverlayEl.classList.add('hidden');
       this.scopeOverlayEl.classList.add('hidden');
@@ -2597,6 +2602,11 @@ export const HudRenderer = {
       this.actionProgressEl.classList.add('hidden');
     }
 
+    // Always sync/hide the 3D-projected NOSE GUN / GUN BORE pipper on every HUD frame (including on-foot after exiting!)
+    this.updateAircraftNoseBoresightPipper?.(
+      activeVeh && !activeVeh.isSecretOmegaFlyer ? activeVeh : null
+    );
+
     if (activeVeh && activeVeh.isSecretOmegaFlyer) {
       this.vehicleOverlayEl.classList.add('hidden');
       this.scopeOverlayEl.classList.add('hidden');
@@ -2927,7 +2937,12 @@ export const HudRenderer = {
 
     const selWepIndNameEl = this.el('selected-weapon-indicator-name');
     if (selWepIndNameEl) {
-      if (activeVeh && activeVeh.isSecretOmegaFlyer) {
+      // Always sync/hide the 3D-projected NOSE GUN / GUN BORE pipper on every HUD frame (including on-foot after exiting!)
+    this.updateAircraftNoseBoresightPipper?.(
+      activeVeh && !activeVeh.isSecretOmegaFlyer ? activeVeh : null
+    );
+
+    if (activeVeh && activeVeh.isSecretOmegaFlyer) {
         this.vehicleOverlayEl.classList.add('hidden');
         this.scopeOverlayEl.classList.add('hidden');
         if (airCockpitHudEl) airCockpitHudEl.classList.add('hidden');

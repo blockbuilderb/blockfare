@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=178';
+import { sound } from '../audio.js?v=179';
 import {
   DEV_OPTIONS,
   PLAYER,
@@ -9,22 +9,22 @@ import {
   DEPLOYABLES,
   getAllowedRoleIds,
   resolveRoleForEra
-} from '../config.js?v=178';
-import { events } from '../events.js?v=178';
+} from '../config.js?v=179';
+import { events } from '../events.js?v=179';
 import {
   WEAPON_DEFS,
   ATTACHMENT_CATALOG,
   createWeaponViewModel,
   getWeaponHipOffsetX
-} from '../weapons.js?v=178';
-import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=178';
+} from '../weapons.js?v=179';
+import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=179';
 import {
   evaluateMarksmanShot,
   computeBallisticSolution,
   syncActiveMarksmanTitle,
   saveMarksmanProfile,
   loadMarksmanProfile
-} from './MarksmanSystem.js?v=178';
+} from './MarksmanSystem.js?v=179';
 
 function markShared(asset) {
   if (asset) {
@@ -882,6 +882,24 @@ export const CombatMethods = {
    */
   handleInteractKey() {
     if (this.activeVehicle) return;
+
+    // 0. Engineer Mine Defusal ([F] within 4.2m of a mine): safely disarm hostile (or friendly) mines for +$75 / +50 XP!
+    if (this.role === 'engineer' && this.world?.mineSystem?.defuseNearestMine) {
+      const defused = this.world.mineSystem.defuseNearestMine(this.pos, 4.2, this.team);
+      if (defused) {
+        this._fUsedForFriendlyAction = true;
+        sound.playRadioBeep?.(true);
+        const isHostile = defused.team !== this.team;
+        const label = defused.type === 'AT_MINE' ? 'ANTI-TANK MINE' : 'ANTI-PERSONNEL MINE';
+        if (isHostile) {
+          this.awardCash?.(75);
+          this.onAwardXp?.(50, `🔧 ENGINEER DEFUSED ENEMY ${label} (+50 XP • +$75)!`);
+        } else {
+          this.onAwardXp?.(0, `🔧 ENGINEER RECOVERED FRIENDLY ${label}`);
+        }
+        return;
+      }
+    }
 
     // 1a. Downed Friendly within interact range -> Holding [F] revives them (consumes 1 Field Dressing!)
     const nearDowned =
@@ -4226,6 +4244,53 @@ export const CombatMethods = {
     this.computeEnemyFlashlightGlare?.();
   },
 
+  /**
+   * Smart contextual AI flashlight control:
+   * Bots turn their 4x tactical flashlights ON in dark environments (Night/Dusk/Dawn/Storm),
+   * indoors under roofs/buildings, or when engaging in close-quarters combat (<=34m) to blind enemies —
+   * and turn them OFF when patrolling outdoors in bright daylight with no close threat!
+   */
+  shouldBotUseFlashlight(b) {
+    if (!b || !b.hasQuadSunFlashlight || b.dead || b.downed || b.ridingVehicle || !b.pos) return false;
+    const tod = String(this.world?.timeOfDay || this.world?.dayPreset || '').toLowerCase();
+    const wx = String(this.world?.weather || '').toLowerCase();
+    if (
+      tod === 'night' ||
+      tod === 'dusk' ||
+      tod === 'dawn' ||
+      tod === 'midnight' ||
+      wx === 'rain_squall' ||
+      wx === 'storm'
+    ) {
+      return true;
+    }
+    // Check if indoors / under a solid building ceiling
+    if (typeof this.world?.hasCeilingAbove === 'function' && this.world.hasCeilingAbove(b.pos)) {
+      return true;
+    }
+    if (typeof this.world?.getVoxel === 'function') {
+      const vx = Math.floor(b.pos.x);
+      const vz = Math.floor(b.pos.z);
+      const baseY = Math.floor(b.pos.y);
+      for (let dy = 3; dy <= 6; dy++) {
+        if (this.world.getVoxel(vx, baseY + dy, vz) > 0) return true;
+      }
+    }
+    // Close-quarters combat engagement: snap flashlight ON to dazzle enemies within 34m!
+    if (b.target && !b.target.dead && b.target.pos) {
+      const tdx = b.target.pos.x - b.pos.x;
+      const tdz = b.target.pos.z - b.pos.z;
+      if (tdx * tdx + tdz * tdz <= 34 * 34) return true;
+    }
+    const refPos = this.pos || _railOrigin;
+    if (refPos && !this.dead && b.team !== this.team) {
+      const pdx = refPos.x - b.pos.x;
+      const pdz = refPos.z - b.pos.z;
+      if (pdx * pdx + pdz * pdz <= 32 * 32) return true;
+    }
+    return false;
+  },
+
   computeEnemyFlashlightGlare() {
     const bots = this.botManager?.bots;
     if (!bots || !bots.length || this.dead || this.downed || !this.camera) {
@@ -4246,11 +4311,12 @@ export const CombatMethods = {
     for (let i = 0; i < bots.length; i++) {
       const b = bots[i];
       if (!b || !b.hasQuadSunFlashlight) continue;
-      const aliveActive = !b.dead && !b.downed && !b.ridingVehicle;
+      const lightOn = this.shouldBotUseFlashlight(b);
+      b._flashlightActive = lightOn;
       if (b.parts?.quadSunGroup) {
-        b.parts.quadSunGroup.visible = aliveActive;
+        b.parts.quadSunGroup.visible = lightOn;
       }
-      if (!aliveActive || b.team === this.team || !b.pos) continue;
+      if (!lightOn || b.team === this.team || !b.pos) continue;
 
       if (b.parts?.quadSunGroup?.getWorldPosition) {
         b.parts.quadSunGroup.getWorldPosition(_railStart);

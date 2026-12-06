@@ -1,9 +1,9 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=178';
-import { BOT } from '../config.js?v=178';
-import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=178';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=178';
-import { events } from '../events.js?v=178';
+import { sound } from '../audio.js?v=179';
+import { BOT } from '../config.js?v=179';
+import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=179';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=179';
+import { events } from '../events.js?v=179';
 
 const BACKBLAST_COLOR = new THREE.Color(0x95a5a6);
 

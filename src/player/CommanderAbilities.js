@@ -1,14 +1,14 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=178';
-import { COMBAT, DEPLOYABLES } from '../config.js?v=178';
-import { events } from '../events.js?v=178';
+import { sound } from '../audio.js?v=179';
+import { COMBAT, DEPLOYABLES } from '../config.js?v=179';
+import { events } from '../events.js?v=179';
 import {
   COMMANDER_UAV_EVENTS,
   COMMANDER_AIRSTRIKE_EVENTS,
   COMMANDER_AIRSTRIKE_STATES,
   DEPLOYABLE_EVENTS,
   syncSquadDeployablesFSM
-} from '../core/StateMachines.js?v=178';
+} from '../core/StateMachines.js?v=179';
 
 function markShared(asset) {
   if (asset) {
@@ -1552,6 +1552,48 @@ export const CommanderMethods = {
     if (!cmd) return;
 
     this.lastCommoCommand = cmd;
+
+    // Proximity / Squad Tactical Orders: "FOLLOW ME!" & "HOLD THIS POSITION!" rally nearby friendly infantry
+    // (works both on foot AND from inside a Tank/APC so infantry escort your armor against enemy AT!)
+    if (
+      (commandId === 'follow_me' || commandId === 'go_go_go' || commandId === 'hold_position') &&
+      this.botManager?.bots
+    ) {
+      const orderMode = commandId === 'hold_position' ? 'DEFEND' : 'FOLLOW';
+      const maxRallyRangeSq = 95 * 95;
+      const candidates = [];
+      for (let i = 0; i < this.botManager.bots.length; i++) {
+        const b = this.botManager.bots[i];
+        if (!b || b.dead || b.downed || b.team !== this.team || !b.pos) continue;
+        if (b.drivingVehicle || b.ridingVehicle || b.parachuting) continue;
+        const dx = b.pos.x - this.pos.x;
+        const dz = b.pos.z - this.pos.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq <= maxRallyRangeSq) {
+          candidates.push({ bot: b, dSq });
+        }
+      }
+      candidates.sort((a, b) => a.dSq - b.dSq);
+      const maxAssigned = Math.min(6, candidates.length);
+      for (let i = 0; i < maxAssigned; i++) {
+        const b = candidates[i].bot;
+        b.playerOrderMode = orderMode;
+        b.playerOrderTimer = orderMode === 'DEFEND' ? 55.0 : 50.0;
+        if (b.playerOrderPos && this.pos) {
+          b.playerOrderPos.copy(this.pos);
+        }
+      }
+      if (maxAssigned > 0 && this.onAwardXp) {
+        const inArmor = Boolean(this.activeVehicle && !this.activeVehicle.isAircraft);
+        const ackMsg =
+          orderMode === 'FOLLOW'
+            ? inArmor
+              ? `📻 ${maxAssigned} FRIENDLIES: ROGER, ESCORTING YOUR ${this.activeVehicle.type.toUpperCase()}!`
+              : `📻 ${maxAssigned} FRIENDLIES: ROGER, MOVING ON YOU!`
+            : `📻 ${maxAssigned} FRIENDLIES: ROGER, DEFENDING THIS POSITION!`;
+        this.onAwardXp(0, ackMsg);
+      }
+    }
 
     // Trigger UI callout
     if (this.onCommoCommand) {

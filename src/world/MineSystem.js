@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=178';
+import { sound } from '../audio.js?v=179';
 
 function markShared(asset) {
   if (asset) {
@@ -128,6 +128,35 @@ export class MineSystem {
   }
 
   /**
+   * Engineer counterplay: safely defuses/disarms the closest landmine within `radius` meters
+   * (prioritizing enemy mines, or disarming friendly mines if right on top of them).
+   */
+  defuseNearestMine(pos, radius = 4.2, defuserTeam = null) {
+    if (!pos || this.mines.length === 0) return null;
+    const radSq = radius * radius;
+    let bestIdx = -1;
+    let bestScore = Infinity;
+    for (let i = 0; i < this.mines.length; i++) {
+      const m = this.mines[i];
+      const dx = m.pos.x - pos.x;
+      const dz = m.pos.z - pos.z;
+      const dy = (m.pos.y || 0) - (pos.y || 0);
+      const dSq = dx * dx + dz * dz;
+      if (dSq > radSq || Math.abs(dy) > 2.6) continue;
+      // Prioritize hostile mines over friendly mines
+      const score = dSq + (defuserTeam && m.team === defuserTeam ? 100 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx < 0) return null;
+    const mine = this.mines[bestIdx];
+    this._removeMineAt(bestIdx);
+    return mine;
+  }
+
+  /**
    * Counterplay: Explosions (tank shells, grenades, artillery) clear/chain-detonate mines within radius.
    */
   detonateMinesInRadius(blastPos, radius = 5.0) {
@@ -158,6 +187,25 @@ export class MineSystem {
         m.armTimer -= safeDt;
         continue;
       }
+
+      // Autonomous AI Engineer Mine-Sweeping: alive Engineers spot & safely disarm hostile mines within 5.5m!
+      let disarmedByAiEng = false;
+      for (let bi = 0; bi < bots.length; bi++) {
+        const b = bots[bi];
+        if (!b || b.dead || b.downed || b.ridingVehicle || b.drivingVehicle) continue;
+        if (b.role !== 'ENGINEER' || b.team === m.team || !b.pos) continue;
+        const edx = b.pos.x - m.pos.x;
+        const edz = b.pos.z - m.pos.z;
+        if (edx * edx + edz * edz <= 5.5 * 5.5 && Math.abs((b.pos.y || 0) - m.pos.y) <= 2.4) {
+          this._removeMineAt(i);
+          disarmedByAiEng = true;
+          if (player && b.team === player.team && player.pos.distanceTo(b.pos) <= 65) {
+            player.onAwardXp?.(0, `🔧 ALLIED ENGINEER DISARMED ENEMY ${m.type === 'AT_MINE' ? 'AT' : 'AP'} MINE!`);
+          }
+          break;
+        }
+      }
+      if (disarmedByAiEng) continue;
 
       if (m.type === 'AT_MINE') {
         let triggeredVeh = null;
