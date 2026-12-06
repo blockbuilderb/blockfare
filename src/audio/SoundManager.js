@@ -10,9 +10,9 @@
 // - Adaptive General MIDI Combat Soundtrack & Orchestral Stingers (MidiSynthEngine)
 // ============================================================================
 
-import { AUDIO_PACK, FLAT_AUDIO_PROFILES } from './audio-pack.js?v=160';
-import { AUDIO } from '../config.js?v=160';
-import { MidiSynthEngine } from './MidiSynthEngine.js?v=160';
+import { AUDIO_PACK, FLAT_AUDIO_PROFILES } from './audio-pack.js?v=161';
+import { AUDIO } from '../config.js?v=161';
+import { MidiSynthEngine } from './MidiSynthEngine.js?v=161';
 
 const AUDIO_STORAGE_KEY = 'bb_audio_settings_v1';
 const SPEED_OF_SOUND = AUDIO.SPEED_OF_SOUND_MPS || 343;
@@ -1907,6 +1907,66 @@ export class SoundManager {
     this._bindOneShotCleanup(osc, gain, false);
     osc.start(now);
     osc.stop(now + 0.085);
+  }
+
+  /**
+   * PRC-152 / SINCGARS Tactical Squad Radio Squelch:
+   * Short bandpass-filtered static hiss (320Hz..2.8kHz) + crisp Roger chirp for contextual squad chatter.
+   */
+  playRadioSquelch(urgent = false) {
+    this.init();
+    if (!this.ctx || !this.masterBus) return;
+    const catMult = this.getCategoryMult('radio');
+    if (catMult <= 0.001) return;
+    const now = this.ctx.currentTime;
+    if (this._lastRadioSquelchAt && now - this._lastRadioSquelchAt < 1.8) return;
+    this._lastRadioSquelchAt = now;
+
+    // 1. Short bandpass static squelch burst (65ms)
+    const dur = 0.065;
+    const bufLen = Math.max(64, Math.floor(this.ctx.sampleRate * dur));
+    const buf = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      const env = Math.sin((i / bufLen) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1450, now);
+    bp.Q.setValueAtTime(1.6, now);
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(0.055 * catMult, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(this.masterBus);
+    noise.onended = () => {
+      try { noise.disconnect(); } catch (_) {}
+      try { bp.disconnect(); } catch (_) {}
+      try { nGain.disconnect(); } catch (_) {}
+    };
+    noise.start(now);
+    noise.stop(now + dur + 0.005);
+
+    // 2. Crisp tactical Roger chirp (higher double-tone for urgent alerts)
+    const osc = this.ctx.createOscillator();
+    const oGain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(urgent ? 1760 : 1320, now + 0.03);
+    osc.frequency.setValueAtTime(urgent ? 2210 : 1580, now + 0.065);
+    oGain.gain.setValueAtTime(0.05 * catMult, now + 0.03);
+    oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.115);
+    osc.connect(oGain);
+    oGain.connect(this.masterBus);
+    osc.onended = () => {
+      try { osc.disconnect(); } catch (_) {}
+      try { oGain.disconnect(); } catch (_) {}
+    };
+    osc.start(now + 0.03);
+    osc.stop(now + 0.12);
   }
 
   playCaptureTick() {

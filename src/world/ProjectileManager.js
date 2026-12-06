@@ -1,8 +1,8 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=160';
-import { TERRAIN } from '../config.js?v=160';
-import { events } from '../events.js?v=160';
-import { createAmmoStashMesh } from '../models/prop-models.js?v=160';
+import { sound } from '../audio.js?v=161';
+import { TERRAIN } from '../config.js?v=161';
+import { events } from '../events.js?v=161';
+import { createAmmoStashMesh } from '../models/prop-models.js?v=161';
 
 const VOXEL_SIZE = 1.25;
 const DEBRIS_POOL_CAPACITY = 384;
@@ -913,6 +913,9 @@ export const ProjectileManager = {
   },
 
   _damageVoxelsInSphere(worldPos, radius, maxDamage, falloffPad, dmgScale, broadcastFn) {
+    if (typeof this.damageBridgeAt === 'function' && maxDamage >= 90) {
+      this.damageBridgeAt(worldPos.x, worldPos.z, radius, maxDamage);
+    }
     const gCenter = this.worldToGrid(worldPos.x, worldPos.y, worldPos.z, _tmpGrid);
     const cgx = gCenter.gx;
     const cgy = gCenter.gy;

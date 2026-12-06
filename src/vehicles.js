@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=160';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=160';
+import { sound } from './audio.js?v=161';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=161';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=160';
+} from './assets/vehicle-defs.js?v=161';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=160';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=160';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=160';
-import { events, makeEventBridge } from './events.js?v=160';
+} from './models/vehicle-model.js?v=161';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=161';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=161';
+import { events, makeEventBridge } from './events.js?v=161';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=160';
+} from './core/StateMachines.js?v=161';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -237,11 +237,13 @@ export function classifyWeaponBallistics(weaponName = '') {
       w.includes('R-77'));
 
   const is20mmAmr =
-    w.includes('NTW-20') || w.includes('20MM AMR') || w.includes('20MM SAPHEI') || w.includes('20×82');
+    !isHeavyAntiArmor &&
+    (w.includes('NTW-20') || w.includes('20MM AMR') || w.includes('20MM SAPHEI') || w.includes('20×82'));
   const is50BmgAmr =
+    !isHeavyAntiArmor &&
     !is20mmAmr &&
     (w.includes('BARRETT') ||
-      w.includes('M82') ||
+      /\bM82(A\d)?\b/.test(w) ||
       w.includes('GM6') ||
       w.includes('LYNX') ||
       w.includes('RAUFOSS') ||
@@ -5703,18 +5705,136 @@ export class VehicleManager {
                 b.drivingVehicle ||
                 b.ridingVehicle ||
                 b.team !== player.team ||
-                b.squad !== player.squad ||
-                b.rescueTarget
+                (v.type !== 'tank' && b.squad !== player.squad) ||
+                b.rescueTarget ||
+                b.role === 'PILOT'
               ) {
                 continue;
               }
-              if (b.pos.distanceToSquared(v.pos) <= 10.5 * 10.5) {
+              if (b.pos.distanceToSquared(v.pos) <= (v.type === 'tank' ? 14.0 * 14.0 : 10.5 * 10.5)) {
                 b.ridingVehicle = v;
                 if (b.mesh) b.mesh.visible = false;
                 v.aiPassengers.push(b);
               }
             }
           }
+        }
+
+        // Independent AI Roof .50 Cal CROWS / 12.7mm Kord RWS Gunner on Player Tanks:
+        // Whenever an AI teammate rides in the player's tank (and the player isn't personally in [F3] or manually
+        // firing the Roof RWS), the AI gunner independently scans 360° × -28°..+78° and engages enemy infantry,
+        // helicopters, and light vehicles in ANY direction simultaneously while the player fires the 120mm cannon!
+        if (
+          v.type === 'tank' &&
+          v.aiPassengers.length > 0 &&
+          player.vehicleSeatIndex !== 2 &&
+          !v._playerFiringRoofRws
+        ) {
+          v._aiRwsCooldown = Math.max(0, (v._aiRwsCooldown || 0) - dt);
+          const gunnerBot = v.aiPassengers[0];
+          const maxRwsRange = 165;
+          const maxRwsRangeSq = maxRwsRange * maxRwsRange;
+          let bestTargetPos = null;
+          let bestTargetBot = null;
+          let bestTargetVeh = null;
+          let bestScore = -Infinity;
+
+          // Scan hostile infantry bots (prioritize close flankers & AT threats)
+          for (let bi = 0; bi < botManager.bots.length; bi++) {
+            const eb = botManager.bots[bi];
+            if (!eb || eb.dead || eb.downed || eb.team === v.team || eb.ridingVehicle) continue;
+            const dSq = eb.pos.distanceToSquared(v.pos);
+            if (dSq > maxRwsRangeSq || dSq < 4) continue;
+            const d = Math.sqrt(dSq);
+            const score = (maxRwsRange - d) + (eb.hasRpg ? 35 : 0);
+            if (score > bestScore) {
+              bestScore = score;
+              bestTargetBot = eb;
+              bestTargetVeh = null;
+              bestTargetPos = eb.pos;
+            }
+          }
+
+          // Also scan hostile low-altitude helicopters / light vehicles
+          for (let vi2 = 0; vi2 < this.vehicles.length; vi2++) {
+            const ev = this.vehicles[vi2];
+            if (!ev || ev.dead || ev.team === v.team || ev.type === 'tank') continue;
+            const dSq = ev.pos.distanceToSquared(v.pos);
+            if (dSq > maxRwsRangeSq || dSq < 16) continue;
+            const d = Math.sqrt(dSq);
+            const score = (maxRwsRange - d) + (ev.isHelicopter ? 42 : 12);
+            if (score > bestScore) {
+              bestScore = score;
+              bestTargetVeh = ev;
+              bestTargetBot = null;
+              bestTargetPos = ev.pos;
+            }
+          }
+
+          if (bestTargetPos) {
+            v._aiRoofGunnerActive = true;
+            const rwsOriginY = v.pos.y + 2.95;
+            const targetAimY = bestTargetPos.y + (bestTargetVeh ? 1.5 : 1.15);
+            const dxT = bestTargetPos.x - v.pos.x;
+            const dyT = targetAimY - rwsOriginY;
+            const dzT = bestTargetPos.z - v.pos.z;
+            const horizD = Math.max(0.5, Math.hypot(dxT, dzT));
+            const desiredYaw = Math.atan2(-dxT, -dzT);
+            const desiredPitch = THREE.MathUtils.clamp(
+              Math.atan2(dyT, horizD),
+              PITCH_LIMITS_TANK_ROOF_HMG.min,
+              PITCH_LIMITS_TANK_ROOF_HMG.max
+            );
+
+            if (typeof v.roofRwsYaw !== 'number') v.roofRwsYaw = v.turretYaw || 0;
+            let yawDiff = desiredYaw - v.roofRwsYaw;
+            while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+            while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+            v.roofRwsYaw += THREE.MathUtils.clamp(yawDiff, -3.8 * dt, 3.8 * dt);
+            v.roofRwsPitch = THREE.MathUtils.lerp(
+              typeof v.roofRwsPitch === 'number' ? v.roofRwsPitch : 0,
+              desiredPitch,
+              Math.min(1, dt * 7.5)
+            );
+
+            if (Math.abs(yawDiff) < 0.22 && v._aiRwsCooldown <= 0) {
+              v._aiRwsCooldown = 0.16;
+              const rwsOrigin = tmpVec3(
+                v.pos.x - Math.sin(v.roofRwsYaw) * 1.05,
+                rwsOriginY,
+                v.pos.z - Math.cos(v.roofRwsYaw) * 1.05
+              ).clone();
+              const hitPt = new THREE.Vector3(bestTargetPos.x, targetAimY, bestTargetPos.z);
+              if (typeof botManager.spawnTracer === 'function') {
+                botManager.spawnTracer(
+                  rwsOrigin,
+                  hitPt,
+                  v.team === 'US' ? 0xffeaa7 : 0xff7675
+                );
+              }
+              sound.playGunshot?.('hmg', 0.25);
+              const rwsWeapon = v.team === 'RU' ? '12.7MM KORD ROOF RWS (AI)' : '.50 CAL CROWS RWS (AI)';
+              const gunnerCallsign = gunnerBot?.name || 'ROOF GUNNER';
+              if (bestTargetBot && typeof botManager.damageBot === 'function') {
+                botManager.damageBot(
+                  bestTargetBot,
+                  46,
+                  gunnerCallsign,
+                  v.team,
+                  rwsWeapon,
+                  false,
+                  player ? player.onKillEvent : null,
+                  null
+                );
+              } else if (bestTargetVeh && typeof this.damageVehicle === 'function') {
+                this.damageVehicle(bestTargetVeh, 26, gunnerCallsign, v.team, rwsWeapon, player);
+              }
+            }
+          } else {
+            v._aiRoofGunnerActive = false;
+          }
+        } else {
+          v._aiRoofGunnerActive = false;
         }
       }
 
@@ -6139,11 +6259,13 @@ export class VehicleManager {
         const sideGoal = targetX - riverCxGoal;
         if (sideHere * sideGoal < 0 && Math.abs(sideHere) > 12) {
           const bridgeZs = [-400, 0, 400];
+          const isAmphibious = v.type === 'apc';
           let bestBridgeZ = 0;
           let bestBridgeCost = Infinity;
           for (let bi = 0; bi < bridgeZs.length; bi++) {
             const bz = bridgeZs[bi];
-            const cost = Math.abs(v.pos.z - bz) + Math.abs(targetZ - bz) * 0.55;
+            const isBlown = !isAmphibious && Boolean(this.world?.isBridgeDestroyedAtZ?.(bz));
+            const cost = Math.abs(v.pos.z - bz) + Math.abs(targetZ - bz) * 0.55 + (isBlown ? 4000 : 0);
             if (cost < bestBridgeCost) {
               bestBridgeCost = cost;
               bestBridgeZ = bz;

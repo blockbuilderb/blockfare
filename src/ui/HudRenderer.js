@@ -1,6 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=160';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=160';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=161';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=161';
+import { sound } from '../audio.js?v=161';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -5721,6 +5722,33 @@ export const HudRenderer = {
         if (item.parentNode) item.parentNode.removeChild(item);
       }, 280);
     }, 3400);
+  },
+
+  /**
+   * Throttled Contextual Squad Radio Chatter (Pillar 1.3):
+   * Routes authentic battlefield callouts (armor contact, bridge blown, CAS inbound, weather squall,
+   * troop deployment) into the compact tactical comms feed with PRC-152 radio squelch audio.
+   */
+  pushSquadRadio(callsign, text, category = 'general', urgent = false) {
+    if (!text) return false;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (!this._squadRadioCooldowns) this._squadRadioCooldowns = Object.create(null);
+    const minIntervalMs = urgent ? 4500 : 9000;
+    const prevAt = this._squadRadioCooldowns[category];
+    if (typeof prevAt === 'number' && now - prevAt < minIntervalMs) return false;
+    this._squadRadioCooldowns[category] = now;
+    if (typeof document !== 'undefined') {
+      this.addTacticalCommsMessage(
+        callsign || 'OVERLORD',
+        'RADIO',
+        urgent ? 'CMD NET' : 'COMMAND',
+        0,
+        text,
+        false
+      );
+    }
+    sound.playRadioSquelch?.(urgent);
+    return true;
   },
 
   // ─── COMMANDER UAV HUD OVERLAY ──────────────────────────────────────

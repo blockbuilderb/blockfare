@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../textures.js?v=160';
-import { TERRAIN } from '../config.js?v=160';
-import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=160';
+import { TEXTURES } from '../textures.js?v=161';
+import { TERRAIN } from '../config.js?v=161';
+import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=161';
 
 const VOXEL_SIZE = 1.25;
 
@@ -514,15 +514,109 @@ export const TerrainGenerator = {
   },
 
   /**
+   * Returns true if the river bridge near `z` (`-400, 0, +400`) has its center span destroyed.
+   */
+  isBridgeDestroyedAtZ(z) {
+    if (!Array.isArray(this.riverBridges)) return false;
+    for (let i = 0; i < this.riverBridges.length; i++) {
+      const b = this.riverBridges[i];
+      if (b && Math.abs(z - b.z) <= (b.halfW || 18.0)) {
+        return Boolean(b.destroyed);
+      }
+    }
+    return false;
+  },
+
+  /**
+   * Damages any river bridge center span caught in a heavy explosive blast (`damage >= 90`: bombs, C4, artillery, tank shells, RPGs).
+   * Blowing a bridge removes the 32m center span over deep water so non-amphibious armor must reroute until Engineers rebuild it!
+   */
+  damageBridgeAt(wx, wz, radius = 4, damage = 0) {
+    if (!Array.isArray(this.riverBridges) || damage < 90) return false;
+    let affected = false;
+    for (let i = 0; i < this.riverBridges.length; i++) {
+      const b = this.riverBridges[i];
+      if (!b || b.destroyed) continue;
+      if (Math.abs(wx) > 22 + radius) continue;
+      if (Math.abs(wz - b.z) > b.halfW + radius + 4) continue;
+      b.hp = Math.max(0, b.hp - damage * 1.15);
+      affected = true;
+      if (b.centerMat) {
+        const ratio = b.hp / b.maxHp;
+        b.centerMat.color.setHex(ratio < 0.5 ? 0x6b5b54 : 0xffffff);
+      }
+      if (b.hp <= 0) {
+        b.destroyed = true;
+        if (b.centerMesh) b.centerMesh.visible = false;
+        if (typeof this.spawnDebris === 'function') {
+          this.spawnDebris(new THREE.Vector3(0, 1.8, b.z), new THREE.Color(0x7f8c8d), 16);
+          this.spawnDebris(new THREE.Vector3(0, 0.2, b.z), new THREE.Color(0x74b9ff), 10);
+        }
+        if (typeof window !== 'undefined' && window.game?.ui?.pushSquadRadio) {
+          window.game.ui.pushSquadRadio(
+            'OVERLORD',
+            `${b.name} span is DOWN! Armor rerouting to intact crossings — Engineers can rebuild with [F]!`,
+            `bridge_${b.id}`,
+            true
+          );
+        }
+      }
+    }
+    return affected;
+  },
+
+  /**
+   * Rebuilds/repairs the nearest damaged or destroyed river bridge when an Engineer/Crew uses [F] or Hammer near either abutment.
+   */
+  repairBridgeNear(pos, amount = 450) {
+    if (!pos || !Array.isArray(this.riverBridges)) return null;
+    for (let i = 0; i < this.riverBridges.length; i++) {
+      const b = this.riverBridges[i];
+      if (!b || (!b.destroyed && b.hp >= b.maxHp)) continue;
+      const dx = Math.abs(pos.x);
+      const dz = Math.abs(pos.z - b.z);
+      if (dx <= 54 && dz <= b.halfW + 18) {
+        const wasDestroyed = b.destroyed;
+        b.hp = Math.min(b.maxHp, b.hp + amount);
+        if (b.destroyed && b.hp >= b.maxHp * 0.5) {
+          b.destroyed = false;
+          if (b.centerMesh) b.centerMesh.visible = true;
+        }
+        if (b.centerMat) {
+          b.centerMat.color.setHex(b.hp / b.maxHp < 0.5 ? 0x6b5b54 : 0xffffff);
+        }
+        if (wasDestroyed && !b.destroyed && typeof window !== 'undefined' && window.game?.ui?.pushSquadRadio) {
+          window.game.ui.pushSquadRadio(
+            'ENG-ACTUAL',
+            `${b.name} span REBUILT and open for armor crossing!`,
+            `bridge_${b.id}`,
+            true
+          );
+        }
+        return {
+          bridge: b,
+          rebuilt: wasDestroyed && !b.destroyed,
+          integrityPct: Math.round((b.hp / b.maxHp) * 100)
+        };
+      }
+    }
+    return null;
+  },
+
+  /**
    * Returns true if `(x, z)` lies on one of the 3 grand river bridges (`z = -400, 0, +400`).
+   * If a bridge's 32m center span (`|x| < 16`) has been blown up, returns false over the gap!
    */
   isOnBridgeDeck(x, z) {
     if (x >= -46.0 && x <= 46.0) {
-      if (
-        (z >= -18.0 && z <= 18.0) ||
-        (z >= -408.5 && z <= -391.5) ||
-        (z >= 391.5 && z <= 408.5)
-      ) {
+      let matchedZ = null;
+      if (z >= -18.0 && z <= 18.0) matchedZ = 0;
+      else if (z >= -408.5 && z <= -391.5) matchedZ = -400;
+      else if (z >= 391.5 && z <= 408.5) matchedZ = 400;
+      if (matchedZ !== null) {
+        if (Math.abs(x) < 16.0 && this.isBridgeDestroyedAtZ(matchedZ)) {
+          return false;
+        }
         return true;
       }
     }
@@ -1620,11 +1714,13 @@ export const TerrainGenerator = {
       this.buildJurassicJungleStructures();
     }
 
-    // 3. Three Grand 92m-Wide Stone/Concrete Bridges spanning the full 84m River Gorge (z = -400, 0, +400)
-    //    Anchors 4m deep into both dry riverbanks (x = -46m..+46m at y = 1.25m) so Objective C & all 3 bridges
-    //    have 100% flush, continuous walk/drive access from BOTH West & East banks!
-    const bridgeDeckGeo = new THREE.BoxGeometry(92, 0.9, 17.5);
-    const centralPlazaDeckGeo = new THREE.BoxGeometry(92, 0.9, 36.5);
+    // 3. Three Grand 92m-Wide Destructible & Rebuildable Stone/Concrete Bridges spanning the River Gorge (z = -400, 0, +400)
+    //    Each bridge is split into West Abutment (x=-46..-16), Destructible 32m Center Span (x=-16..+16), and East Abutment (x=+16..+46)
+    //    so heavy explosives can blow the center span while abutments remain intact for Engineers to rebuild!
+    const abutmentDeckGeo = new THREE.BoxGeometry(30, 0.9, 17.5);
+    const centerSpanDeckGeo = new THREE.BoxGeometry(32, 0.9, 17.5);
+    const centralAbutmentGeo = new THREE.BoxGeometry(30, 0.9, 36.5);
+    const centralCenterSpanGeo = new THREE.BoxGeometry(32, 0.9, 36.5);
     const bridgeDeckMat = new THREE.MeshStandardMaterial({
       map: TEXTURES.darkConcrete,
       color: isMedieval ? 0x6c727a : 0xffffff,
@@ -1632,17 +1728,52 @@ export const TerrainGenerator = {
     });
     const pierGeo = new THREE.BoxGeometry(3.4, 5.6, 15.5);
     const plazaPierGeo = new THREE.BoxGeometry(3.6, 5.6, 33.5);
+    this.riverBridges = [];
 
     for (const bz of [-400, 0, 400]) {
-      const bridge = new THREE.Mesh(
-        bz === 0 ? centralPlazaDeckGeo : bridgeDeckGeo,
+      const isCentral = bz === 0;
+      const westAbut = new THREE.Mesh(
+        isCentral ? centralAbutmentGeo : abutmentDeckGeo,
         bridgeDeckMat
       );
-      bridge.position.set(0, 0.8, bz); // Top deck surface = 0.8 + 0.45 = exact 1.25m (flush with banks & roads!)
-      bridge.castShadow = true;
-      bridge.receiveShadow = true;
-      this.scene.add(bridge);
-      if (this._ownedWorldObjects) this._ownedWorldObjects.push(bridge);
+      westAbut.position.set(-31, 0.8, bz);
+      westAbut.castShadow = true;
+      westAbut.receiveShadow = true;
+      this.scene.add(westAbut);
+      if (this._ownedWorldObjects) this._ownedWorldObjects.push(westAbut);
+
+      const eastAbut = new THREE.Mesh(
+        isCentral ? centralAbutmentGeo : abutmentDeckGeo,
+        bridgeDeckMat
+      );
+      eastAbut.position.set(31, 0.8, bz);
+      eastAbut.castShadow = true;
+      eastAbut.receiveShadow = true;
+      this.scene.add(eastAbut);
+      if (this._ownedWorldObjects) this._ownedWorldObjects.push(eastAbut);
+
+      const centerMat = bridgeDeckMat.clone();
+      const centerSpan = new THREE.Mesh(
+        isCentral ? centralCenterSpanGeo : centerSpanDeckGeo,
+        centerMat
+      );
+      centerSpan.position.set(0, 0.8, bz); // Top deck surface = 0.8 + 0.45 = exact 1.25m
+      centerSpan.castShadow = true;
+      centerSpan.receiveShadow = true;
+      this.scene.add(centerSpan);
+      if (this._ownedWorldObjects) this._ownedWorldObjects.push(centerSpan);
+
+      this.riverBridges.push({
+        id: bz < 0 ? 'SOUTH' : bz > 0 ? 'NORTH' : 'CENTRAL',
+        name: bz < 0 ? 'South River Bridge' : bz > 0 ? 'North River Bridge' : 'Central Plaza Bridge',
+        z: bz,
+        halfW: isCentral ? 18.0 : 9.0,
+        hp: isCentral ? 2400 : 1800,
+        maxHp: isCentral ? 2400 : 1800,
+        destroyed: false,
+        centerMesh: centerSpan,
+        centerMat
+      });
 
       for (const px of [-26, -13, 0, 13, 26]) {
         const pier = new THREE.Mesh(bz === 0 ? plazaPierGeo : pierGeo, bridgeDeckMat);

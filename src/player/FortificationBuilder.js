@@ -1,8 +1,8 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=160';
-import { sound } from '../audio.js?v=160';
-import { DISTANCES } from '../config.js?v=160';
-import { events } from '../events.js?v=160';
+import { VOXEL_SIZE } from '../world.js?v=161';
+import { sound } from '../audio.js?v=161';
+import { DISTANCES } from '../config.js?v=161';
+import { events } from '../events.js?v=161';
 
 export const FortificationMethods = {
   getBlueprintName() {
@@ -237,7 +237,28 @@ export const FortificationMethods = {
    * around a forward base can rebuild blasted walls, roofs, and interior cover!
    */
   tryRepairNearbyBuilding(maxDist = 14.0) {
-    if (!this.world || typeof this.world.findNearestDamagedBuilding !== 'function') return false;
+    if (!this.world) return false;
+    if (typeof this.world.repairBridgeNear === 'function') {
+      const bridgeAmt = this.role === 'engineer' ? 650 : 280;
+      const bRes = this.world.repairBridgeNear(this.pos, bridgeAmt);
+      if (bRes && bRes.bridge) {
+        this.recoilKickZ = 0.13;
+        sound.playRepairTorch?.();
+        sound.playBuildHammer();
+        const xpAward = bRes.rebuilt ? 150 : 60;
+        this.score = (this.score || 0) + xpAward;
+        if (this.onAwardXp) {
+          this.onAwardXp(
+            xpAward,
+            bRes.rebuilt
+              ? `🌉 REBUILT ${bRes.bridge.name.toUpperCase()} SPAN (${bRes.integrityPct}%) — OPEN FOR ARMOR!`
+              : `🔧 REPAIRED ${bRes.bridge.name.toUpperCase()} SPAN (${bRes.integrityPct}% INTEGRITY)`
+          );
+        }
+        return true;
+      }
+    }
+    if (typeof this.world.findNearestDamagedBuilding !== 'function') return false;
     const found = this.world.findNearestDamagedBuilding(this.pos, maxDist);
     if (!found || !found.building) return false;
 

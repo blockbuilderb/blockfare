@@ -4,7 +4,7 @@ import * as THREE from '../vendor/three.module.js';
 import {
   createVehicleMesh,
   syncVehicleOccupantMeshes
-} from '../src/models/vehicle-model.js?v=160';
+} from '../src/models/vehicle-model.js?v=161';
 
 describe('v151 — Visible Seated Crew & Exact Passenger Counts in 6x6 Trucks & Helicopters', () => {
   test('1. 6x6 Troop Truck displays exact 0..8 soldiers in the rear bed, cab driver, roof gunner & US/RU helmets', () => {

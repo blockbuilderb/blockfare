@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=160';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=160';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=160';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=160';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=160';
-import { events } from '../events.js?v=160';
+import { sound } from '../audio.js?v=161';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=161';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=161';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=161';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=161';
+import { events } from '../events.js?v=161';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=160';
+} from '../core/StateMachines.js?v=161';
 
 function markShared(asset) {
   if (asset) {
@@ -309,7 +309,15 @@ export const VehicleControlMethods = {
     }
 
     const maxPax =
-      v.type === 'truck_transport' ? 9 : v.type === 'apc' ? 6 : v.type === 'humvee' ? 3 : 0;
+      v.type === 'truck_transport'
+        ? 9
+        : v.type === 'apc'
+        ? 6
+        : v.type === 'humvee'
+        ? 3
+        : v.type === 'tank'
+        ? 2
+        : 0;
     if (maxPax <= 0) {
       if (this.onAwardXp) {
         this.onAwardXp(0, 'ℹ️ THIS VEHICLE HAS NO TROOP COMPARTMENT TO BOARD/UNLOAD INFANTRY.');
@@ -2876,9 +2884,16 @@ export const VehicleControlMethods = {
       }
       v.turretPitch = THREE.MathUtils.clamp(this.pitch, basePitchLimits.min, basePitchLimits.max);
       if (v.type === 'tank') {
-        // Solo combined control: if no separate player/commander occupies Seat [F3], Roof RWS tracks crosshair 360°!
+        // Solo combined control: if no separate player occupies Seat [F3] AND no AI Roof Gunner is actively
+        // engaging a target in another direction, Roof RWS tracks player's crosshair 360°!
         const hasSeparateCommander = Boolean(v.crewSeats && v.crewSeats[2] && v.crewSeats[2] !== this);
-        if (!hasSeparateCommander) {
+        const aiRoofGunnerEngaging = Boolean(
+          v._aiRoofGunnerActive &&
+            Array.isArray(v.aiPassengers) &&
+            v.aiPassengers.length > 0 &&
+            !v._playerFiringRoofRws
+        );
+        if (!hasSeparateCommander && !aiRoofGunnerEngaging) {
           v.roofRwsYaw = this.yaw;
           v.roofRwsPitch = THREE.MathUtils.clamp(this.pitch, tankRoofRwsLimits.min, tankRoofRwsLimits.max);
         }
@@ -3143,6 +3158,9 @@ export const VehicleControlMethods = {
         (canControlTurret &&
           isTankOutsideMantlet &&
           (secondaryMgKeyHeld || (this.isFiring && activeSlot === 1))));
+    if (v.type === 'tank') {
+      v._playerFiringRoofRws = Boolean(wantFireRoofHmg);
+    }
     const wantFirePrimary =
       canControlTurret &&
       this.isFiring &&

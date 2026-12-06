@@ -1,12 +1,12 @@
 import * as THREE from '../vendor/three.module.js';
-import { VoxelWorld } from './world.js?v=160';
-import { VehicleManager } from './vehicles.js?v=160';
-import { BotManager } from './bots.js?v=160';
-import { PlayerController } from './player.js?v=160';
-import { NetworkManager } from './network.js?v=160';
-import { UIManager } from './ui.js?v=160';
-import { TelemetryLogger } from './telemetry.js?v=160';
-import { sound } from './audio.js?v=160';
+import { VoxelWorld } from './world.js?v=161';
+import { VehicleManager } from './vehicles.js?v=161';
+import { BotManager } from './bots.js?v=161';
+import { PlayerController } from './player.js?v=161';
+import { NetworkManager } from './network.js?v=161';
+import { UIManager } from './ui.js?v=161';
+import { TelemetryLogger } from './telemetry.js?v=161';
+import { sound } from './audio.js?v=161';
 import {
   CAMERA,
   LIGHTING,
@@ -15,9 +15,9 @@ import {
   WEATHER,
   SKY_FOG_COLOR,
   getFactionLabel
-} from './config.js?v=160';
-import { events, makeEventBridge } from './events.js?v=160';
-import { GameStateMachineRegistry } from './core/StateMachines.js?v=160';
+} from './config.js?v=161';
+import { events, makeEventBridge } from './events.js?v=161';
+import { GameStateMachineRegistry } from './core/StateMachines.js?v=161';
 
 const WATCHDOG_STAGES = ['world', 'vehicles', 'player', 'bots', 'network', 'audio', 'ui', 'render'];
 const _tmpCommsPos = new THREE.Vector3();
@@ -1564,6 +1564,8 @@ class BattleBitGame {
     //   while against 65-ton MBTs they inflict Track Mobility Kills + HE concussion (~4–5 direct 105mm hits solo)!
     const isRpgHeat = /RPG/i.test(weaponLabel) && !/TANDEM|MAVERICK|AGM|KH-29/i.test(weaponLabel);
     const isAtgmMissile = /MAVERICK|AGM-65|KH-29|HELLFIRE|GRIFFIN|TOW|KORNET|REFLEKS|LAHAT/i.test(weaponLabel);
+    const isTankCannon =
+      /120MM|125MM|APFSDS|APHE|M829|3BM60|TANK CANNON/i.test(weaponLabel) && !isAtgmMissile;
     const isHydraRocket = /HYDRA|S-8|POD/i.test(weaponLabel);
     const isAc130Howitzer = /105MM|HOWITZER/i.test(weaponLabel);
     const isAc130Bofors = /40MM|BOFORS/i.test(weaponLabel);
@@ -1586,10 +1588,20 @@ class BattleBitGame {
           ? dist <= 3.6
             ? 1.0
             : 0.72
+          : isTankCannon
+          ? dist <= 4.8
+            ? 1.0
+            : Math.max(0.35, 1 - dist / (maxArmorBlast + 1.5))
           : dist <= radius * 0.65
           ? 1.0
           : Math.max(0.38, 1 - dist / (maxArmorBlast + 1.5));
-        const armorMult = isAtgmMissile
+        const armorMult = isTankCannon
+          ? v.type === 'tank'
+            ? 2.15
+            : v.type === 'apc' || v.type === 'aa'
+            ? 1.85
+            : 2.0
+          : isAtgmMissile
           ? v.type === 'tank'
             ? 1.85
             : 1.95
