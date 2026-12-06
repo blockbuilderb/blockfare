@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=174';
+import { sound } from '../audio.js?v=175';
 import {
   DEV_OPTIONS,
   PLAYER,
@@ -9,22 +9,22 @@ import {
   DEPLOYABLES,
   getAllowedRoleIds,
   resolveRoleForEra
-} from '../config.js?v=174';
-import { events } from '../events.js?v=174';
+} from '../config.js?v=175';
+import { events } from '../events.js?v=175';
 import {
   WEAPON_DEFS,
   ATTACHMENT_CATALOG,
   createWeaponViewModel,
   getWeaponHipOffsetX
-} from '../weapons.js?v=174';
-import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=174';
+} from '../weapons.js?v=175';
+import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=175';
 import {
   evaluateMarksmanShot,
   computeBallisticSolution,
   syncActiveMarksmanTitle,
   saveMarksmanProfile,
   loadMarksmanProfile
-} from './MarksmanSystem.js?v=174';
+} from './MarksmanSystem.js?v=175';
 
 function markShared(asset) {
   if (asset) {
@@ -45,6 +45,18 @@ const _stingerSamGeo = markShared(new THREE.BoxGeometry(0.2, 0.2, 1.15));
 const _stingerSamMat = markShared(new THREE.MeshBasicMaterial({ color: 0x00d2d3 }));
 const _fragGrenadeGeo = markShared(new THREE.OctahedronGeometry(0.14, 0));
 const _fragGrenadeMat = markShared(new THREE.MeshStandardMaterial({ color: 0x3b5323, roughness: 0.7 }));
+const _ubglGrenadeGeo = markShared(new THREE.CylinderGeometry(0.055, 0.055, 0.22, 8));
+const _ubglGrenadeMat = markShared(
+  new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.35, metalness: 0.65 })
+);
+const _laserDotGeo = markShared(new THREE.SphereGeometry(0.055, 8, 8));
+const _railQuat = new THREE.Quaternion();
+const _railOrigin = new THREE.Vector3();
+const _railDir = new THREE.Vector3();
+const _railRight = new THREE.Vector3();
+const _railUp = new THREE.Vector3();
+const _railStart = new THREE.Vector3();
+const _railEnd = new THREE.Vector3();
 const _c4Geo = markShared(new THREE.BoxGeometry(0.26, 0.15, 0.34));
 const _c4Mat = markShared(new THREE.MeshStandardMaterial({ color: 0x5c6650 }));
 
@@ -1047,6 +1059,7 @@ export const CombatMethods = {
       s.looseAmmo = s.def.maxLooseAmmo || 0;
       s.maxLooseAmmo = s.def.maxLooseAmmo || 0;
       s.mags = this.buildMagArray(s.def.clipSize, s.def.reserveAmmo);
+      s.uglRounds = s.def.hasUgLauncher ? s.def.uglMaxRounds || 3 : 0;
     }
     const baseDressings =
       this.role === 'medic' ? PLAYER.FIELD_DRESSINGS_MEDIC || 9 : PLAYER.FIELD_DRESSINGS_OTHER || 2;
@@ -3953,6 +3966,179 @@ export const CombatMethods = {
       life: PROJECTILES.GRENADE.life, // 2.6-second fuse
       owner: this
     });
+  },
+
+  toggleTacticalRail() {
+    const cur = this.currentWeapon?.();
+    const def = cur?.def;
+    if (!def || (!def.hasLaser && !def.hasFlashlight)) {
+      this.onAwardXp?.(
+        0,
+        '🔧 NO RAIL LASER / FLASHLIGHT MOUNTED — EQUIP ONE IN WORKSHOP [L] UNDERBARREL!'
+      );
+      return false;
+    }
+    this.tacticalRailEnabled = !this.tacticalRailEnabled;
+    sound.playRadioBeep?.(this.tacticalRailEnabled);
+    const label = def.hasFlashlight
+      ? this.tacticalRailEnabled
+        ? '🔦 TACTICAL FLASHLIGHT: ON [SHIFT+L]'
+        : '🔦 TACTICAL FLASHLIGHT: OFF [SHIFT+L]'
+      : this.tacticalRailEnabled
+      ? '🔴 TACTICAL LASER BEAM: ON [SHIFT+L]'
+      : '⚫ TACTICAL LASER BEAM: OFF [SHIFT+L]';
+    this.onAwardXp?.(0, label);
+    this.updateTacticalRailVisuals?.();
+    return this.tacticalRailEnabled;
+  },
+
+  fireUnderbarrelGrenade() {
+    const cur = this.currentWeapon?.();
+    const def = cur?.def;
+    if (!def || !def.hasUgLauncher) {
+      this.onAwardXp?.(
+        0,
+        '🔧 NO 40MM UNDERBARREL GRENADE LAUNCHER — EQUIP M203 / GP-25 IN WORKSHOP [L]!'
+      );
+      return false;
+    }
+    const maxRounds = def.uglMaxRounds || 3;
+    if (cur.uglRounds === undefined) {
+      cur.uglRounds = maxRounds;
+    }
+    if (cur.uglRounds <= 0) {
+      sound.playDryFire?.();
+      this.onAwardXp?.(0, '💣 40MM UGL EMPTY (0/' + maxRounds + ') — RESUPPLY AT AMMO CRATE [E]!');
+      return false;
+    }
+    const nowMs = Date.now();
+    if (this._lastUglShotMs && nowMs - this._lastUglShotMs < 1350) {
+      return false;
+    }
+    this._lastUglShotMs = nowMs;
+    cur.uglRounds--;
+
+    sound.playGrenadeThrow?.(0, 0);
+    sound.playRocketFire?.(0, 0);
+
+    const origin = this.camera.getWorldPosition(new THREE.Vector3());
+    const dir = new THREE.Vector3(0, 0.09, -1)
+      .normalize()
+      .applyQuaternion(this.camera.getWorldQuaternion(new THREE.Quaternion()));
+
+    const grenMesh = new THREE.Mesh(_ubglGrenadeGeo, _ubglGrenadeMat);
+    grenMesh.position.copy(origin).addScaledVector(dir, 0.95);
+    this.scene.add(grenMesh);
+
+    this.world.projectiles.push({
+      type: 'ubgl_40mm',
+      mesh: grenMesh,
+      vel: dir.multiplyScalar(52),
+      gravity: 13.5,
+      life: 6.0,
+      blastRadius: 5.5,
+      blastDamage: 185,
+      weaponName: 'M203 / GP-25 40MM UGL',
+      owner: this
+    });
+
+    this.pitch = Math.min(Math.PI * 0.48, (this.pitch || 0) + 0.045);
+    this.recoilKick = Math.max(this.recoilKick || 0, 0.22);
+    this.onAwardXp?.(0, `💥 40MM UGL LAUNCHED (${cur.uglRounds}/${maxRounds} ROUNDS LEFT)`);
+    return true;
+  },
+
+  updateTacticalRailVisuals() {
+    const cur = this.currentWeapon?.();
+    const def = cur?.def;
+    const canShow = Boolean(
+      !this.dead && !this.downed && !this.activeVehicle && this.tacticalRailEnabled && def && this.scene && this.camera
+    );
+    const showLaser = Boolean(canShow && def.hasLaser);
+    const showFlashlight = Boolean(canShow && def.hasFlashlight);
+
+    if (showLaser) {
+      const laserColor = def.laserColor || 0xff2a2a;
+      if (!this._tacticalLaserLine) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+        const mat = new THREE.LineBasicMaterial({
+          color: laserColor,
+          transparent: true,
+          opacity: 0.72,
+          depthWrite: false
+        });
+        this._tacticalLaserLine = new THREE.Line(geo, mat);
+        this._tacticalLaserLine.frustumCulled = false;
+        this.scene.add(this._tacticalLaserLine);
+      }
+      if (!this._tacticalLaserDot) {
+        const dotMat = new THREE.MeshBasicMaterial({
+          color: laserColor,
+          transparent: true,
+          opacity: 0.95,
+          depthWrite: false
+        });
+        this._tacticalLaserDot = new THREE.Mesh(_laserDotGeo, dotMat);
+        this._tacticalLaserDot.frustumCulled = false;
+        this.scene.add(this._tacticalLaserDot);
+      }
+      if (this._tacticalLaserLine.material.color.getHex() !== laserColor) {
+        this._tacticalLaserLine.material.color.setHex(laserColor);
+        this._tacticalLaserDot.material.color.setHex(laserColor);
+      }
+
+      this.camera.getWorldPosition(_railOrigin);
+      this.camera.getWorldQuaternion(_railQuat);
+      _railDir.set(0, 0, -1).applyQuaternion(_railQuat).normalize();
+      _railRight.set(1, 0, 0).applyQuaternion(_railQuat).normalize();
+      _railUp.set(0, 1, 0).applyQuaternion(_railQuat).normalize();
+
+      const adsT = this.adsAmount || 0;
+      _railStart
+        .copy(_railOrigin)
+        .addScaledVector(_railRight, 0.14 * (1 - adsT * 0.78))
+        .addScaledVector(_railUp, -0.095 * (1 - adsT * 0.55))
+        .addScaledVector(_railDir, 0.52);
+
+      const maxLaserDist = 85;
+      let hitDist = maxLaserDist;
+      const voxelHit = this.world?.raycastVoxel?.(_railOrigin, _railDir, maxLaserDist);
+      if (voxelHit && typeof voxelHit.dist === 'number') {
+        hitDist = Math.max(0.8, voxelHit.dist - 0.04);
+      }
+      _railEnd.copy(_railOrigin).addScaledVector(_railDir, hitDist);
+
+      const posAttr = this._tacticalLaserLine.geometry.getAttribute('position');
+      posAttr.setXYZ(0, _railStart.x, _railStart.y, _railStart.z);
+      posAttr.setXYZ(1, _railEnd.x, _railEnd.y, _railEnd.z);
+      posAttr.needsUpdate = true;
+      this._tacticalLaserLine.visible = true;
+
+      this._tacticalLaserDot.position.copy(_railEnd);
+      this._tacticalLaserDot.visible = Boolean(voxelHit);
+    } else {
+      if (this._tacticalLaserLine) this._tacticalLaserLine.visible = false;
+      if (this._tacticalLaserDot) this._tacticalLaserDot.visible = false;
+    }
+
+    if (showFlashlight) {
+      if (!this._tacticalFlashlight) {
+        this._tacticalFlashlight = new THREE.SpotLight(0xfff4dc, 5.2, 72, Math.PI * 0.21, 0.58, 1.15);
+        this._tacticalFlashlightTarget = new THREE.Object3D();
+        this.scene.add(this._tacticalFlashlight);
+        this.scene.add(this._tacticalFlashlightTarget);
+        this._tacticalFlashlight.target = this._tacticalFlashlightTarget;
+      }
+      this.camera.getWorldPosition(_railOrigin);
+      this.camera.getWorldQuaternion(_railQuat);
+      _railDir.set(0, 0, -1).applyQuaternion(_railQuat).normalize();
+      this._tacticalFlashlight.position.copy(_railOrigin);
+      this._tacticalFlashlightTarget.position.copy(_railOrigin).addScaledVector(_railDir, 30);
+      this._tacticalFlashlight.visible = true;
+    } else if (this._tacticalFlashlight) {
+      this._tacticalFlashlight.visible = false;
+    }
   },
 
   throwC4() {

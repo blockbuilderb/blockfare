@@ -1,31 +1,31 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=174';
-import { sound } from '../audio.js?v=174';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=174';
+import { VOXEL_SIZE } from '../world.js?v=175';
+import { sound } from '../audio.js?v=175';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=175';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=174';
+} from '../utils/KeyboardShortcuts.js?v=175';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=174';
-import { events, makeEventBridge } from '../events.js?v=174';
-import { GunsmithMethods } from './GunsmithState.js?v=174';
-import { FortificationMethods } from './FortificationBuilder.js?v=174';
-import { CommanderMethods } from './CommanderAbilities.js?v=174';
-import { VehicleControlMethods } from './VehicleControl.js?v=174';
-import { CombatMethods } from './PlayerCombat.js?v=174';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=174';
+} from '../models/weapon-model.js?v=175';
+import { events, makeEventBridge } from '../events.js?v=175';
+import { GunsmithMethods } from './GunsmithState.js?v=175';
+import { FortificationMethods } from './FortificationBuilder.js?v=175';
+import { CommanderMethods } from './CommanderAbilities.js?v=175';
+import { VehicleControlMethods } from './VehicleControl.js?v=175';
+import { CombatMethods } from './PlayerCombat.js?v=175';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=175';
 import {
   loadSavedSoldierAppearance,
   saveSoldierAppearance,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=174';
+} from '../assets/soldier-cosmetics.js?v=175';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -33,7 +33,7 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=174';
+} from '../core/StateMachines.js?v=175';
 
 const _pcUpAxis = new THREE.Vector3(0, 1, 0);
 const _pcAnchorOrigin = new THREE.Vector3();
@@ -79,6 +79,8 @@ export class PlayerController {
     this.bandages = PLAYER.STARTING_BANDAGES;
     this.bandageProgress = 0;
     this.grenades = PLAYER.STARTING_GRENADES;
+    this.tacticalRailEnabled = true;
+    this._lastUglShotMs = 0;
 
     // Two-Tier Economy: Persistent Warehouse Bank ($) & In-Match Tactical Cash ($)
     this.warehouseCash = 350;
@@ -1174,7 +1176,10 @@ export class PlayerController {
           return;
         }
       }
-      if (this.dead) return;
+      if (this.dead) {
+      this.updateTacticalRailVisuals?.();
+      return;
+    }
 
       // Handle Escape / [F] / [Space] while a pop-out modal (Loot / Backpack / Gunsmith / Map / Settings) is open
       if (this.isPopoutModalOpen()) {
@@ -1383,7 +1388,9 @@ export class PlayerController {
         } else if (this.activeVehicle && !this.activeVehicle.isAircraft) {
           this.deployOrBoardVehicleTroops?.();
         } else if (!this.activeVehicle) {
-          if (this.world?.era === 'medieval') {
+          if (e.shiftKey) {
+            this.fireUnderbarrelGrenade?.();
+          } else if (this.world?.era === 'medieval') {
             this.callMenToSetupTrebuchet();
           } else {
             this.throwFragGrenade();
@@ -1602,6 +1609,10 @@ export class PlayerController {
           this.launchAircraftSortie();
         }
       }
+      // [Shift+L] Toggle Tactical Weapon Laser Beam / Flashlight on foot
+      if (!hasAnyModifier(e) && e.code === 'KeyL' && e.shiftKey && !e.repeat && !this.activeVehicle) {
+        this.toggleTacticalRail?.();
+      }
       // [L] Open Unified Role Selection, Weapon Selection, Gunsmith Workbench & Aircraft/Armor Customization Bay!
       if (!hasAnyModifier(e) && e.code === 'KeyL' && !e.shiftKey && !e.repeat) {
         if (window.game && window.game.ui && typeof window.game.ui.openLoadoutAndGunsmithModal === 'function') {
@@ -1788,7 +1799,10 @@ export class PlayerController {
 
     window.addEventListener('mousemove', (e) => {
       if (performance.now() - (this._lastTouchEventAt || 0) < 650) return;
-      if (this.dead) return;
+      if (this.dead) {
+      this.updateTacticalRailVisuals?.();
+      return;
+    }
       if (this.isModalOpen(true)) {
         this._lastMouseClientX = e.clientX;
         this._lastMouseClientY = e.clientY;
@@ -1847,7 +1861,10 @@ export class PlayerController {
     window.addEventListener('mousedown', (e) => {
       if (performance.now() - (this._lastTouchEventAt || 0) < 650) return;
       this._modalCacheTime = 0;
-      if (this.dead) return;
+      if (this.dead) {
+      this.updateTacticalRailVisuals?.();
+      return;
+    }
       const clickedModalOrUi =
         e.target &&
         typeof e.target.closest === 'function' &&
@@ -1967,7 +1984,10 @@ export class PlayerController {
    * and PUBG/CoD Mobile Dual-Thumb Free-Look & Fire+Drag-Aim touch gestures!
    */
   applyLookDelta(rawDx = 0, rawDy = 0, isTouch = false, altKey = false) {
-    if (this.dead) return;
+    if (this.dead) {
+      this.updateTacticalRailVisuals?.();
+      return;
+    }
     if (!Number.isFinite(rawDx) || !Number.isFinite(rawDy)) return;
 
     const baseSens = this.isAds ? PLAYER.SENSITIVITY_ADS : PLAYER.SENSITIVITY_HIP;
@@ -2353,7 +2373,10 @@ export class PlayerController {
     if (typeof this.updateBallisticBullets === 'function') {
       this.updateBallisticBullets(dt);
     }
-    if (this.dead) return;
+    if (this.dead) {
+      this.updateTacticalRailVisuals?.();
+      return;
+    }
 
     if (this.activePing) {
       this.activePing.timer -= dt;
@@ -2385,6 +2408,7 @@ export class PlayerController {
       if (this.downedTimer <= 0 || this.giveUpProgress >= 1) {
         this.finalizeDeath();
       }
+      this.updateTacticalRailVisuals?.();
       return;
     }
 
@@ -2398,6 +2422,7 @@ export class PlayerController {
       this.updateVehicleControl(dt);
       this.updateRallyPoint(dt);
       this.updateUAV(dt);
+      this.updateTacticalRailVisuals?.();
       return;
     }
 
@@ -4573,6 +4598,7 @@ export class PlayerController {
         }
       }
     }
+    this.updateTacticalRailVisuals?.();
   }
 
   moveWithVoxelCollision(dt) {

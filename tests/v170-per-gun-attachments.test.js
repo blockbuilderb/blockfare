@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { GunsmithMethods } from '../src/player/GunsmithState.js?v=174';
-import { ATTACHMENT_CATALOG } from '../src/weapons.js?v=174';
+import { GunsmithMethods } from '../src/player/GunsmithState.js?v=175';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=175';
+import { ATTACHMENT_CATALOG, WEAPON_DEFS } from '../src/weapons.js?v=175';
 
 let passed = 0;
 let failed = 0;
@@ -86,6 +87,64 @@ test('Customizable Buttstock attachments provide authentic Tarkov/CoD/Delta Forc
   assert.equal(buyRes.ok, true);
   assert.equal(p.isAttachmentOwnedForWeapon('m4a1', 'buttstock', 'zenit_pt3'), true);
   assert.equal(p.isAttachmentOwnedForWeapon('ak15', 'buttstock', 'zenit_pt3'), false);
+});
+
+test('Tactical Laser, Weapon Flashlight, and 40mm UGL propagate through buildCustomizedWeaponDef & fire 40mm grenades', () => {
+  const grips = ATTACHMENT_CATALOG.grip;
+  const redLaser = grips.find((g) => g.id === 'match_laser');
+  const greenLaser = grips.find((g) => g.id === 'mawl_c1');
+  const flashlight = grips.find((g) => g.id === 'tactical_flashlight');
+  const ubgl = grips.find((g) => g.id === 'ubgl_40mm');
+  assert.ok(redLaser?.hasLaser && redLaser.laserColor === 0xff2a2a, 'PEQ-15 should expose red 3D laser');
+  assert.ok(greenLaser?.hasLaser && greenLaser.laserColor === 0x39ff88, 'MAWL-C1+ should expose green 3D laser');
+  assert.ok(flashlight?.hasFlashlight, 'SureFire M600DF should expose hasFlashlight');
+  assert.ok(ubgl?.hasUgLauncher && ubgl.uglMaxRounds === 3, 'M203/GP-25 UGL should expose 3 rounds');
+
+  const p = Object.create(GunsmithMethods);
+  Object.assign(p, CombatMethods);
+  p.role = 'assault';
+  p.warehouseCash = 10000;
+  p.matchCash = 0;
+  p.cash = 10000;
+  p.equippedUpgrades = {};
+  p.tacticalRailEnabled = true;
+  p.applyCustomizationsToActiveLoadout = () => {};
+  p.saveGunsmithState = () => {};
+  p.emitCashUpdate = () => {};
+  p.ensureWarehouseStructures();
+
+  // Equip 40mm UGL on m4a1 and verify buildCustomizedWeaponDef + firing
+  assert.equal(p.buyOrEquipUpgrade('grip', 'ubgl_40mm', 'm4a1', 'warehouse').ok, true);
+  const customDef = p.buildCustomizedWeaponDef(WEAPON_DEFS.m4a1, true, 'm4a1');
+  assert.equal(customDef.hasUgLauncher, true);
+  assert.equal(customDef.uglMaxRounds, 3);
+
+  const slot = { def: customDef };
+  p.currentWeapon = () => slot;
+  p.scene = { add: () => {} };
+  p.world = { projectiles: [] };
+  p.camera = {
+    getWorldPosition: (v) => v.set(0, 2, 0),
+    getWorldQuaternion: (q) => q.set(0, 0, 0, 1)
+  };
+  p.pitch = 0;
+  p.recoilKick = 0;
+
+  assert.equal(p.fireUnderbarrelGrenade(), true, 'first 40mm UGL shot should fire');
+  assert.equal(slot.uglRounds, 2, '40mm UGL ammo should decrement from 3 to 2');
+  assert.equal(p.world.projectiles.length, 1);
+  assert.equal(p.world.projectiles[0].type, 'ubgl_40mm');
+  assert.equal(p.world.projectiles[0].blastRadius, 5.5);
+
+  // Cooldown guard prevents instant double-shot
+  assert.equal(p.fireUnderbarrelGrenade(), false, '40mm UGL should respect cycle cooldown');
+
+  // Toggle laser/flashlight
+  assert.equal(p.buyOrEquipUpgrade('grip', 'tactical_flashlight', 'm4a1', 'warehouse').ok, true);
+  slot.def = p.buildCustomizedWeaponDef(WEAPON_DEFS.m4a1, true, 'm4a1');
+  assert.equal(slot.def.hasFlashlight, true);
+  assert.equal(p.toggleTacticalRail(), false);
+  assert.equal(p.toggleTacticalRail(), true);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

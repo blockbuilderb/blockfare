@@ -8,11 +8,11 @@ import {
   CASE_GUN_POOL,
   GOLD_SPECIAL_POOL,
   createWeaponViewModel
-} from '../weapons.js?v=174';
-import { sound } from '../audio.js?v=174';
-import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=174';
-import { events } from '../events.js?v=174';
-import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=174';
+} from '../weapons.js?v=175';
+import { sound } from '../audio.js?v=175';
+import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=175';
+import { events } from '../events.js?v=175';
+import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=175';
 
 const DEFAULT_WEAPON_ATTACHMENTS = {
   muzzle: 'stock',
@@ -2824,7 +2824,7 @@ export const GunsmithMethods = {
         ? Math.min(ammo.subsonicCap, Math.round(baseVel * velMult))
         : Math.round(baseVel * velMult);
 
-    const buttstock = this.getEquippedItem('buttstock', weaponId);
+    const buttstock = this.getEquippedItem('buttstock', targetWepId);
     const recoilMult =
       (muzzle ? muzzle.recoilMult : 1.0) *
       (grip ? grip.recoilMult : 1.0) *
@@ -2944,6 +2944,13 @@ export const GunsmithMethods = {
           (grip && grip.hasRaptarLrf))
     );
     const finalHasStraightPull = Boolean(baseDef.hasStraightPull || (grip && grip.hasStraightPull));
+    const finalHasLaser = Boolean(baseDef.hasLaser || (grip && grip.hasLaser));
+    const finalLaserColor = (grip && grip.laserColor) || baseDef.laserColor || 0xff2a2a;
+    const finalHasFlashlight = Boolean(baseDef.hasFlashlight || (grip && grip.hasFlashlight));
+    const finalHasUgLauncher = Boolean(baseDef.hasUgLauncher || (grip && grip.hasUgLauncher));
+    const finalUglMaxRounds = finalHasUgLauncher
+      ? (grip && grip.uglMaxRounds) || baseDef.uglMaxRounds || 3
+      : 0;
     const forceSemiOrBolt = Boolean(
       baseDef.weaponCategory === 'sniper' ||
         baseDef.weaponCategory === 'marksman' ||
@@ -3003,6 +3010,11 @@ export const GunsmithMethods = {
       hasRaptarLrf: finalHasRaptarLrf,
       hasSmartPipper: finalHasSmartPipper,
       hasStraightPull: finalHasStraightPull,
+      hasLaser: finalHasLaser,
+      laserColor: finalLaserColor,
+      hasFlashlight: finalHasFlashlight,
+      hasUgLauncher: finalHasUgLauncher,
+      uglMaxRounds: finalUglMaxRounds,
       voxelDamage: Math.max(
         1,
         Math.round((baseDef.voxelDamage || 20) * (activeShellSpec ? activeShellSpec.voxelMult || 1.0 : voxelMult))

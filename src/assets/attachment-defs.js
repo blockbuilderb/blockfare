@@ -459,23 +459,50 @@ export const ATTACHMENT_CATALOG = {
     },
     {
       id: 'match_laser',
-      name: 'PEQ-15 LASER + MATCH TRIGGER',
-      shortName: 'MATCH + LASER',
+      name: 'PEQ-15 RED LASER + MATCH TRIGGER',
+      shortName: 'PEQ-15 LASER [⇧L]',
       price: 2200,
+      hasLaser: true,
+      laserColor: 0xff2a2a,
       recoilMult: 0.72,
       spreadMult: 0.62,
       rpmMult: 1.08,
-      desc: '-28% Recoil, -38% Hipfire Spread & +8% Cyclic Rate of Fire!'
+      desc: 'Projects a live 3D red laser beam + dot ([Shift+L] toggle), -28% Recoil, -38% Hipfire Spread & +8% Cyclic Rate of Fire!'
     },
     {
       id: 'mawl_c1',
-      name: 'BE MEYERS MAWL-C1+ GREEN/IR LASER + GEISSELE TRIGGER',
-      shortName: 'MAWL-C1+ LASER',
+      name: 'BE MEYERS MAWL-C1+ GREEN LASER + GEISSELE TRIGGER',
+      shortName: 'MAWL GREEN LASER [⇧L]',
       price: 2900,
+      hasLaser: true,
+      laserColor: 0x39ff88,
       recoilMult: 0.68,
       spreadMult: 0.52,
       rpmMult: 1.11,
-      desc: '-48% hipfire spread, -32% recoil & +11% RPM with Geissele 3-Gun trigger!'
+      desc: 'Projects a live 3D green laser beam + dot ([Shift+L] toggle), -48% hipfire spread, -32% recoil & +11% RPM!'
+    },
+    {
+      id: 'tactical_flashlight',
+      name: 'SUREFIRE M600DF TACTICAL WEAPON FLASHLIGHT',
+      shortName: 'FLASHLIGHT [⇧L]',
+      price: 550,
+      hasFlashlight: true,
+      recoilMult: 0.96,
+      spreadMult: 0.88,
+      rpmMult: 1.0,
+      desc: '1,500-lumen 3D weapon spotlight illuminating Night Ops & dark interiors ([Shift+L] toggle) + -12% hipfire spread!'
+    },
+    {
+      id: 'ubgl_40mm',
+      name: 'M203 / GP-25 40MM UNDERBARREL GRENADE LAUNCHER',
+      shortName: '40MM UGL [⇧G]',
+      price: 1850,
+      hasUgLauncher: true,
+      uglMaxRounds: 3,
+      recoilMult: 0.88,
+      spreadMult: 0.95,
+      rpmMult: 1.0,
+      desc: 'Underbarrel 40mm HE grenade launcher (3 rounds, refills at ammo crates): press [Shift+G] to thump high-arc impact grenades!'
     },
     {
       id: 'atlas_bipod',

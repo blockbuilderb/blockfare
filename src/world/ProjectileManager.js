@@ -1,8 +1,8 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=174';
-import { TERRAIN } from '../config.js?v=174';
-import { events } from '../events.js?v=174';
-import { createAmmoStashMesh } from '../models/prop-models.js?v=174';
+import { sound } from '../audio.js?v=175';
+import { TERRAIN } from '../config.js?v=175';
+import { events } from '../events.js?v=175';
+import { createAmmoStashMesh } from '../models/prop-models.js?v=175';
 
 const VOXEL_SIZE = 1.25;
 const DEBRIS_POOL_CAPACITY = 384;
@@ -1848,12 +1848,13 @@ export const ProjectileManager = {
         pType === 'jdam_bomb' ||
         pType === 'gbu28_bomb' ||
         pType === 'mortar_shell' ||
+        pType === 'ubgl_40mm' ||
         pType === 'ac130_40mm' ||
         pType === 'ac130_105mm';
 
-      // Distance-gated rocket/missile exhaust smoke trail emission (Tank APFSDS & 30mm kinetic shells fly clean with ZERO rocket smoke!)
+      // Distance-gated rocket/missile exhaust smoke trail emission (Tank APFSDS, 30mm kinetic & 40mm UGL fly clean with ZERO rocket smoke!)
       const emitsRocketSmoke =
-        isExplosiveDirect && pType !== 'tank_shell' && pType !== 'autocannon';
+        isExplosiveDirect && pType !== 'tank_shell' && pType !== 'autocannon' && pType !== 'ubgl_40mm';
       if (emitsRocketSmoke) {
         if (proj._lastTrailX === undefined) {
           proj._lastTrailX = _projPrevPos.x;
