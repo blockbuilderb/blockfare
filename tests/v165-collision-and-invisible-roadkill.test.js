@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { VehicleManager } from '../src/vehicles.js?v=165';
+import { VehicleManager } from '../src/vehicles.js?v=166';
 
 let passed = 0;
 let failed = 0;
@@ -130,6 +130,21 @@ test('Tank-vs-Tank equal mass OBB collision separates both hulls equally (50/50)
   assert.equal(resolved, 1);
   assert.ok(Math.abs(t1.pos.x - -0.55) < 0.05, `t1 pushed half overlap (${t1.pos.x.toFixed(2)})`);
   assert.ok(Math.abs(t2.pos.x - 3.55) < 0.05, `t2 pushed half overlap (${t2.pos.x.toFixed(2)})`);
+});
+
+test('Terrain slope roll aligns tank hull WITH the slope (right-leaning slope tilts right side DOWN)', () => {
+  // Slope leaning right: leftY = +2.0 (higher), rightY = 0.0 (lower), spanW = 2.0
+  const leftY = 2.0;
+  const rightY = 0.0;
+  const spanW = 2.0;
+  const targetRoll = Math.atan2(rightY - leftY, spanW * 2); // negative Z rotation
+  assert.ok(targetRoll < 0, 'right-leaning slope must produce negative Z roll');
+
+  // Verify in Three.js YXZ Euler space: local right (+1, 0, 0) must rotate DOWN (y < 0)
+  const rightEdge = new THREE.Vector3(1, 0, 0).applyEuler(new THREE.Euler(0, 0, targetRoll, 'YXZ'));
+  const leftEdge = new THREE.Vector3(-1, 0, 0).applyEuler(new THREE.Euler(0, 0, targetRoll, 'YXZ'));
+  assert.ok(rightEdge.y < -0.3, `right side of tank must tilt DOWN on right-leaning slope (y=${rightEdge.y.toFixed(3)})`);
+  assert.ok(leftEdge.y > 0.3, `left side of tank must tilt UP on right-leaning slope (y=${leftEdge.y.toFixed(3)})`);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

@@ -1,4 +1,4 @@
-import { getFactionLabel } from '../config.js?v=165';
+import { getFactionLabel } from '../config.js?v=166';
 
 const escHtml = (s) =>
   String(s ?? '')

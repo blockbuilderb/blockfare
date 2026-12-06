@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=165';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=165';
+import { sound } from './audio.js?v=166';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=166';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=165';
+} from './assets/vehicle-defs.js?v=166';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=165';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=165';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=165';
-import { events, makeEventBridge } from './events.js?v=165';
+} from './models/vehicle-model.js?v=166';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=166';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=166';
+import { events, makeEventBridge } from './events.js?v=166';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=165';
+} from './core/StateMachines.js?v=166';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -7362,7 +7362,7 @@ export class VehicleManager {
             : THREE.MathUtils.clamp(Math.atan2(fY - rY, spanL * 2), -0.38, 0.38);
           const rawTRoll = v._isAirborne
             ? 0
-            : THREE.MathUtils.clamp(Math.atan2(ltY - rtY, spanW * 2), -0.3, 0.3);
+            : THREE.MathUtils.clamp(Math.atan2(rtY - ltY, spanW * 2), -0.3, 0.3);
           v._terrainPitch = THREE.MathUtils.lerp(v._terrainPitch || 0, rawTPitch, Math.min(1, dt * 8.0));
           v._terrainRoll = THREE.MathUtils.lerp(v._terrainRoll || 0, rawTRoll, Math.min(1, dt * 8.0));
         }
@@ -7463,7 +7463,7 @@ export class VehicleManager {
             0.34
           );
           const targetRoll = THREE.MathUtils.clamp(
-            Math.atan2(leftY - rightY, pSpanW * 2),
+            Math.atan2(rightY - leftY, pSpanW * 2),
             -0.28,
             0.28
           );

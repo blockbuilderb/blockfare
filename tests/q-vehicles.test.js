@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { VehicleManager } from '../src/vehicles.js?v=165';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=165';
+import { VehicleManager } from '../src/vehicles.js?v=166';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=166';
 
 function makeStubScene() {
   const children = [];
