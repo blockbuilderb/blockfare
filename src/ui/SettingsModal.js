@@ -1,5 +1,5 @@
-import { sound } from '../audio.js?v=172';
-import { DEV_OPTIONS } from '../config.js?v=172';
+import { sound } from '../audio.js?v=173';
+import { DEV_OPTIONS } from '../config.js?v=173';
 
 export const SettingsModal = {
   bindSettingsEvents() {
@@ -219,6 +219,7 @@ export const SettingsModal = {
     const bldDestructEnabled = this.world ? this.world.buildingDestructionEnabled !== false : true;
     const bhopEnabled = this.player ? this.player.bhopEnabled !== false : true;
     const airAvoidEnabled = this.player ? this.player.aircraftCollisionAvoidance !== false : true;
+    const airCursorOn = Boolean(this.getShowAircraftMouseCursor?.());
     const squadDoctrineEnabled = this.player ? this.player.squadDoctrineEnabled !== false : true;
     const ffEnabled = Boolean(this.player && this.player.friendlyFireEnabled);
     const deathCamOn = Boolean(this.player?.deathCamEnabled);
@@ -378,6 +379,15 @@ export const SettingsModal = {
           'AUTO ON',
           'OFF (360° Rolls)',
           '#00d2d3'
+        )}
+        ${renderToggleRow(
+          '🎯 Aircraft Mouse-Aim Cursor',
+          'Show center turn cursor in jets (Off = Nose Gun Only)',
+          'settings-air-cursor-btn',
+          airCursorOn,
+          'SHOWN',
+          'OFF (Nose Gun Only)',
+          '#39ff88'
         )}
         ${
           !masterHardDisabled
@@ -698,6 +708,11 @@ export const SettingsModal = {
     });
     modal.querySelector('#settings-air-avoid-btn')?.addEventListener('click', () => {
       this.player?.toggleAircraftCollisionAvoidance?.();
+      this.renderSettingsModalContent(modal);
+      sound.playRadioBeep(true);
+    });
+    modal.querySelector('#settings-air-cursor-btn')?.addEventListener('click', () => {
+      this.toggleAircraftMouseCursor?.();
       this.renderSettingsModalContent(modal);
       sound.playRadioBeep(true);
     });

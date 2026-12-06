@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=172';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=172';
-import { sound } from '../audio.js?v=172';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=173';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=173';
+import { sound } from '../audio.js?v=173';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -1403,8 +1403,9 @@ export const HudRenderer = {
             if (this._domCache) this._domCache.set('ckp-mouse-director-ring', dirRingEl);
           }
           if (dirRingEl) {
-            dirRingEl.style.display = isJetBubbleCockpit ? 'flex' : 'none';
-            if (isJetBubbleCockpit) {
+            const showAirCursor1P = isJetBubbleCockpit && Boolean(this.getShowAircraftMouseCursor?.());
+            dirRingEl.style.display = showAirCursor1P ? 'flex' : 'none';
+            if (showAirCursor1P) {
               let dyaw = (this.player.yaw || 0) - (activeVeh.yaw || 0);
               while (dyaw > Math.PI) dyaw -= Math.PI * 2;
               while (dyaw < -Math.PI) dyaw += Math.PI * 2;
@@ -4281,6 +4282,30 @@ export const HudRenderer = {
       return;
     }
 
+    const hideFixedWingCursor = Boolean(
+      v.isAircraft &&
+        !v.isHelicopter &&
+        v.aircraftRole !== 'gunship' &&
+        this.player?.vehicleCameraMode !== 'OPTIC_NOSE' &&
+        !this.getShowAircraftMouseCursor?.()
+    );
+    if (hideFixedWingCursor) {
+      if (this._lastCenterReticleType !== 'air_nose_only') {
+        this._lastCenterReticleType = 'air_nose_only';
+        boxEl.querySelectorAll('.tr-corner').forEach((c) => {
+          c.style.display = 'none';
+        });
+        if (ladderEl) ladderEl.style.display = 'none';
+        if (centerEl) centerEl.textContent = '';
+        dynLayer.innerHTML = '';
+      }
+      this._setText(topTagEl, '');
+      this._setText(botTagEl, '');
+      topTagEl?.classList.add('hidden');
+      botTagEl?.classList.add('hidden');
+      return;
+    }
+
     const isGunshipSight = Boolean(
       v.isAircraft &&
         v.aircraftRole === 'gunship' &&
@@ -6707,6 +6732,33 @@ export const HudRenderer = {
     dEl.style.top = `${Math.round(sy)}px`;
     this._setText(dEl, `◈ 1688 LASER • ${distM}m`);
     this._setDisplay(dEl, 'block');
+  },
+
+  /**
+   * Preference for showing/hiding the fixed-wing Aircraft Mouse-Aim Cursor (defaults to OFF = Nose Gun Only!).
+   */
+  getShowAircraftMouseCursor() {
+    if (typeof this._showAircraftMouseCursor === 'boolean') return this._showAircraftMouseCursor;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        this._showAircraftMouseCursor = localStorage.getItem('blockfare_air_mouse_cursor') === '1';
+        return this._showAircraftMouseCursor;
+      }
+    } catch (_) {}
+    this._showAircraftMouseCursor = false;
+    return false;
+  },
+
+  toggleAircraftMouseCursor(forceVal = null) {
+    const next = typeof forceVal === 'boolean' ? forceVal : !this.getShowAircraftMouseCursor();
+    this._showAircraftMouseCursor = next;
+    this._lastCenterReticleType = '';
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('blockfare_air_mouse_cursor', next ? '1' : '0');
+      }
+    } catch (_) {}
+    return next;
   },
 
   /**

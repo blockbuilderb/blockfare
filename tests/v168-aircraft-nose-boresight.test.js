@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { HudRenderer } from '../src/ui/HudRenderer.js?v=172';
+import { HudRenderer } from '../src/ui/HudRenderer.js?v=173';
 
 let passed = 0;
 let failed = 0;
@@ -42,6 +42,10 @@ test('Nose boresight vector is decoupled from off-axis mouse cursor yaw', () => 
   const angleSepDeg = (Math.acos(THREE.MathUtils.clamp(noseDir.dot(cursorDir), -1, 1)) * 180) / Math.PI;
   assert.ok(angleSepDeg > 30, `expected >30° separation between cursor and physical nose, got ${angleSepDeg.toFixed(1)}°`);
   assert.ok(typeof HudRenderer.updateAircraftNoseBoresightPipper === 'function', 'HudRenderer should expose updateAircraftNoseBoresightPipper');
+  const mockHud = Object.create(HudRenderer);
+  assert.equal(mockHud.getShowAircraftMouseCursor(), false, 'aircraft mouse-aim cursor should default to OFF (Nose Gun Only)');
+  assert.equal(mockHud.toggleAircraftMouseCursor(), true, 'toggling aircraft mouse-aim cursor should enable it');
+  assert.equal(mockHud.getShowAircraftMouseCursor(), true);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
