@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=171';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=171';
+import { sound } from './audio.js?v=172';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=172';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=171';
+} from './assets/vehicle-defs.js?v=172';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=171';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=171';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=171';
-import { events, makeEventBridge } from './events.js?v=171';
+} from './models/vehicle-model.js?v=172';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=172';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=172';
+import { events, makeEventBridge } from './events.js?v=172';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=171';
+} from './core/StateMachines.js?v=172';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -8420,9 +8420,10 @@ export class VehicleManager {
       // Smooth pitch control with Runway Rotation & Terrain + Downtown Skyscraper Avoidance Pull-Up
       const fwdAirX = -Math.sin(v.yaw || 0);
       const fwdAirZ = -Math.cos(v.yaw || 0);
+      let obsCur = groundHNow;
       let obsAheadY = groundHNow;
       if (!inTakeoffRoll && v.pos.y < 175.0) {
-        const obsCur = this.getAircraftSupportHeightAt(v.pos.x, v.pos.z, 175, false);
+        obsCur = this.getAircraftSupportHeightAt(v.pos.x, v.pos.z, 175, false);
         const obsNear = this.getAircraftSupportHeightAt(v.pos.x + fwdAirX * 48, v.pos.z + fwdAirZ * 48, 175, false);
         const obsMid = this.getAircraftSupportHeightAt(v.pos.x + fwdAirX * 110, v.pos.z + fwdAirZ * 110, 175, false);
         const obsFar = this.getAircraftSupportHeightAt(v.pos.x + fwdAirX * 175, v.pos.z + fwdAirZ * 175, 175, false);
@@ -8478,10 +8479,16 @@ export class VehicleManager {
       let candAiZ = THREE.MathUtils.clamp(prevAiZ + vz * dt, -maxAiAirZ, maxAiAirZ);
       const groundH = this.world.getGroundHeightAt(candAiX, candAiZ);
       const nextY = prevAiY + vy * dt;
-      const minSafeAlt = inTakeoffRoll ? groundH : Math.max(groundH + 22, obsAheadY + 12);
-      let clampedY = THREE.MathUtils.clamp(nextY, minSafeAlt, VEHICLE_STATS.AIRSPACE_MAX_ALT || 3500);
+      // Smooth aerodynamic altitude floor (uses CURRENT-position obstacle height, NEVER teleporting 175m early!)
+      const localSafeFloor = inTakeoffRoll ? groundH : Math.max(groundH + 14, obsCur + 6);
+      const maxSmoothClimbStep = Math.max(16, (v.forwardSpeed || 45) * 0.42) * dt;
+      let clampedY = nextY;
+      if (clampedY < localSafeFloor) {
+        clampedY = Math.min(localSafeFloor, Math.max(nextY, prevAiY + maxSmoothClimbStep));
+      }
+      clampedY = THREE.MathUtils.clamp(clampedY, groundH, VEHICLE_STATS.AIRSPACE_MAX_ALT || 3500);
 
-      // Hard Solid Building Wall Guard for AI Aircraft: never clip sideways through a skyscraper!
+      // Smooth Solid Building Wall Deflection for AI Aircraft: slide cleanly around facades with realistic climb rate (zero 1-frame pops!)
       if (
         !inTakeoffRoll &&
         clampedY < 132.0 &&
@@ -8497,14 +8504,15 @@ export class VehicleManager {
           candAiX = prevAiX;
           candAiZ = prevAiZ;
         }
+        const gentleWallClimb = Math.max(14, (v.forwardSpeed || 45) * 0.35) * dt;
         clampedY = Math.min(
           VEHICLE_STATS.AIRSPACE_MAX_ALT || 3500,
-          Math.max(clampedY, prevAiY + Math.max(6.0, v.forwardSpeed * dt * 0.7))
+          Math.max(clampedY, prevAiY + gentleWallClimb)
         );
-        v.pitch = Math.max(v.pitch || 0, 0.32);
-        v.velVector.y = Math.max(8.0, v.velVector.y);
+        v.pitch = THREE.MathUtils.lerp(v.pitch || 0, 0.28, Math.min(1, dt * 4.5));
+        v.velVector.y = Math.max(6.0, v.velVector.y);
       } else if (clampedY > nextY + 0.01) {
-        v.pitch = Math.max(v.pitch, 0.12);
+        v.pitch = THREE.MathUtils.lerp(v.pitch || 0, 0.16, Math.min(1, dt * 3.5));
         v.velVector.y = Math.max(0, v.velVector.y);
       }
       v.pos.x = candAiX;

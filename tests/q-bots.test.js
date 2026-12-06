@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { BotManager } from '../src/bots/BotManager.js?v=171';
-import { MEDIC_RESCUE_EVENTS, createMedicRescueFSM } from '../src/core/StateMachines.js?v=171';
+import { BotManager } from '../src/bots/BotManager.js?v=172';
+import { MEDIC_RESCUE_EVENTS, createMedicRescueFSM } from '../src/core/StateMachines.js?v=172';
 
 function makeStubWorld() {
   return {

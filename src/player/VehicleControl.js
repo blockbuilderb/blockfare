@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=171';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=171';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=171';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=171';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=171';
-import { events } from '../events.js?v=171';
+import { sound } from '../audio.js?v=172';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=172';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=172';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=172';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=172';
+import { events } from '../events.js?v=172';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=171';
+} from '../core/StateMachines.js?v=172';
 
 function markShared(asset) {
   if (asset) {
@@ -6255,16 +6255,22 @@ export const VehicleControlMethods = {
             v.hasLeftRunwayOnce = false;
           }
 
-          // Lookahead obstacle height (mountains + buildings 35m ahead) for Auto Collision Avoidance
+          // Speed-scaled predictive lookahead (0.75s & 1.6s ahead) so Auto-GCAS pulls up smoothly BEFORE tall skyscrapers!
           let lookaheadObstacleH = groundH;
           let curObsH = groundH;
           let fwdObsH = groundH;
-          const lookX = v.pos.x - Math.sin(v.yaw) * 36;
-          const lookZ = v.pos.z - Math.cos(v.yaw) * 36;
+          const lookDistNear = Math.max(36, (v.forwardSpeed || 45) * 0.75);
+          const lookDistFar = Math.max(85, (v.forwardSpeed || 45) * 1.55);
+          const lookX = v.pos.x - Math.sin(v.yaw) * lookDistNear;
+          const lookZ = v.pos.z - Math.cos(v.yaw) * lookDistNear;
+          const farLookX = v.pos.x - Math.sin(v.yaw) * lookDistFar;
+          const farLookZ = v.pos.z - Math.cos(v.yaw) * lookDistFar;
           const fwdGroundH = this.world ? this.world.getGroundHeightAt(lookX, lookZ) : groundH;
           if (collisionAvoidAuto && !insideSecretCave && !onRunway) {
             curObsH = this.getAircraftObstacleHeightAt(v.pos.x, v.pos.z, v.pos.y);
-            fwdObsH = this.getAircraftObstacleHeightAt(lookX, lookZ, v.pos.y);
+            const nearObsH = this.getAircraftObstacleHeightAt(lookX, lookZ, v.pos.y);
+            const farObsH = this.getAircraftObstacleHeightAt(farLookX, farLookZ, v.pos.y);
+            fwdObsH = Math.max(nearObsH, farObsH);
             lookaheadObstacleH = Math.max(groundH, curObsH, fwdObsH);
           }
           const effectiveClearance = v.pos.y - lookaheadObstacleH;
@@ -6561,24 +6567,23 @@ export const VehicleControlMethods = {
               v.pos.x = prevAirX - flightDir.x * 2.5;
               v.pos.z = prevAirZ - flightDir.z * 2.5;
             }
+            const smoothWallClimb = Math.min(1.2, Math.max(16, (v.forwardSpeed || 45) * 0.36) * dt);
             v.pos.y = THREE.MathUtils.clamp(
-              Math.max(prevAirY, nextY) + Math.min(10.0, Math.max(3.5, v.forwardSpeed * dt * 0.65)),
+              Math.max(prevAirY, nextY) + smoothWallClimb,
               newGroundH,
               maxAirspaceAlt
             );
-            v.pitch = Math.max(v.pitch || 0, 0.28);
-            this.pitch = Math.max(this.pitch || 0, 0.22);
-            v.forwardSpeed = Math.max(v.minSpeed || 24, (v.forwardSpeed || 40) * 0.86);
+            v.pitch = THREE.MathUtils.lerp(v.pitch || 0, 0.24, Math.min(1, dt * 4.5));
+            this.pitch = THREE.MathUtils.lerp(this.pitch || 0, 0.20, Math.min(1, dt * 4.0));
+            v.forwardSpeed = Math.max(v.minSpeed || 24, (v.forwardSpeed || 40) * 0.92);
             if (this.world?.spawnDebris) {
               this.world.spawnDebris(sideWallHit.point, new THREE.Color(0xffb142), 4);
             }
           } else if (nextY < requiredSafeY) {
-            v.pos.y = THREE.MathUtils.clamp(
-              THREE.MathUtils.lerp(Math.max(v.pos.y, newGroundH), requiredSafeY + 1.5, Math.min(1, dt * 8.5)),
-              newGroundH,
-              maxAirspaceAlt
-            );
-            v.pitch = Math.max(v.pitch || 0, 0.14);
+            const maxPullStep = Math.max(16, (v.forwardSpeed || 45) * 0.42) * dt;
+            const smoothY = Math.min(requiredSafeY + 1.0, Math.max(nextY, prevAirY + maxPullStep));
+            v.pos.y = THREE.MathUtils.clamp(smoothY, newGroundH, maxAirspaceAlt);
+            v.pitch = THREE.MathUtils.lerp(v.pitch || 0, 0.16, Math.min(1, dt * 3.8));
           } else {
             v.pos.y = THREE.MathUtils.clamp(nextY, newGroundH, maxAirspaceAlt);
             if (intentionalLanding && v.pos.y <= newGroundH + 2.2) {

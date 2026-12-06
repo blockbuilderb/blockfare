@@ -4,14 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
 
-import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=171';
-import { GunsmithMethods } from '../src/player/GunsmithState.js?v=171';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=171';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=171';
-import { VoxelWorld } from '../src/world/VoxelWorld.js?v=171';
-import { VehicleManager } from '../src/vehicles.js?v=171';
-import { BotManager } from '../src/bots.js?v=171';
-import { hasClearSightline } from '../src/bots/SightlineSystem.js?v=171';
+import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=172';
+import { GunsmithMethods } from '../src/player/GunsmithState.js?v=172';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=172';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=172';
+import { VoxelWorld } from '../src/world/VoxelWorld.js?v=172';
+import { VehicleManager } from '../src/vehicles.js?v=172';
+import { BotManager } from '../src/bots.js?v=172';
+import { hasClearSightline } from '../src/bots/SightlineSystem.js?v=172';
 
 const ROOT = process.cwd();
 

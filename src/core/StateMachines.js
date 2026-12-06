@@ -1,4 +1,4 @@
-import { events } from '../events.js?v=171';
+import { events } from '../events.js?v=172';
 
 const EMPTY_PAYLOAD = Object.freeze({});
 const NO_RESTORE_LOCK_PAYLOAD = Object.freeze({ restorePointerLock: false });
