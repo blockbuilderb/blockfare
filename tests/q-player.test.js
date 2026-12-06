@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { NetworkManager, sanitizeIncomingMessage } from '../src/network.js?v=162';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=162';
-import { GunsmithMethods } from '../src/player/GunsmithState.js?v=162';
-import { TelemetryLogger } from '../src/telemetry.js?v=162';
-import { events } from '../src/events.js?v=162';
-import { WEAPON_DEFS } from '../src/weapons.js?v=162';
+import { NetworkManager, sanitizeIncomingMessage } from '../src/network.js?v=163';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=163';
+import { GunsmithMethods } from '../src/player/GunsmithState.js?v=163';
+import { TelemetryLogger } from '../src/telemetry.js?v=163';
+import { events } from '../src/events.js?v=163';
+import { WEAPON_DEFS } from '../src/weapons.js?v=163';
 
 test('NetworkManager: sanitizeIncomingMessage strips markup, NaN/Infinity, and malformed positions', () => {
   const msg = {

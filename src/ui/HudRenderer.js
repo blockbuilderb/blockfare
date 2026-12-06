@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=162';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=162';
-import { sound } from '../audio.js?v=162';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=163';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=163';
+import { sound } from '../audio.js?v=163';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -6559,6 +6559,7 @@ export const HudRenderer = {
       : null;
     const desig = show ? this.world?.activeLaserDesignations?.[this.player.team] : null;
     const hasLiveDesig = Boolean(desig && desig.timer > 0);
+    this.updateJtacPilotDiamond(show ? activeVeh : null, hasLiveDesig ? desig : null);
 
     if (!show || (!req && !hasLiveDesig)) {
       if (el && !el.classList.contains('hidden')) {
@@ -6654,6 +6655,55 @@ export const HudRenderer = {
         this.player?.onAwardXp?.(0, `🛰️ AC-130 PYLON ORBIT LOCKED OVER OBJECTIVE ${req.flagId || 'TARGET'}!`);
       });
     }
+  },
+
+  /**
+   * Pillar 2.3 — Live JTAC Laser-to-Pilot 3D HUD Lock Diamond (`◆ 1688 LASER`):
+   * Projects the active friendly laser designation (moving tank or ground target) into 2D cockpit screen space
+   * so CAS Jets, Attack Helicopters, and Gunships see a live pulsing lock diamond directly over the lased target!
+   */
+  updateJtacPilotDiamond(activeVeh, desig) {
+    if (typeof document === 'undefined' || !this.hudEl) return;
+    let dEl = this.el('jtac-pilot-diamond');
+    if (!activeVeh || !desig || !this.player?.camera) {
+      if (dEl) this._setDisplay(dEl, 'none');
+      return;
+    }
+    const targetPos = desig.targetVehicle && !desig.targetVehicle.dead ? desig.targetVehicle.pos : desig.pos;
+    if (!targetPos) {
+      if (dEl) this._setDisplay(dEl, 'none');
+      return;
+    }
+    if (!dEl) {
+      dEl = document.createElement('div');
+      dEl.id = 'jtac-pilot-diamond';
+      dEl.style.cssText = `
+        position: fixed; left: 0; top: 0; transform: translate(-50%, -50%);
+        pointer-events: none; z-index: 905; text-align: center;
+        font-family: 'Rajdhani', 'Segoe UI', sans-serif; font-weight: 900;
+        color: #00ffcc; text-shadow: 0 0 8px rgba(0,255,204,0.85);
+      `;
+      this.hudEl.appendChild(dEl);
+      if (this._domCache) this._domCache.set('jtac-pilot-diamond', dEl);
+    }
+    if (!this._jtacProjVec) this._jtacProjVec = new THREE.Vector3();
+    this._jtacProjVec.set(targetPos.x, (targetPos.y || 0) + 1.8, targetPos.z).project(this.player.camera);
+    const inFront = this._jtacProjVec.z < 1.0;
+    const w = window.innerWidth || 1280;
+    const h = window.innerHeight || 720;
+    let sx = (this._jtacProjVec.x * 0.5 + 0.5) * w;
+    let sy = (-this._jtacProjVec.y * 0.5 + 0.5) * h;
+    if (!inFront) {
+      sx = w - sx;
+      sy = h - 42;
+    }
+    sx = Math.max(36, Math.min(w - 36, sx));
+    sy = Math.max(48, Math.min(h - 48, sy));
+    const distM = Math.round(activeVeh.pos.distanceTo(targetPos));
+    dEl.style.left = `${Math.round(sx)}px`;
+    dEl.style.top = `${Math.round(sy)}px`;
+    this._setText(dEl, `◈ 1688 LASER • ${distM}m`);
+    this._setDisplay(dEl, 'block');
   },
 
   updateRideStatusHud() {

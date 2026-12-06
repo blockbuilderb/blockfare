@@ -1,4 +1,4 @@
-import { getFactionLabel } from '../config.js?v=162';
+import { getFactionLabel } from '../config.js?v=163';
 
 const escHtml = (s) =>
   String(s ?? '')
@@ -6,6 +6,90 @@ const escHtml = (s) =>
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+
+const ACE_MEDALS_STORAGE_KEY = 'blockfare_ace_medals_v1';
+
+/**
+ * Pillar 4.1 — Computes End-of-Round Ace Medals & Cosmetic Unlocks earned by the player
+ * during the match and persists newly unlocked cosmetics to localStorage.
+ */
+export function computeEndOfRoundAceMedals(player, winnerTeam = null) {
+  if (!player) return [];
+  const kills = player.kills || 0;
+  const headshots = player.headshots || 0;
+  const revives = player.revives || 0;
+  const armorKills = player.armorKills || player.vehiclesDestroyed || 0;
+  const airKills = player.airKills || 0;
+  const captures = player.captures || 0;
+  const longestKill = player.longestKillDist || 0;
+  const isVictory = Boolean(winnerTeam && player.team === winnerTeam);
+
+  const earned = [];
+  if (armorKills >= 2) {
+    earned.push({
+      id: 'tank_buster',
+      icon: '🏆',
+      title: 'TANK BUSTER',
+      detail: `${armorKills} Armored Vehicles Destroyed`,
+      unlock: 'Gold Tanker Beret',
+      color: '#f39c12'
+    });
+  }
+  if (headshots >= 3 || longestKill >= 150) {
+    earned.push({
+      id: 'deadeye_sniper',
+      icon: '🎯',
+      title: 'DEADEYE SNIPER',
+      detail: longestKill >= 150 ? `Longest Shot: ${Math.round(longestKill)}m` : `${headshots} Headshots`,
+      unlock: 'Recon Ghillie Hood',
+      color: '#00d2d3'
+    });
+  }
+  if (revives >= 3) {
+    earned.push({
+      id: 'combat_medic',
+      icon: '💉',
+      title: 'COMBAT MEDIC',
+      detail: `${revives} Teammates Revived`,
+      unlock: 'Field Surgeon Cape',
+      color: '#2ecc71'
+    });
+  }
+  if (airKills >= 2) {
+    earned.push({
+      id: 'sky_ace',
+      icon: '✈️',
+      title: 'SKY ACE',
+      detail: `${airKills} Enemy Aircraft Downed`,
+      unlock: 'Top-Gun Aviator Helmet',
+      color: '#74b9ff'
+    });
+  }
+  if (kills >= 10 || captures >= 2 || isVictory) {
+    earned.push({
+      id: 'frontline_hero',
+      icon: '🎖️',
+      title: 'FRONT-LINE HERO',
+      detail: isVictory ? `Victory Commendation (${kills} Kills)` : `${kills} Kills • ${captures} Captures`,
+      unlock: 'Commander Gold Cape',
+      color: '#f1c40f'
+    });
+  }
+
+  try {
+    if (typeof localStorage !== 'undefined' && earned.length > 0) {
+      const prevRaw = localStorage.getItem(ACE_MEDALS_STORAGE_KEY);
+      const prevSet = new Set(Array.isArray(JSON.parse(prevRaw || '[]')) ? JSON.parse(prevRaw || '[]') : []);
+      for (const m of earned) {
+        m.isNewUnlock = !prevSet.has(m.id);
+        prevSet.add(m.id);
+      }
+      localStorage.setItem(ACE_MEDALS_STORAGE_KEY, JSON.stringify([...prevSet]));
+    }
+  } catch (_) {}
+
+  return earned;
+}
 
 export const VictoryScreen = {
   showVictoryScreen(winnerTeam, ticketsUS, ticketsRU, matchTimeRemaining, extraction = null) {
@@ -178,8 +262,36 @@ export const VictoryScreen = {
           </div>
         `;
 
+        const aceMedals = computeEndOfRoundAceMedals(this.player, winnerTeam);
+        const aceMedalsHtml =
+          aceMedals.length > 0
+            ? `
+              <div style="background:rgba(12,20,32,0.92);border:1.5px solid rgba(241,196,15,0.55);border-radius:6px;padding:8px 12px;margin-bottom:8px;">
+                <div style="font-size:11.5px;font-weight:900;color:#f1c40f;letter-spacing:0.8px;margin-bottom:6px;">
+                  🏅 MATCH ACE MEDALS &amp; DEPLOY COSMETIC UNLOCKS (${aceMedals.length} EARNED)
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                  ${aceMedals
+                    .map(
+                      (m) => `
+                        <div style="flex:1 1 175px;background:rgba(255,255,255,0.05);border-left:3px solid ${m.color};border-radius:4px;padding:6px 8px;">
+                          <div style="font-size:11.5px;font-weight:900;color:${m.color};">${m.icon} ${escHtml(m.title)}${
+                            m.isNewUnlock ? ' <span style="color:#7bed9f;font-size:9px;">[NEW!]</span>' : ''
+                          }</div>
+                          <div style="font-size:10px;color:#dfe6e9;margin-top:1px;">${escHtml(m.detail)}</div>
+                          <div style="font-size:9.5px;color:#ffeaa7;margin-top:2px;">🎁 Unlocked: ${escHtml(m.unlock)}</div>
+                        </div>
+                      `
+                    )
+                    .join('')}
+                </div>
+              </div>
+            `
+            : '';
+
         this.victorySideSummaryEl.innerHTML =
           extractionBannerHtml +
+          aceMedalsHtml +
           postRoundLootPanelHtml +
           this.buildSideComparisonHtml(usStats, ruStats);
 

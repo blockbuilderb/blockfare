@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=162';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=162';
+import { sound } from './audio.js?v=163';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=163';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=162';
+} from './assets/vehicle-defs.js?v=163';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=162';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=162';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=162';
-import { events, makeEventBridge } from './events.js?v=162';
+} from './models/vehicle-model.js?v=163';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=163';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=163';
+import { events, makeEventBridge } from './events.js?v=163';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=162';
+} from './core/StateMachines.js?v=163';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -5884,39 +5884,122 @@ export class VehicleManager {
               }
             }
             v._aiHeliDropCooldown = Math.max(0, (v._aiHeliDropCooldown || 0) - dt);
+            v._aiDoorGunCd = Math.max(0, (v._aiDoorGunCd || 0) - dt);
             let dropFlag = null;
+            let approachFlag = null;
             if (v.aiPassengers.length > 0 && v._aiHeliDropCooldown <= 0 && Array.isArray(this.world?.flags)) {
               for (let fi = 0; fi < this.world.flags.length; fi++) {
                 const fl = this.world.flags[fi];
                 if (fl && (fl.owner !== v.team || fl.contested)) {
-                  if (Math.hypot(v.pos.x - fl.pos.x, v.pos.z - fl.pos.z) <= 78) {
+                  const dFl = Math.hypot(v.pos.x - fl.pos.x, v.pos.z - fl.pos.z);
+                  if (dFl <= 115 && !approachFlag) approachFlag = fl;
+                  if (dFl <= 78) {
                     dropFlag = fl;
                     break;
                   }
                 }
               }
             }
+            // Pillar 3.2 — Door-Gunner M134 Minigun Suppression during Hot-LZ Final Approach!
+            if (approachFlag && v._aiDoorGunCd <= 0) {
+              v._aiDoorGunCd = 0.28;
+              let lzEnemy = null;
+              let bestLzDistSq = 120 * 120;
+              for (let bi = 0; bi < botManager.bots.length; bi++) {
+                const eb = botManager.bots[bi];
+                if (!eb || eb.dead || eb.downed || eb.team === v.team || eb.ridingVehicle) continue;
+                const dSq = eb.pos.distanceToSquared(approachFlag.pos);
+                if (dSq < bestLzDistSq) {
+                  bestLzDistSq = dSq;
+                  lzEnemy = eb;
+                }
+              }
+              if (lzEnemy) {
+                if (typeof botManager.spawnTracer === 'function') {
+                  botManager.spawnTracer(
+                    v.pos.clone().add(new THREE.Vector3(0, -1.0, 0)),
+                    lzEnemy.pos.clone().add(new THREE.Vector3(0, 1.0, 0)),
+                    0xffeaa7
+                  );
+                }
+                if (typeof botManager.damageBot === 'function') {
+                  botManager.damageBot(
+                    lzEnemy,
+                    22,
+                    `VALKYRIE DOOR GUNNER`,
+                    v.team,
+                    'M134 DOOR MINIGUN',
+                    false,
+                    player ? player.onKillEvent : null,
+                    null
+                  );
+                }
+              }
+            }
             if (dropFlag && v.aiPassengers.length > 0) {
-              for (let pi = 0; pi < v.aiPassengers.length; pi++) {
+              // Check for an intact Downtown/FOB rooftop near the LZ for authentic rooftop fast-rope insertion!
+              let roofTarget = null;
+              if (Array.isArray(this.world?.buildings)) {
+                let bestRoofD = 42;
+                for (let bi = 0; bi < this.world.buildings.length; bi++) {
+                  const bld = this.world.buildings[bi];
+                  if (!bld || bld.collapsed || !bld.roofY || bld.roofY < 5.0) continue;
+                  const bd = Math.hypot((bld.cx || 0) - dropFlag.pos.x, (bld.cz || 0) - dropFlag.pos.z);
+                  if (bd < bestRoofD) {
+                    bestRoofD = bd;
+                    roofTarget = bld;
+                  }
+                }
+              }
+              const droppedCnt = v.aiPassengers.length;
+              for (let pi = 0; pi < droppedCnt; pi++) {
                 const pax = v.aiPassengers[pi];
                 if (!pax) continue;
                 pax.ridingVehicle = null;
-                const ang = (pi / Math.max(1, v.aiPassengers.length)) * Math.PI * 2;
-                const rawX = dropFlag.pos.x + Math.cos(ang) * 9.5;
-                const rawZ = dropFlag.pos.z + Math.sin(ang) * 9.5;
-                const safePt = this.world?.pushOutOfBuildingFootprint
-                  ? this.world.pushOutOfBuildingFootprint(rawX, rawZ, 1.5)
-                  : { x: rawX, z: rawZ };
-                pax.pos.set(
-                  safePt.x,
-                  this.world ? this.world.getGroundHeightAt(safePt.x, safePt.z) : 0,
-                  safePt.z
-                );
+                const ang = (pi / Math.max(1, droppedCnt)) * Math.PI * 2;
+                if (roofTarget) {
+                  pax.pos.set(
+                    (roofTarget.cx || dropFlag.pos.x) + Math.cos(ang) * 2.4,
+                    roofTarget.roofY + 0.35,
+                    (roofTarget.cz || dropFlag.pos.z) + Math.sin(ang) * 2.4
+                  );
+                } else {
+                  const rawX = dropFlag.pos.x + Math.cos(ang) * 9.5;
+                  const rawZ = dropFlag.pos.z + Math.sin(ang) * 9.5;
+                  const safePt = this.world?.pushOutOfBuildingFootprint
+                    ? this.world.pushOutOfBuildingFootprint(rawX, rawZ, 1.5)
+                    : { x: rawX, z: rawZ };
+                  pax.pos.set(
+                    safePt.x,
+                    this.world ? this.world.getGroundHeightAt(safePt.x, safePt.z) : 0,
+                    safePt.z
+                  );
+                }
+                pax.targetFlag = dropFlag;
                 if (pax.mesh) {
                   pax.mesh._culledOffFrustum = false;
                   pax.mesh.position.copy(pax.pos);
                   pax.mesh.visible = true;
                 }
+              }
+              if (this.world?.spawnDebris) {
+                const lzPos = roofTarget
+                  ? tmpVec3(roofTarget.cx || dropFlag.pos.x, roofTarget.roofY + 0.5, roofTarget.cz || dropFlag.pos.z)
+                  : tmpVec3(dropFlag.pos.x, (dropFlag.pos.y || 1) + 0.5, dropFlag.pos.z);
+                this.world.spawnDebris(lzPos, COLOR_SMOKE_WHITE, 8);
+              }
+              if (
+                player &&
+                v.team === player.team &&
+                typeof window !== 'undefined' &&
+                window.game?.ui?.pushSquadRadio
+              ) {
+                window.game.ui.pushSquadRadio(
+                  'VALKYRIE-1',
+                  `Hot-LZ fast-rope complete — ${droppedCnt} troops inserted ${roofTarget ? 'on rooftop over' : 'at'} Obj ${dropFlag.id}, peeling off!`,
+                  `heli_drop_${dropFlag.id}`,
+                  false
+                );
               }
               v.aiPassengers.length = 0;
               v._aiHeliDropCooldown = 24.0;

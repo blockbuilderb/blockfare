@@ -1,9 +1,9 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=162';
-import { BOT } from '../config.js?v=162';
-import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=162';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=162';
-import { events } from '../events.js?v=162';
+import { sound } from '../audio.js?v=163';
+import { BOT } from '../config.js?v=163';
+import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=163';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=163';
+import { events } from '../events.js?v=163';
 
 const BACKBLAST_COLOR = new THREE.Color(0x95a5a6);
 
@@ -441,6 +441,52 @@ export function stepInfantryArmorCooperation(manager, bot, dt, vehicleManager, s
     }
     if (bestTank) {
       bot._escortTank = bestTank;
+    }
+  }
+
+  // 4. Pillar 2.3 — Live JTAC Laser-to-Pilot Datalink (AI Recon auto-lasing enemy armor for friendly Pilots!)
+  if (
+    player &&
+    player.activeVehicle &&
+    player.activeVehicle.isAircraft &&
+    bot.team === player.team &&
+    (bot.role === 'RECON' || bot.role === 'SNIPER') &&
+    manager?.world
+  ) {
+    if (!manager.world.activeLaserDesignations) manager.world.activeLaserDesignations = {};
+    const existing = manager.world.activeLaserDesignations[bot.team];
+    if (!existing || existing.timer <= 0) {
+      let bestArmor = null;
+      let bestDistSq = 280 * 280;
+      for (let i = 0; i < vehicles.length; i++) {
+        const ev = vehicles[i];
+        if (!ev || ev.dead || ev.team === bot.team || (ev.type !== 'tank' && ev.type !== 'apc' && ev.type !== 'aa')) continue;
+        const dSq = ev.pos.distanceToSquared(bot.pos);
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestArmor = ev;
+        }
+      }
+      if (bestArmor) {
+        bestArmor.jtacLaserTimer = 22.0;
+        bestArmor.jtacLaserOwner = bot;
+        manager.world.activeLaserDesignations[bot.team] = {
+          pos: bestArmor.pos.clone(),
+          targetVehicle: bestArmor,
+          timer: 22.0,
+          code: 1688,
+          owner: bot,
+          label: `◆ LASER 1688: ${bestArmor.name ? bestArmor.name.split(' (')[0] : 'ENEMY ARMOR'}`
+        };
+        if (typeof window !== 'undefined' && window.game?.ui?.pushSquadRadio) {
+          window.game.ui.pushSquadRadio(
+            bot.name || 'RECON-JTAC',
+            `Laser 1688 active on ${bestArmor.name ? bestArmor.name.split(' (')[0] : 'enemy armor'} — cleared hot for AGM!`,
+            'jtac_lase',
+            true
+          );
+        }
+      }
     }
   }
 }
