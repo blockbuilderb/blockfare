@@ -5,8 +5,8 @@
  * state snapshots. Streams structured JSON logs to `/api/telemetry` -> `logs/battle_telemetry.jsonl`
  * and `logs/latest_snapshot.json` for automated inspection and gameplay tuning.
  */
-import { TELEMETRY, MATCH } from './config.js?v=168';
-import { events } from './events.js?v=168';
+import { TELEMETRY, MATCH } from './config.js?v=169';
+import { events } from './events.js?v=169';
 
 export class TelemetryLogger {
   constructor(game) {

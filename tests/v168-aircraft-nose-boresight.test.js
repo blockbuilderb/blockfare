@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { HudRenderer } from '../src/ui/HudRenderer.js?v=168';
+import { HudRenderer } from '../src/ui/HudRenderer.js?v=169';
 
 let passed = 0;
 let failed = 0;
@@ -26,9 +26,11 @@ test('Fixed aircraft guns (A-10 GAU-8, Fighter 20mm Vulcan, Hydra-70 Rockets) fi
     'utf8'
   );
   assert.ok(src.includes('if (!v._noseDir) v._noseDir = noseDir.clone();'), 'aircraft should store physical v._noseDir');
+  assert.ok(src.includes('const wrightBaseDir = v._noseDir ? v._noseDir.clone() : noseDir.clone();'), 'Wright Flyer fixed Gatling must use physical v._noseDir');
   assert.ok(src.includes('const gunBaseDir = v._noseDir ? v._noseDir.clone() : noseDir.clone();'), 'GAU-8 must use physical v._noseDir');
   assert.ok(src.includes('const vulcanBaseDir = v._noseDir ? v._noseDir.clone() : noseDir.clone();'), 'Vulcan must use physical v._noseDir');
   assert.ok(src.includes('const rktDir = (v._noseDir ? v._noseDir.clone() : noseDir.clone()).normalize();'), 'Hydra-70 pods must launch along physical v._noseDir');
+  assert.ok(src.includes('const heliNoseDir = v._noseDir'), 'Helicopter fixed stub-wing rocket pods must launch along physical nose boresight');
 });
 
 test('Nose boresight vector is decoupled from off-axis mouse cursor yaw', () => {

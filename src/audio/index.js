@@ -2,10 +2,10 @@
 // AUDIO MODULE BARREL EXPORT (src/audio/index.js)
 // ============================================================================
 
-export { AUDIO_PACK, FLAT_AUDIO_PROFILES } from './audio-pack.js?v=168';
-export { SoundManager, sound } from './SoundManager.js?v=168';
+export { AUDIO_PACK, FLAT_AUDIO_PROFILES } from './audio-pack.js?v=169';
+export { SoundManager, sound } from './SoundManager.js?v=169';
 export {
   MidiSynthEngine,
   buildStandardMidiBytes,
   parseStandardMidiBytes
-} from './MidiSynthEngine.js?v=168';
+} from './MidiSynthEngine.js?v=169';

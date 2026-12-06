@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=168';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=168';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=168';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=168';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=168';
-import { events } from '../events.js?v=168';
+import { sound } from '../audio.js?v=169';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=169';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=169';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=169';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=169';
+import { events } from '../events.js?v=169';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=168';
+} from '../core/StateMachines.js?v=169';
 
 function markShared(asset) {
   if (asset) {
@@ -7437,9 +7437,10 @@ export const VehicleControlMethods = {
         this.addShake(0.03);
         sound.playGunshot('hmg', 0);
 
+        // 1903 Wright Flyer I fixed wing-mounted Brass Gatling MG fires strictly along physical nose boresight (`v._noseDir`)!
         const spread = 0.003;
-        const rawDir = camDir
-          .clone()
+        const wrightBaseDir = v._noseDir ? v._noseDir.clone() : noseDir.clone();
+        const rawDir = wrightBaseDir
           .add(
             new THREE.Vector3(
               (Math.random() - 0.5) * spread,
@@ -7448,9 +7449,7 @@ export const VehicleControlMethods = {
             )
           )
           .normalize();
-        const shotDir = this.applyDogfightLeadConvergence
-          ? this.applyDogfightLeadConvergence(camOrigin, rawDir, 340, 4.5)
-          : rawDir;
+        const shotDir = rawDir;
 
         this._gauBurstCount = ((this._gauBurstCount || 0) + 1) % 2;
         const wrightSplash =
@@ -7459,7 +7458,7 @@ export const VehicleControlMethods = {
             : null;
 
         this.fireBallisticRay(
-          camOrigin,
+          noseMuzzle,
           shotDir,
           v.isSecretOmegaFlyer ? 99999 : 95,
           2.0,
@@ -8005,9 +8004,10 @@ export const VehicleControlMethods = {
         sound.playGunshot('hmg', 0);
 
         // Fixed nose-mounted 20mm Vulcan / 30mm GSh-30-1 fires strictly along the physical nose boresight (`v._noseDir`)!
+        // No magnetic off-axis aim-assist bending — pilot pulls the physical NOSE GUN pipper onto the HUD Lead Circle!
         const spread = 0.0022;
         const vulcanBaseDir = v._noseDir ? v._noseDir.clone() : noseDir.clone();
-        const rawVulcanDir = vulcanBaseDir
+        const shotDir = vulcanBaseDir
           .add(
             new THREE.Vector3(
               (Math.random() - 0.5) * spread,
@@ -8016,9 +8016,6 @@ export const VehicleControlMethods = {
             )
           )
           .normalize();
-        const shotDir = this.applyDogfightLeadConvergence
-          ? this.applyDogfightLeadConvergence(noseMuzzle, rawVulcanDir, 360, 4.5)
-          : rawVulcanDir;
 
         this.fireBallisticRay(
           noseMuzzle,
@@ -8063,11 +8060,14 @@ export const VehicleControlMethods = {
         this.addShake(0.15);
         sound.playRocketLaunch?.(0);
 
-        const aimHit = this.computeVehicleAimTarget(camOrigin, camDir, v, 520);
-        const rktDir = aimHit.point.clone().sub(noseMuzzle).normalize();
+        // Fixed stub-wing Helicopter Hydra-70 / S-8 unguided rocket pods launch strictly along physical nose boresight!
+        const heliNoseDir = v._noseDir
+          ? v._noseDir.clone().normalize()
+          : new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(v.pitch || 0, v.yaw || 0, v.roll || 0, 'YXZ')).normalize();
+        const rktDir = heliNoseDir;
         const rktMesh = new THREE.Mesh(_airRocketGeo, _airRocketMat);
         rktMesh.position.copy(noseMuzzle);
-        rktMesh.lookAt(aimHit.point);
+        rktMesh.lookAt(noseMuzzle.clone().addScaledVector(rktDir, 50));
         this.scene.add(rktMesh);
 
         const rktLbl = v.team === 'RU' ? '80MM S-8 ROCKET POD' : '70MM HYDRA-70 ROCKET POD';

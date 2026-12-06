@@ -5,11 +5,11 @@
 // ============================================================================
 
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../assets/textures.js?v=168';
-import { WEAPON_DEFS } from '../assets/weapon-defs.js?v=168';
-import { createWeaponViewModel } from './weapon-model.js?v=168';
-import { applySoldierAccessories } from './soldier-accessories.js?v=168';
-export { applySoldierAccessories } from './soldier-accessories.js?v=168';
+import { TEXTURES } from '../assets/textures.js?v=169';
+import { WEAPON_DEFS } from '../assets/weapon-defs.js?v=169';
+import { createWeaponViewModel } from './weapon-model.js?v=169';
+import { applySoldierAccessories } from './soldier-accessories.js?v=169';
+export { applySoldierAccessories } from './soldier-accessories.js?v=169';
 
 export function getDefaultWeaponIdForRole(team = 'US', role = 'ASSAULT') {
   const r = String(role || 'ASSAULT').toUpperCase();

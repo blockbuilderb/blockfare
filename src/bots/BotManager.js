@@ -1,22 +1,22 @@
 import * as THREE from '../../vendor/three.module.js';
-import { BOT, FORMATION, SQUAD_KIT_CAPS } from '../config.js?v=168';
-import { sound } from '../audio.js?v=168';
-import { tmpVec3 } from '../utils/VectorPool.js?v=168';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=168';
-import { events, makeEventBridge } from '../events.js?v=168';
+import { BOT, FORMATION, SQUAD_KIT_CAPS } from '../config.js?v=169';
+import { sound } from '../audio.js?v=169';
+import { tmpVec3 } from '../utils/VectorPool.js?v=169';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=169';
+import { events, makeEventBridge } from '../events.js?v=169';
 import {
   createSoldierMesh,
   updateSoldierEquippedWeapon,
   getDefaultWeaponIdForRole
-} from './SoldierMeshFactory.js?v=168';
-import { pickAiSoldierAppearance } from '../assets/soldier-cosmetics.js?v=168';
-import { SightlineMethods } from './SightlineSystem.js?v=168';
-import { MedicAIMethods } from './MedicAI.js?v=168';
-import { BotAIMethods } from './BotAI.js?v=168';
+} from './SoldierMeshFactory.js?v=169';
+import { pickAiSoldierAppearance } from '../assets/soldier-cosmetics.js?v=169';
+import { SightlineMethods } from './SightlineSystem.js?v=169';
+import { MedicAIMethods } from './MedicAI.js?v=169';
+import { BotAIMethods } from './BotAI.js?v=169';
 import {
   createBaseProtectionFSM,
   syncBaseProtectionFSM
-} from '../core/StateMachines.js?v=168';
+} from '../core/StateMachines.js?v=169';
 
 const BOT_NAMES_US = [
   'SgtOkiDoki', 'WakistanVet', 'VoxelMedic', 'EagleOne', 'BlockBuster',
