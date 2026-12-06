@@ -6,8 +6,8 @@
 //  3. jurassic_island  — JURASSIC ERA (Prehistoric Jungle Island — Humans vs Dinosaurs)
 // ============================================================================
 
-import { TERRAIN } from '../config.js?v=163';
-import { FRUGIS_RIVER_MAP } from './frugis-river.js?v=163';
+import { TERRAIN } from '../config.js?v=164';
+import { FRUGIS_RIVER_MAP } from './frugis-river.js?v=164';
 
 export const MEDIEVAL_CITADEL_MAP = {
   id: 'medieval_citadel',
@@ -299,14 +299,43 @@ export const JURASSIC_ISLAND_MAP = {
   ]
 };
 
+export const DESERT_CANYON_MAP = {
+  ...FRUGIS_RIVER_MAP,
+  id: 'desert_canyon',
+  era: 'modern',
+  biome: 'desert',
+  eraLabel: 'MODERN ERA • DESERT THEATER',
+  name: 'REDSTONE CANYON & OIL REFINERY',
+  subtitle: 'DESERT CANYON ARMOR & OIL REFINERY • 7,600M × 5,200M THEATER',
+  flags: FRUGIS_RIVER_MAP.flags.map((f) => ({
+    ...f,
+    name:
+      f.id === 'A'
+        ? 'OBJ ALPHA — WEST PUMP STATION'
+        : f.id === 'B'
+        ? 'OBJ BRAVO — REDSTONE MESA OUTPOST'
+        : f.id === 'C'
+        ? 'OBJ CHARLIE — CENTRAL OIL REFINERY'
+        : f.id === 'D'
+        ? 'OBJ DELTA — EAST CANYON RIDGE'
+        : f.id === 'E'
+        ? 'OBJ ECHO — SOLAR TANK FARM'
+        : f.name
+  })),
+  // Sparse arid oasis & canyon scrub vegetation (35% of Frugis River forest density)
+  treeCoords: FRUGIS_RIVER_MAP.treeCoords.filter((_, idx) => idx % 3 === 0)
+};
+
 export const MAPS = {
   frugis_river: FRUGIS_RIVER_MAP,
+  desert_canyon: DESERT_CANYON_MAP,
   medieval_citadel: MEDIEVAL_CITADEL_MAP,
   jurassic_island: JURASSIC_ISLAND_MAP
 };
 
 export const ERA_TO_MAP_ID = {
   modern: 'frugis_river',
+  desert_canyon: 'desert_canyon',
   medieval: 'medieval_citadel',
   jurassic: 'jurassic_island'
 };

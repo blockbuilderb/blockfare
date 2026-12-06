@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../textures.js?v=163';
-import { TERRAIN } from '../config.js?v=163';
-import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=163';
+import { TEXTURES } from '../textures.js?v=164';
+import { TERRAIN } from '../config.js?v=164';
+import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=164';
 
 const VOXEL_SIZE = 1.25;
 
@@ -676,6 +676,7 @@ export const TerrainGenerator = {
     const isModern = era === 'modern';
     const isMedieval = era === 'medieval';
     const isJurassic = era === 'jurassic';
+    const isDesert = this.mapDef?.biome === 'desert';
 
     // 1. Expansive Battlefield-Scale 7,600m x 5,200m (39.52 km^2) 3D Terrain & Air Theater with Graded Combat-Zone Mesh Density:
     // Concentrates 80% of grid resolution inside the active ground-combat valley ([-1760..+1760] x [-560..+560] -> ~5.8m x 2.7m triangles)
@@ -702,20 +703,20 @@ export const TerrainGenerator = {
     const posAttr = groundGeo.attributes.position;
     const uvAttr = groundGeo.attributes.uv;
     const colors = [];
-    const cGrass = new THREE.Color(isJurassic ? 0x4b8542 : isMedieval ? 0x769b58 : 0x7ea166);
-    const cFieldMeadow = new THREE.Color(isJurassic ? 0x5c9750 : isMedieval ? 0x89ae66 : 0x95b671);
-    const cFieldWheat = new THREE.Color(isJurassic ? 0x72964c : isMedieval ? 0xa3ab63 : 0xb0b370);
-    const cRiparianLush = new THREE.Color(isJurassic ? 0x366931 : isMedieval ? 0x567d43 : 0x5e874e);
-    const cAirbaseTurf = new THREE.Color(0x6d9160);
-    const cHighGrass = new THREE.Color(isJurassic ? 0x3b6e35 : isMedieval ? 0x628448 : 0x678855);
-    const cDryUpland = new THREE.Color(isJurassic ? 0x5d7042 : isMedieval ? 0x818c5a : 0x848f63);
-    const cRock = new THREE.Color(isJurassic ? 0x4c4641 : isMedieval ? 0x71777c : 0x737d85);
-    const cCliffDark = new THREE.Color(isJurassic ? 0x3a3430 : isMedieval ? 0x585d63 : 0x5a636b);
+    const cGrass = new THREE.Color(isDesert ? 0xd4a36a : isJurassic ? 0x4b8542 : isMedieval ? 0x769b58 : 0x7ea166);
+    const cFieldMeadow = new THREE.Color(isDesert ? 0xddb27c : isJurassic ? 0x5c9750 : isMedieval ? 0x89ae66 : 0x95b671);
+    const cFieldWheat = new THREE.Color(isDesert ? 0xc98b55 : isJurassic ? 0x72964c : isMedieval ? 0xa3ab63 : 0xb0b370);
+    const cRiparianLush = new THREE.Color(isDesert ? 0x9c8b5a : isJurassic ? 0x366931 : isMedieval ? 0x567d43 : 0x5e874e);
+    const cAirbaseTurf = new THREE.Color(isDesert ? 0xc29864 : 0x6d9160);
+    const cHighGrass = new THREE.Color(isDesert ? 0xb87048 : isJurassic ? 0x3b6e35 : isMedieval ? 0x628448 : 0x678855);
+    const cDryUpland = new THREE.Color(isDesert ? 0xc47e4f : isJurassic ? 0x5d7042 : isMedieval ? 0x818c5a : 0x848f63);
+    const cRock = new THREE.Color(isDesert ? 0xa65338 : isJurassic ? 0x4c4641 : isMedieval ? 0x71777c : 0x737d85);
+    const cCliffDark = new THREE.Color(isDesert ? 0x7d3a27 : isJurassic ? 0x3a3430 : isMedieval ? 0x585d63 : 0x5a636b);
     const cSnow = new THREE.Color(0xeef5fc);
-    const cRiverSilt = new THREE.Color(isJurassic ? 0x5e533c : 0x6e6550);
-    const cSand = new THREE.Color(isJurassic ? 0xb59b5c : 0xc6b482);
-    const cShoulder = new THREE.Color(isJurassic ? 0x7b6a51 : isMedieval ? 0x8a806f : 0x6d706c);
-    const cRoad = new THREE.Color(isJurassic ? 0x69543e : isMedieval ? 0x7c7265 : 0x40464d);
+    const cRiverSilt = new THREE.Color(isDesert ? 0x8c6d4a : isJurassic ? 0x5e533c : 0x6e6550);
+    const cSand = new THREE.Color(isDesert ? 0xe0c496 : isJurassic ? 0xb59b5c : 0xc6b482);
+    const cShoulder = new THREE.Color(isDesert ? 0xa8825c : isJurassic ? 0x7b6a51 : isMedieval ? 0x8a806f : 0x6d706c);
+    const cRoad = new THREE.Color(isDesert ? 0x373b40 : isJurassic ? 0x69543e : isMedieval ? 0x7c7265 : 0x40464d);
     const cOut = new THREE.Color();
 
     for (let i = 0; i < posAttr.count; i++) {
@@ -785,7 +786,7 @@ export const TerrainGenerator = {
           const rockT = Math.min(1, (vy - 12.5) / 10.0);
           cOut.lerp(cRock, rockT);
         }
-        if (vy > 44.0 && !isJurassic) {
+        if (vy > 44.0 && !isJurassic && !isDesert) {
           const snowT = Math.min(1, (vy - 44.0) / 16.0) * Math.max(0.15, 1.0 - slope * 0.9);
           cOut.lerp(cSnow, snowT);
         }

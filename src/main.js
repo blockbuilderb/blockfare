@@ -1,12 +1,12 @@
 import * as THREE from '../vendor/three.module.js';
-import { VoxelWorld } from './world.js?v=163';
-import { VehicleManager } from './vehicles.js?v=163';
-import { BotManager } from './bots.js?v=163';
-import { PlayerController } from './player.js?v=163';
-import { NetworkManager } from './network.js?v=163';
-import { UIManager } from './ui.js?v=163';
-import { TelemetryLogger } from './telemetry.js?v=163';
-import { sound } from './audio.js?v=163';
+import { VoxelWorld } from './world.js?v=164';
+import { VehicleManager } from './vehicles.js?v=164';
+import { BotManager } from './bots.js?v=164';
+import { PlayerController } from './player.js?v=164';
+import { NetworkManager } from './network.js?v=164';
+import { UIManager } from './ui.js?v=164';
+import { TelemetryLogger } from './telemetry.js?v=164';
+import { sound } from './audio.js?v=164';
 import {
   CAMERA,
   LIGHTING,
@@ -15,10 +15,10 @@ import {
   WEATHER,
   SKY_FOG_COLOR,
   getFactionLabel
-} from './config.js?v=163';
-import { events, makeEventBridge } from './events.js?v=163';
-import { GameStateMachineRegistry } from './core/StateMachines.js?v=163';
-import { SideMissionSystem } from './world/SideMissionSystem.js?v=163';
+} from './config.js?v=164';
+import { events, makeEventBridge } from './events.js?v=164';
+import { GameStateMachineRegistry } from './core/StateMachines.js?v=164';
+import { SideMissionSystem } from './world/SideMissionSystem.js?v=164';
 
 const WATCHDOG_STAGES = ['world', 'vehicles', 'player', 'bots', 'network', 'audio', 'ui', 'render'];
 const _tmpCommsPos = new THREE.Vector3();
@@ -347,14 +347,24 @@ class BattleBitGame {
     }
 
     const normalized = String(eraId || 'modern').toLowerCase();
+    const isDesertCanyon = normalized === 'desert_canyon' || normalized.includes('desert');
     const targetEra =
       normalized.includes('medieval')
         ? 'medieval'
         : normalized.includes('jurassic') || normalized.includes('dino')
         ? 'jurassic'
         : 'modern';
+    const targetMapId = isDesertCanyon ? 'desert_canyon' : targetEra;
+    const expectedWorldMapId =
+      isDesertCanyon
+        ? 'desert_canyon'
+        : targetEra === 'medieval'
+        ? 'medieval_citadel'
+        : targetEra === 'jurassic'
+        ? 'jurassic_island'
+        : 'frugis_river';
 
-    if (this.world && this.world.era === targetEra) {
+    if (this.world && this.world.era === targetEra && this.world.mapId === expectedWorldMapId) {
       this.activeEra = targetEra;
       this.ui?.syncEraUI?.(targetEra);
       if (closeMainMenu) {
@@ -441,7 +451,7 @@ class BattleBitGame {
     this.matchTimeRemaining = MATCH.DURATION;
     this.matchEnded = false;
 
-    this.world = new VoxelWorld(this.scene, targetEra);
+    this.world = new VoxelWorld(this.scene, targetMapId);
     if (this.hemiLight) this.world._hemiLight = this.hemiLight;
     if (this.sunLight) this.world._sunLight = this.sunLight;
     if (this.sideMissions) this.sideMissions.dispose();
