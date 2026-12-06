@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=159';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=159';
+import { sound } from './audio.js?v=160';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=160';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=159';
+} from './assets/vehicle-defs.js?v=160';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=159';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=159';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=159';
-import { events, makeEventBridge } from './events.js?v=159';
+} from './models/vehicle-model.js?v=160';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=160';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=160';
+import { events, makeEventBridge } from './events.js?v=160';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=159';
+} from './core/StateMachines.js?v=160';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -345,12 +345,12 @@ const SHARED_AI_AUTO_SHELL_MAT = markShared(new THREE.MeshBasicMaterial({ color:
 
 const PITCH_LIMITS_DEFAULT = Object.freeze({ min: -0.18, max: 0.35 }); // -10° to +20° authentic MBT turret mantlet elevation!
 export const PITCH_LIMITS_TANK_CANNON = PITCH_LIMITS_DEFAULT;
-export const PITCH_LIMITS_TANK_ROOF_HMG = Object.freeze({ min: -0.32, max: 1.08 }); // -18° to +62° Tank Roof .50 Cal CROWS / 12.7mm Kord AA HMG!
+export const PITCH_LIMITS_TANK_ROOF_HMG = Object.freeze({ min: -0.49, max: 1.36 }); // -28° to +78° Tank Roof .50 Cal CROWS / 12.7mm Kord all-angle RWS!
 const PITCH_LIMITS_AA = Object.freeze({ min: -0.22, max: 1.48 });
 const PITCH_LIMITS_MORTAR = Object.freeze({ min: -0.35, max: 0.85 });
 const PITCH_LIMITS_APC = Object.freeze({ min: -0.30, max: 0.55 });
 export const PITCH_LIMITS_CAR = Object.freeze({ min: -0.32, max: 1.05 }); // -18° to +60° real-world CROWS / OGPK Roof .50 Cal elevation!
-export const PITCH_LIMITS_COMMANDER_RWS = Object.freeze({ min: -0.38, max: 1.08 }); // -22° to +62° Tank Commander Roof .50 Cal RWS!
+export const PITCH_LIMITS_COMMANDER_RWS = Object.freeze({ min: -0.49, max: 1.36 }); // -28° to +78° Independent 360° Tank Commander Roof .50 Cal RWS!
 
 const COLOR_FIRE_ORANGE = new THREE.Color(0xff7f11);
 const COLOR_ERA_SPARK = new THREE.Color(0xff9f1a);
@@ -676,6 +676,57 @@ export class VehicleManager {
       }
     }
     return v;
+  }
+
+  /**
+   * Unloads all carried AI infantry passengers (`v.aiPassengers`) from a transport truck / APC / Humvee
+   * into tactical combat formation behind/beside the vehicle and assigns them an immediate push if near an objective.
+   */
+  unloadVehiclePassengers(v, targetFlag = null) {
+    if (!v || !Array.isArray(v.aiPassengers) || v.aiPassengers.length === 0) return 0;
+    const gDrop = this.world ? this.world.getGroundHeightAt(v.pos.x, v.pos.z) : v.pos.y;
+    let count = 0;
+    for (let pi = 0; pi < v.aiPassengers.length; pi++) {
+      const pax = v.aiPassengers[pi];
+      if (!pax) continue;
+      pax.ridingVehicle = null;
+      if (pax.dead) continue;
+      const sideSign = pi % 2 === 0 ? 1 : -1;
+      const backDist = 3.6 + Math.floor(pi / 2) * 1.15;
+      const dxDrop = Math.sin(v.yaw || 0) * backDist + Math.cos(v.yaw || 0) * sideSign * 2.15;
+      const dzDrop = Math.cos(v.yaw || 0) * backDist - Math.sin(v.yaw || 0) * sideSign * 2.15;
+      let dropX = v.pos.x + dxDrop;
+      let dropZ = v.pos.z + dzDrop;
+      if (this.world?.pushOutOfBuildingFootprint) {
+        const safe = this.world.pushOutOfBuildingFootprint(dropX, dropZ, 1.4);
+        dropX = safe.x;
+        dropZ = safe.z;
+      }
+      if (this.world?.pushOutOfStaticStructures) {
+        const safe2 = this.world.pushOutOfStaticStructures(dropX, dropZ, 1.2);
+        dropX = safe2.x;
+        dropZ = safe2.z;
+      }
+      pax.pos.set(
+        dropX,
+        this.world ? this.world.getGroundHeightAt(dropX, dropZ) : gDrop,
+        dropZ
+      );
+      if (targetFlag && targetFlag.pos) {
+        pax.targetFlag = targetFlag;
+      }
+      if (pax.mesh) {
+        pax.mesh._culledOffFrustum = false;
+        pax.mesh.position.copy(pax.pos);
+        pax.mesh.visible = true;
+      }
+      count++;
+    }
+    v.aiPassengers.length = 0;
+    v._convoyDropCooldown = 16.0;
+    v._truckCarryTimer = 0;
+    v._playerStopDropTimer = 0;
+    return count;
   }
 
   recordTeamKillAndCheckB2(team = 'US') {
@@ -5472,13 +5523,14 @@ export class VehicleManager {
         }
 
         if ((v.npcDriver || v.driver) && botManager && Array.isArray(botManager.bots)) {
+          const isPlayerDriven = Boolean(v.driver && !v.npcDriver);
           let nearAssaultFlag = null;
           if (Array.isArray(this.world?.flags)) {
             for (let fi = 0; fi < this.world.flags.length; fi++) {
               const fl = this.world.flags[fi];
               if (fl && (fl.owner !== v.team || fl.contested)) {
                 const dFl = Math.hypot(v.pos.x - fl.pos.x, v.pos.z - fl.pos.z);
-                if (dFl <= 52) {
+                if (dFl <= 68) {
                   nearAssaultFlag = fl;
                   break;
                 }
@@ -5486,33 +5538,60 @@ export class VehicleManager {
             }
           }
 
-          // Auto-disembark AI infantry squad when the 6×6 Troop Truck reaches the objective zone (or takes heavy damage)!
-          if (v.aiPassengers.length > 0 && (nearAssaultFlag || v.hp < v.maxHp * 0.45)) {
-            const gDrop = this.world ? this.world.getGroundHeightAt(v.pos.x, v.pos.z) : v.pos.y;
-            for (let pi = 0; pi < v.aiPassengers.length; pi++) {
-              const pax = v.aiPassengers[pi];
-              if (!pax) continue;
-              pax.ridingVehicle = null;
-              const sideSign = pi % 2 === 0 ? 1 : -1;
-              const backDist = 3.8 + Math.floor(pi / 2) * 1.15;
-              const dxDrop = Math.sin(v.yaw || 0) * backDist + Math.cos(v.yaw || 0) * sideSign * 2.1;
-              const dzDrop = Math.cos(v.yaw || 0) * backDist - Math.sin(v.yaw || 0) * sideSign * 2.1;
-              const safeDrop = this.world?.pushOutOfBuildingFootprint
-                ? this.world.pushOutOfBuildingFootprint(v.pos.x + dxDrop, v.pos.z + dzDrop, 1.4)
-                : { x: v.pos.x + dxDrop, z: v.pos.z + dzDrop };
-              pax.pos.set(
-                safeDrop.x,
-                this.world ? this.world.getGroundHeightAt(safeDrop.x, safeDrop.z) : gDrop,
-                safeDrop.z
-              );
-              if (pax.mesh) {
-                pax.mesh._culledOffFrustum = false;
-                pax.mesh.position.copy(pax.pos);
-                pax.mesh.visible = true;
+          // Track carry duration & check if hostile combatants are close enough that carried troops should dismount & fight
+          if (v.aiPassengers.length > 0) {
+            v._truckCarryTimer = (v._truckCarryTimer || 0) + dt;
+            if (isPlayerDriven && nearAssaultFlag && Math.abs(v.forwardSpeed || 0) < 2.2) {
+              v._playerStopDropTimer = (v._playerStopDropTimer || 0) + dt;
+            } else {
+              v._playerStopDropTimer = 0;
+            }
+          } else {
+            v._truckCarryTimer = 0;
+            v._playerStopDropTimer = 0;
+          }
+
+          let nearEnemyThreat = false;
+          if (!isPlayerDriven && v.aiPassengers.length > 0) {
+            if (player && !player.dead && !player.downed && player.team !== v.team) {
+              if (player.pos.distanceToSquared(v.pos) <= 62 * 62) nearEnemyThreat = true;
+            }
+            if (!nearEnemyThreat) {
+              for (let bi = 0; bi < botManager.bots.length; bi++) {
+                const eb = botManager.bots[bi];
+                if (!eb || eb.dead || eb.downed || eb.team === v.team || eb.ridingVehicle) continue;
+                if (eb.pos.distanceToSquared(v.pos) <= 62 * 62) {
+                  nearEnemyThreat = true;
+                  break;
+                }
               }
             }
-            v.aiPassengers.length = 0;
-            v._convoyDropCooldown = 14.0;
+          }
+
+          const stalledWithSquad =
+            !isPlayerDriven &&
+            v.aiPassengers.length > 0 &&
+            (v._truckCarryTimer || 0) > 18.0 &&
+            Math.abs(v.forwardSpeed || 0) < 4.0 &&
+            Math.abs(v.pos.x) < 1120;
+
+          const shouldAutoUnload =
+            v.aiPassengers.length > 0 &&
+            (v.hp < v.maxHp * 0.45 ||
+              (!isPlayerDriven && (nearAssaultFlag || nearEnemyThreat || stalledWithSquad)) ||
+              (isPlayerDriven && nearAssaultFlag && (v._playerStopDropTimer || 0) >= 1.1));
+
+          // Auto-disembark AI infantry squad when reaching the objective zone, encountering enemies, taking heavy damage, or player stops at objective!
+          if (shouldAutoUnload) {
+            const droppedCount = this.unloadVehiclePassengers(v, nearAssaultFlag);
+            if (!isPlayerDriven) {
+              v._aiGoalTimer = 0; // Immediately pick next logistics/reinforcement loop after dropping troops
+            } else if (droppedCount > 0 && v.driver?.onAwardXp) {
+              v.driver.onAwardXp(
+                25,
+                `🚚 ${droppedCount} SOLDIERS DISEMBARKED TO ASSAULT ${nearAssaultFlag ? `OBJ ${nearAssaultFlag.id}` : 'THE FRONT'}! ([G] MANUAL DEPLOY/BOARD)`
+              );
+            }
           } else {
             v._convoyDropCooldown = Math.max(0, (v._convoyDropCooldown || 0) - dt);
             const maxTruckPax = 9;
@@ -5983,9 +6062,13 @@ export class VehicleManager {
             }
             if (bestFlag) {
               v._aiLastFlagId = bestFlag.id;
+              const isLoadedTruck =
+                v.type === 'truck_transport' && Array.isArray(v.aiPassengers) && v.aiPassengers.length > 0;
               const isFastCar = v.type === 'humvee' || v.type === 'truck_transport' || v.type === 'bike' || v.type === 'atv';
               const flankAngle = vAngle + (v._aiCycleCount || 0) * 1.15 + (Math.random() - 0.5) * 0.9;
-              const flankDist = isFastCar
+              const flankDist = isLoadedTruck
+                ? 18 + Math.random() * 18
+                : isFastCar
                 ? 26 + Math.random() * 26
                 : Math.max(24, standoffRadius * (0.58 + Math.random() * 0.35));
               chosenX = bestFlag.pos.x + Math.cos(flankAngle) * flankDist;
@@ -7227,6 +7310,9 @@ export class VehicleManager {
           PITCH_LIMITS_TANK_ROOF_HMG.min,
           PITCH_LIMITS_TANK_ROOF_HMG.max
         );
+        const rwsYaw = typeof v.roofRwsYaw === 'number' ? v.roofRwsYaw : v.turretYaw || 0;
+        roofRwsPivot.rotation.order = 'YXZ';
+        roofRwsPivot.rotation.y = rwsYaw - (v.turretYaw || 0);
         roofRwsPivot.rotation.x = -rwsP;
       }
     }

@@ -2,6 +2,7 @@ import * as THREE from '../../vendor/three.module.js';
 
 // Pre-allocated reusable THREE.Color instances (Zero per-frame Color allocations)
 const _sandstormFogColor = new THREE.Color(0xb89058);
+const _rainFogColor = new THREE.Color(0x526576);
 const _sunsetBgColor = new THREE.Color(0xd97d54);
 const _sunsetFogColor = new THREE.Color(0xc86d51);
 const _nightBgColor = new THREE.Color(0x070b12);
@@ -9,7 +10,21 @@ const _dayBgColor = new THREE.Color(0x87b8d8);
 const _cloudDayColor = new THREE.Color(0xffffff);
 const _cloudSunsetColor = new THREE.Color(0xffd6be);
 const _cloudNightColor = new THREE.Color(0x314968);
-const _WEATHER_EVENTS = ['FOG', 'HEAVY_FOG', 'SANDSTORM'];
+const _todBgTmp = new THREE.Color();
+const _todHemiSkyTmp = new THREE.Color();
+const _todHemiGndTmp = new THREE.Color();
+const _todSunTmp = new THREE.Color();
+const _todCloudTmp = new THREE.Color();
+const _dayHemiSky = new THREE.Color(0xdff9fb);
+const _dayHemiGnd = new THREE.Color(0x4a5540);
+const _daySunCol = new THREE.Color(0xfff4d6);
+const _sunsetHemiSky = new THREE.Color(0xffa473);
+const _sunsetHemiGnd = new THREE.Color(0x3a261f);
+const _sunsetSunCol = new THREE.Color(0xff8c42);
+const _nightHemiSky = new THREE.Color(0x1f3044);
+const _nightHemiGnd = new THREE.Color(0x090d12);
+const _nightSunCol = new THREE.Color(0x527196);
+const _WEATHER_EVENTS = ['FOG', 'HEAVY_FOG', 'SANDSTORM', 'RAIN_SQUALL'];
 
 export const WeatherSystem = {
   /**
@@ -260,10 +275,16 @@ export const WeatherSystem = {
     this._cloudDriftX = 0;
   },
   /**
-   * Switches BattleBit time-of-day atmosphere ('DAY', 'SUNSET', 'NIGHT')
+   * Switches BattleBit time-of-day atmosphere ('DAY', 'SUNSET', 'NIGHT', 'DYNAMIC')
    */
   setAtmosphereMode(mode, hemiLight, dirLight) {
     this.atmosphereMode = mode;
+    if (hemiLight) this._hemiLight = hemiLight;
+    if (dirLight) this._sunLight = dirLight;
+    this.dynamicTimeOfDay = mode === 'DYNAMIC';
+    if (mode === 'DYNAMIC' && typeof this.timeOfDayPhase !== 'number') {
+      this.timeOfDayPhase = 0;
+    }
     let targetBg = _dayBgColor;
     let targetFog = _dayBgColor;
     let targetDensity = 0.0014;
@@ -355,13 +376,110 @@ export const WeatherSystem = {
     }
   },
 
-  // Dynamic Weather System (Battlefield 2042 inspired) + Gentle Wind Cloud Drift
-  updateWeather(dt) {
+  // Dynamic Weather System (Battlefield 2042 inspired) + Gentle Wind Cloud Drift + Optional Dynamic Time-of-Day Cycle
+  updateWeather(dt, hemiLight = null, dirLight = null) {
+    hemiLight = hemiLight || this._hemiLight || null;
+    dirLight = dirLight || this._sunLight || null;
     if (this.skyCloudGroup) {
       this._cloudDriftX = ((this._cloudDriftX || 0) + dt * 4.2);
       if (this._cloudDriftX > 1200) this._cloudDriftX -= 2400;
       this.skyCloudGroup.position.x = this._cloudDriftX;
     }
+
+    // Dynamic Time-of-Day Cycle (when atmosphereMode === 'DYNAMIC' or dynamicTimeOfDay === true):
+    // Smoothly progresses Midday (0.0) -> Golden Hour (0.35) -> Dusk/Night Ops (0.62) -> Dawn (0.86) -> Midday (1.0)
+    // over ~540s (~9 min full battle arc) so matches start bright and naturally evolve into dramatic lighting!
+    if (this.atmosphereMode === 'DYNAMIC' || this.dynamicTimeOfDay) {
+      const cycleSpeed = this.timeOfDayCycleSpeed || 1 / 540;
+      this.timeOfDayPhase = ((this.timeOfDayPhase || 0) + dt * cycleSpeed) % 1.0;
+      const p = this.timeOfDayPhase;
+      // Compute smooth blend weights: Day (0..0.3), Sunset/Golden (0.3..0.52), Night (0.52..0.8), Dawn/Sunset (0.8..1.0)
+      let dayW = 0;
+      let sunsetW = 0;
+      let nightW = 0;
+      if (p < 0.28) {
+        dayW = 1;
+      } else if (p < 0.44) {
+        const t = (p - 0.28) / 0.16;
+        dayW = 1 - t;
+        sunsetW = t;
+      } else if (p < 0.56) {
+        const t = (p - 0.44) / 0.12;
+        sunsetW = 1 - t;
+        nightW = t;
+      } else if (p < 0.78) {
+        nightW = 1;
+      } else if (p < 0.88) {
+        const t = (p - 0.78) / 0.10;
+        nightW = 1 - t;
+        sunsetW = t;
+      } else {
+        const t = (p - 0.88) / 0.12;
+        sunsetW = 1 - t;
+        dayW = t;
+      }
+
+      _todBgTmp.setRGB(
+        _dayBgColor.r * dayW + _sunsetBgColor.r * sunsetW + _nightBgColor.r * nightW,
+        _dayBgColor.g * dayW + _sunsetBgColor.g * sunsetW + _nightBgColor.g * nightW,
+        _dayBgColor.b * dayW + _sunsetBgColor.b * sunsetW + _nightBgColor.b * nightW
+      );
+      if (this.scene?.background?.isColor) {
+        this.scene.background.copy(_todBgTmp);
+      }
+      if (hemiLight) {
+        _todHemiSkyTmp.setRGB(
+          _dayHemiSky.r * dayW + _sunsetHemiSky.r * sunsetW + _nightHemiSky.r * nightW,
+          _dayHemiSky.g * dayW + _sunsetHemiSky.g * sunsetW + _nightHemiSky.g * nightW,
+          _dayHemiSky.b * dayW + _sunsetHemiSky.b * sunsetW + _nightHemiSky.b * nightW
+        );
+        _todHemiGndTmp.setRGB(
+          _dayHemiGnd.r * dayW + _sunsetHemiGnd.r * sunsetW + _nightHemiGnd.r * nightW,
+          _dayHemiGnd.g * dayW + _sunsetHemiGnd.g * sunsetW + _nightHemiGnd.g * nightW,
+          _dayHemiGnd.b * dayW + _sunsetHemiGnd.b * sunsetW + _nightHemiGnd.b * nightW
+        );
+        hemiLight.color.copy(_todHemiSkyTmp);
+        hemiLight.groundColor.copy(_todHemiGndTmp);
+        hemiLight.intensity = 0.78 * dayW + 0.58 * sunsetW + 0.34 * nightW;
+      }
+      if (dirLight) {
+        _todSunTmp.setRGB(
+          _daySunCol.r * dayW + _sunsetSunCol.r * sunsetW + _nightSunCol.r * nightW,
+          _daySunCol.g * dayW + _sunsetSunCol.g * sunsetW + _nightSunCol.g * nightW,
+          _daySunCol.b * dayW + _sunsetSunCol.b * sunsetW + _nightSunCol.b * nightW
+        );
+        dirLight.color.copy(_todSunTmp);
+        dirLight.intensity = 1.25 * dayW + 1.32 * sunsetW + 0.40 * nightW;
+        const sunAng = p * Math.PI * 2;
+        dirLight.position.set(
+          Math.cos(sunAng) * 210,
+          Math.max(45, Math.sin(sunAng + 0.65) * 195 + 85),
+          Math.sin(sunAng) * 140
+        );
+      }
+      if (this.skyCumulusMat) {
+        _todCloudTmp.setRGB(
+          _cloudDayColor.r * dayW + _cloudSunsetColor.r * sunsetW + _cloudNightColor.r * nightW,
+          _cloudDayColor.g * dayW + _cloudSunsetColor.g * sunsetW + _cloudNightColor.g * nightW,
+          _cloudDayColor.b * dayW + _cloudSunsetColor.b * sunsetW + _cloudNightColor.b * nightW
+        );
+        this.skyCumulusMat.color.copy(_todCloudTmp);
+        if (this.skyCumulusMat.userData?.uSkyBgColor) {
+          this.skyCumulusMat.userData.uSkyBgColor.value.copy(_todBgTmp);
+        }
+      }
+      if (this.lampBulbs) {
+        const lampsOn = nightW > 0.25 || sunsetW > 0.4;
+        if (this._lastLampsOn !== lampsOn) {
+          this._lastLampsOn = lampsOn;
+          const lampHex = lampsOn ? 0xffdd59 : 0x95a5a6;
+          for (let i = 0; i < this.lampBulbs.length; i++) {
+            this.lampBulbs[i].material.color.setHex(lampHex);
+          }
+        }
+      }
+    }
+
     this.weatherTimer -= dt;
 
     if (this.weatherState === 'CLEAR') {
@@ -397,6 +515,11 @@ export const WeatherSystem = {
       // Tint the fog amber during sandstorm (mutating fog.color in-place)
       if (this.scene?.fog && this._weatherTransition > 0.3) {
         this.scene.fog.color.lerp(_sandstormFogColor, Math.min(1, dt * 0.5));
+      }
+    } else if (this.weatherState === 'RAIN_SQUALL') {
+      targetDensity = baseDensity * 3.1;
+      if (this.scene?.fog && this._weatherTransition > 0.25) {
+        this.scene.fog.color.lerp(_rainFogColor, Math.min(1, dt * 0.55));
       }
     }
 
@@ -471,6 +594,7 @@ export const WeatherSystem = {
     if (this.weatherState === 'FOG') return '🌫️ FOG ROLLING IN';
     if (this.weatherState === 'HEAVY_FOG') return '🌫️ HEAVY FOG — VISIBILITY LIMITED';
     if (this.weatherState === 'SANDSTORM') return '🌪️ SANDSTORM — SEEK COVER';
+    if (this.weatherState === 'RAIN_SQUALL') return '🌧️ RAIN SQUALL — LOW VISIBILITY';
     return null;
   }
 };

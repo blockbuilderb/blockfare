@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=159';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=159';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=159';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=159';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=159';
-import { events } from '../events.js?v=159';
+import { sound } from '../audio.js?v=160';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=160';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=160';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=160';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=160';
+import { events } from '../events.js?v=160';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=159';
+} from '../core/StateMachines.js?v=160';
 
 function markShared(asset) {
   if (asset) {
@@ -101,6 +101,7 @@ const _colFlareBlue = new THREE.Color(0x74b9ff);
 const _colFlarePale = new THREE.Color(0xffeaa7);
 const _colSmokeRed = new THREE.Color(0xff5252);
 const _colSmokeDark = new THREE.Color(0x2f3640);
+const _colDust = new THREE.Color(0xc2b280);
 
 const _tmpGrid = { gx: 0, gy: 0, gz: 0 };
 const _ccipSimVel = new THREE.Vector3();
@@ -278,6 +279,79 @@ export const VehicleControlMethods = {
       );
     }
     return true;
+  },
+
+  /**
+   * [G] Key Handler inside Ground Vehicles (Truck / APC / Humvee):
+   * - If carrying AI soldiers (`v.aiPassengers.length > 0`), immediately deploys all troops into combat around the vehicle!
+   * - If empty on a troop-capable vehicle, boards nearby friendly AI soldiers within 38m so the player can ferry them to the front!
+   */
+  deployOrBoardVehicleTroops() {
+    const v = this.activeVehicle;
+    if (!v || v.dead || v.isAircraft) return 0;
+    if (!Array.isArray(v.aiPassengers)) v.aiPassengers = [];
+
+    if (v.aiPassengers.length > 0) {
+      const dropped =
+        this.vehicleManager && typeof this.vehicleManager.unloadVehiclePassengers === 'function'
+          ? this.vehicleManager.unloadVehiclePassengers(v, null)
+          : 0;
+      if (dropped > 0) {
+        sound.playRadioBeep?.(true);
+        if (this.onAwardXp) {
+          this.onAwardXp(
+            20,
+            `🚚 DEPLOYED ${dropped} SOLDIER${dropped > 1 ? 'S' : ''} INTO COMBAT! ([G] TO BOARD NEARBY SQUAD)`
+          );
+        }
+      }
+      return dropped;
+    }
+
+    const maxPax =
+      v.type === 'truck_transport' ? 9 : v.type === 'apc' ? 6 : v.type === 'humvee' ? 3 : 0;
+    if (maxPax <= 0) {
+      if (this.onAwardXp) {
+        this.onAwardXp(0, 'ℹ️ THIS VEHICLE HAS NO TROOP COMPARTMENT TO BOARD/UNLOAD INFANTRY.');
+      }
+      return 0;
+    }
+
+    const bots = this.botManager?.bots;
+    if (!Array.isArray(bots)) return 0;
+    let boarded = 0;
+    for (let bi = 0; bi < bots.length && v.aiPassengers.length < maxPax; bi++) {
+      const b = bots[bi];
+      if (
+        !b ||
+        b.dead ||
+        b.downed ||
+        b.drivingVehicle ||
+        b.ridingVehicle ||
+        b.team !== this.team ||
+        b.rescueTarget ||
+        b.role === 'PILOT'
+      ) {
+        continue;
+      }
+      if (b.pos.distanceToSquared(v.pos) <= 38 * 38) {
+        b.ridingVehicle = v;
+        if (b.mesh) b.mesh.visible = false;
+        v.aiPassengers.push(b);
+        boarded++;
+      }
+    }
+
+    sound.playRadioBeep?.(boarded > 0);
+    if (this.onAwardXp) {
+      this.onAwardXp(
+        boarded > 0 ? 15 : 0,
+        boarded > 0
+          ? `🚚 BOARDED ${boarded} FRIENDLY SOLDIER${boarded > 1 ? 'S' : ''} (${v.aiPassengers.length}/${maxPax}) — PRESS [G] TO DEPLOY AT OBJECTIVE!`
+          : '🚚 NO FRIENDLY INFANTRY WITHIN 38M TO BOARD!'
+      );
+    }
+    return boarded;
   },
 
   /**
@@ -2259,6 +2333,23 @@ export const VehicleControlMethods = {
       }
       v._crewRepairActive = true;
       v._crewRepairTarget = repairTargetLabel;
+      // Blowtorch welding sparks + torch crackle during active Tank Crew / Engineer repair
+      v._repairSparkTimer = (v._repairSparkTimer || 0) - dt;
+      if (v._repairSparkTimer <= 0) {
+        v._repairSparkTimer = 0.24;
+        sound.playRepairTorch?.();
+        if (this.world?.spawnDebris) {
+          this.world.spawnDebris(
+            _vehScratchA.set(
+              v.pos.x + (Math.random() - 0.5) * 1.4,
+              v.pos.y + 1.55,
+              v.pos.z + (Math.random() - 0.5) * 1.4
+            ),
+            _colTankFlash,
+            3
+          );
+        }
+      }
       if (repairTargetKey) {
         v._crewRepairProgress = Math.min(1, (v._crewRepairProgress || 0) + dt / repairTimePerPart);
         if (v._crewRepairProgress >= 1) {
@@ -2740,15 +2831,16 @@ export const VehicleControlMethods = {
 
     // Enforce turret depression & elevation limits:
     // - Main Battle Tank 120mm/125mm Cannon & Coax MG are mechanically limited to -10°..+20° (-0.18..+0.35 rad)
-    //   by the turret breech & mantlet, while the Roof .50 Cal CROWS / 12.7mm Kord RWS elevates all the way to +62° (1.08 rad)!
+    //   by the turret breech & mantlet, while the independent 360° Roof .50 Cal CROWS / 12.7mm Kord RWS covers
+    //   -28°..+78° (-0.49..+1.36 rad) across ALL azimuth angles (independent of hull/turret lock or jammed turret ring)!
     const isTankCommanderRws = v.type === 'tank' && seatIdx === 2;
     const tankMantletLimits = { min: -0.18, max: 0.35 };
-    const tankRoofRwsLimits = { min: -0.32, max: 1.08 };
+    const tankRoofRwsLimits = { min: -0.49, max: 1.36 };
     const basePitchLimits =
       isWarhorse
         ? { min: -0.58, max: 0.65 }
         : isTankCommanderRws
-        ? { min: -0.38, max: 1.08 }
+        ? tankRoofRwsLimits
         : v.type === 'tank'
         ? tankMantletLimits
         : this.vehicleManager && typeof this.vehicleManager.getVehiclePitchLimits === 'function'
@@ -2771,7 +2863,7 @@ export const VehicleControlMethods = {
 
     if (canControlTurret) {
       if (turretJammed && (v.type === 'tank' || v.type === 'apc' || v.type === 'aa')) {
-        // Turret ring jammed: cannot turn cannon until repaired!
+        // Turret ring jammed: main cannon cannot traverse until repaired, while Roof RWS still swivels 360°!
         if (typeof v.turretYaw !== 'number') v.turretYaw = this.yaw;
       } else if (turretDamaged && (v.type === 'tank' || v.type === 'apc' || v.type === 'aa')) {
         let tDiff = this.yaw - (v.turretYaw ?? this.yaw);
@@ -2784,9 +2876,16 @@ export const VehicleControlMethods = {
       }
       v.turretPitch = THREE.MathUtils.clamp(this.pitch, basePitchLimits.min, basePitchLimits.max);
       if (v.type === 'tank') {
-        v.roofRwsPitch = THREE.MathUtils.clamp(this.pitch, tankRoofRwsLimits.min, tankRoofRwsLimits.max);
+        // Solo combined control: if no separate player/commander occupies Seat [F3], Roof RWS tracks crosshair 360°!
+        const hasSeparateCommander = Boolean(v.crewSeats && v.crewSeats[2] && v.crewSeats[2] !== this);
+        if (!hasSeparateCommander) {
+          v.roofRwsYaw = this.yaw;
+          v.roofRwsPitch = THREE.MathUtils.clamp(this.pitch, tankRoofRwsLimits.min, tankRoofRwsLimits.max);
+        }
       }
     } else if (isTankCommanderRws) {
+      // Independent Seat [F3] Commander / Roof .50 Cal RWS: full 360° azimuth & -28°..+78° elevation independent of main turret!
+      v.roofRwsYaw = this.yaw;
       v.roofRwsPitch = THREE.MathUtils.clamp(this.pitch, tankRoofRwsLimits.min, tankRoofRwsLimits.max);
     }
     this.pos.copy(v.pos);
@@ -3009,22 +3108,29 @@ export const VehicleControlMethods = {
     // =========================================================================
     const activeSlot = v.activeWeaponSlot || 0;
     const hasCoax = v.type === 'tank' || v.type === 'apc';
-    const isTankAimingHigh = v.type === 'tank' && this.pitch > 0.36; // Above +20.6° mantlet trunnion stop!
+    let yawDeltaFromTurret = this.yaw - (typeof v.turretYaw === 'number' ? v.turretYaw : this.yaw);
+    while (yawDeltaFromTurret > Math.PI) yawDeltaFromTurret -= Math.PI * 2;
+    while (yawDeltaFromTurret < -Math.PI) yawDeltaFromTurret += Math.PI * 2;
+    // Outside mantlet envelope (above +20°, below -10°, OR turret jammed/slewing off-angle):
+    // seamlessly hand off MG fire to the independent 360° Roof .50 Cal CROWS / 12.7mm Kord RWS!
+    const isTankOutsideMantlet =
+      v.type === 'tank' &&
+      (this.pitch > 0.35 || this.pitch < -0.18 || Math.abs(yawDeltaFromTurret) > 0.16);
     const secondaryMgKeyHeld = Boolean(this.keys['Space']) || Boolean(this.keys['KeyF']);
 
     if (
       v.type === 'tank' &&
       canControlTurret &&
       this.isFiring &&
-      (activeSlot === 0 || activeSlot === 1 || activeSlot === 3) &&
-      this.pitch > 0.40
+      (activeSlot === 0 || activeSlot === 3) &&
+      (this.pitch > 0.40 || this.pitch < -0.22)
     ) {
       const nowWarnMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
       if (nowWarnMs - (v._lastMantletElevWarnMs || 0) > 1600 && this.onAwardXp) {
         v._lastMantletElevWarnMs = nowWarnMs;
         this.onAwardXp(
           0,
-          '⚠️ TURRET MANTLET MAX ELEVATION +20° — PRESS [3] OR HOLD [SPACE] TO FIRE +62° ROOF .50 AA HMG!'
+          '⚠️ MAIN CANNON MANTLET LIMIT (-10°..+20°) — PRESS [3] OR HOLD [SPACE] FOR ALL-ANGLE 360° ROOF .50 RWS!'
         );
       }
     }
@@ -3034,21 +3140,23 @@ export const VehicleControlMethods = {
       !v.roofHmgOverheated &&
       ((isTankCommanderRws && (this.isFiring || secondaryMgKeyHeld)) ||
         (canControlTurret && activeSlot === 2 && (this.isFiring || secondaryMgKeyHeld)) ||
-        (canControlTurret && isTankAimingHigh && secondaryMgKeyHeld));
+        (canControlTurret &&
+          isTankOutsideMantlet &&
+          (secondaryMgKeyHeld || (this.isFiring && activeSlot === 1))));
     const wantFirePrimary =
       canControlTurret &&
       this.isFiring &&
       activeSlot === 0 &&
-      !(v.type === 'tank' && this.pitch > 0.40);
+      !(v.type === 'tank' && (this.pitch > 0.40 || this.pitch < -0.22));
     const wantFireAtgm =
       canControlTurret &&
-      ((v.type === 'tank' && activeSlot === 3 && this.pitch <= 0.40) ||
+      ((v.type === 'tank' && activeSlot === 3 && this.pitch <= 0.40 && this.pitch >= -0.22) ||
         (v.type === 'apc' && activeSlot === 2)) &&
       this.isFiring;
     const wantFireSecondaryOrCoax =
       canControlTurret &&
       (v.type === 'tank'
-        ? !isTankAimingHigh &&
+        ? !isTankOutsideMantlet &&
           activeSlot !== 2 &&
           (secondaryMgKeyHeld || (this.isFiring && activeSlot === 1))
         : secondaryMgKeyHeld || (this.isFiring && activeSlot === 1));
@@ -3321,7 +3429,18 @@ export const VehicleControlMethods = {
         } else {
           sound.playExplosion(0);
         }
-        this.world.spawnDebris(muzzleOrigin, _colTankFlash, 5);
+        this.world.spawnDebris(muzzleOrigin, _colTankFlash, 6);
+        // 120mm/125mm Ground Shockwave Dust Ring kicking up around the tank hull!
+        if (this.world?.spawnDebris) {
+          for (let di = 0; di < 6; di++) {
+            const ang = (di * Math.PI * 2) / 6;
+            this.world.spawnDebris(
+              _vehScratchA.set(v.pos.x + Math.cos(ang) * 2.8, v.pos.y + 0.35, v.pos.z + Math.sin(ang) * 2.8),
+              _colDust,
+              2
+            );
+          }
+        }
 
         const aimTarget = this.computeVehicleAimTarget(camOrigin, camDir, v, 420);
         const targetDist = muzzleOrigin.distanceTo(aimTarget.point);
@@ -3550,7 +3669,9 @@ export const VehicleControlMethods = {
         this.addShake(0.028);
         sound.playGunshot('hmg', 0);
       }
-      const rwsOrigin = v.pos.clone().add(new THREE.Vector3(0, 2.95, 0)).addScaledVector(turHorizFwd, 1.05);
+      const rwsYawNow = typeof v.roofRwsYaw === 'number' ? v.roofRwsYaw : this.yaw;
+      const rwsFwd = _vehScratchB.set(-Math.sin(rwsYawNow), 0, -Math.cos(rwsYawNow)).normalize();
+      const rwsOrigin = v.pos.clone().add(new THREE.Vector3(0, 2.95, 0)).addScaledVector(rwsFwd, 1.05);
       const rwsAim = this.computeVehicleAimTarget(camOrigin, camDir, v, 360);
       const rwsBaseDir = rwsAim.point.clone().sub(rwsOrigin).normalize();
       const rwsSpread = 0.0014;

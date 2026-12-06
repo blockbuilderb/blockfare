@@ -1,9 +1,9 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=159';
-import { BOT } from '../config.js?v=159';
-import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=159';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=159';
-import { events } from '../events.js?v=159';
+import { sound } from '../audio.js?v=160';
+import { BOT } from '../config.js?v=160';
+import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=160';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=160';
+import { events } from '../events.js?v=160';
 
 const BACKBLAST_COLOR = new THREE.Color(0x95a5a6);
 
@@ -497,8 +497,20 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
             ) {
               bot.medicKills = (bot.medicKills || 0) + 1;
             }
-          } else if (typeof player.applySuppression === 'function') {
-            player.applySuppression(0.14);
+          } else {
+            // Supersonic near-miss ballistic crack & stereo whiz-by when enemy rounds snap past the player!
+            if (distFromArrival < 7.5 && !player.activeVehicle && typeof sound.playBulletCrack === 'function') {
+              const rx = Math.cos(player.yaw || 0);
+              const rz = -Math.sin(player.yaw || 0);
+              const relX = bb.endPoint.x - player.pos.x;
+              const relZ = bb.endPoint.z - player.pos.z;
+              const pan = Math.max(-0.85, Math.min(0.85, (relX * rx + relZ * rz) / Math.max(1.5, distFromArrival)));
+              const intensity = Math.max(0.25, 1.0 - (distFromArrival - 2.35) / 5.5);
+              sound.playBulletCrack(intensity, pan);
+            }
+            if (typeof player.applySuppression === 'function') {
+              player.applySuppression(0.14);
+            }
           }
         } else if (!target.isPlayer && target.unit && !target.unit.dead && !target.unit.downed) {
           const res = this.damageBot(

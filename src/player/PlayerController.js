@@ -1,31 +1,31 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=159';
-import { sound } from '../audio.js?v=159';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=159';
+import { VOXEL_SIZE } from '../world.js?v=160';
+import { sound } from '../audio.js?v=160';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=160';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=159';
+} from '../utils/KeyboardShortcuts.js?v=160';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=159';
-import { events, makeEventBridge } from '../events.js?v=159';
-import { GunsmithMethods } from './GunsmithState.js?v=159';
-import { FortificationMethods } from './FortificationBuilder.js?v=159';
-import { CommanderMethods } from './CommanderAbilities.js?v=159';
-import { VehicleControlMethods } from './VehicleControl.js?v=159';
-import { CombatMethods } from './PlayerCombat.js?v=159';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=159';
+} from '../models/weapon-model.js?v=160';
+import { events, makeEventBridge } from '../events.js?v=160';
+import { GunsmithMethods } from './GunsmithState.js?v=160';
+import { FortificationMethods } from './FortificationBuilder.js?v=160';
+import { CommanderMethods } from './CommanderAbilities.js?v=160';
+import { VehicleControlMethods } from './VehicleControl.js?v=160';
+import { CombatMethods } from './PlayerCombat.js?v=160';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=160';
 import {
   loadSavedSoldierAppearance,
   saveSoldierAppearance,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=159';
+} from '../assets/soldier-cosmetics.js?v=160';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -33,7 +33,7 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=159';
+} from '../core/StateMachines.js?v=160';
 
 const _pcUpAxis = new THREE.Vector3(0, 1, 0);
 const _pcAnchorOrigin = new THREE.Vector3();
@@ -1380,6 +1380,8 @@ export class PlayerController {
                 : '🔥 FLIGHT ASSIST [G]: OFF (ADVANCED AEROBATICS — 360° BARREL ROLLS, LOOPS, UPSIDE-DOWN FLIGHT & REALISTIC CRASH!)'
             );
           }
+        } else if (this.activeVehicle && !this.activeVehicle.isAircraft) {
+          this.deployOrBoardVehicleTroops?.();
         } else if (!this.activeVehicle) {
           if (this.world?.era === 'medieval') {
             this.callMenToSetupTrebuchet();

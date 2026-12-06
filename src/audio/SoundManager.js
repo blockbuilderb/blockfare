@@ -10,9 +10,9 @@
 // - Adaptive General MIDI Combat Soundtrack & Orchestral Stingers (MidiSynthEngine)
 // ============================================================================
 
-import { AUDIO_PACK, FLAT_AUDIO_PROFILES } from './audio-pack.js?v=159';
-import { AUDIO } from '../config.js?v=159';
-import { MidiSynthEngine } from './MidiSynthEngine.js?v=159';
+import { AUDIO_PACK, FLAT_AUDIO_PROFILES } from './audio-pack.js?v=160';
+import { AUDIO } from '../config.js?v=160';
+import { MidiSynthEngine } from './MidiSynthEngine.js?v=160';
 
 const AUDIO_STORAGE_KEY = 'bb_audio_settings_v1';
 const SPEED_OF_SOUND = AUDIO.SPEED_OF_SOUND_MPS || 343;
@@ -1771,6 +1771,121 @@ export class SoundManager {
     if (!this.playProfile('weapon_click', 0, 0, 0, 1.1 * catMult, 0.65)) {
       this.playFallbackDryShot(0.25, 0);
     }
+  }
+
+  // Supersonic Near-Miss Ballistic Crack + Stereo Whiz-By (Battlefield / Squad style!)
+  playBulletCrack(intensity = 1.0, pan = 0) {
+    this.init();
+    if (!this.ctx || !this.masterBus) return;
+    const catMult = this.getCategoryMult('weapons');
+    if (catMult <= 0.001) return;
+    const now = this.ctx.currentTime;
+    if (this._lastBulletCrackAt && now - this._lastBulletCrackAt < 0.22) return;
+    this._lastBulletCrackAt = now;
+
+    const vol = Math.min(1.0, Math.max(0.12, Number.isFinite(intensity) ? intensity : 0.7)) * catMult;
+    const safePan = Math.max(-0.9, Math.min(0.9, Number.isFinite(pan) ? pan : 0));
+
+    // 1. Ultra-sharp supersonic N-wave crack (18ms high-pass noise transient)
+    const crackDur = 0.032;
+    const bufLen = Math.max(64, Math.floor(this.ctx.sampleRate * crackDur));
+    const buf = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      const env = Math.exp(-i / (bufLen * 0.22));
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(1650, now);
+    const crackGain = this.ctx.createGain();
+    crackGain.gain.setValueAtTime(0.42 * vol, now);
+    crackGain.gain.exponentialRampToValueAtTime(0.001, now + crackDur);
+
+    // 2. Doppler whiz-by tail (1.9kHz -> 290Hz over 95ms)
+    const whizOsc = this.ctx.createOscillator();
+    whizOsc.type = 'sawtooth';
+    whizOsc.frequency.setValueAtTime(1850 + Math.random() * 350, now);
+    whizOsc.frequency.exponentialRampToValueAtTime(280, now + 0.095);
+    const whizBp = this.ctx.createBiquadFilter();
+    whizBp.type = 'bandpass';
+    whizBp.frequency.setValueAtTime(950, now);
+    whizBp.Q.setValueAtTime(2.4, now);
+    const whizGain = this.ctx.createGain();
+    whizGain.gain.setValueAtTime(0.001, now);
+    whizGain.gain.linearRampToValueAtTime(0.14 * vol, now + 0.015);
+    whizGain.gain.exponentialRampToValueAtTime(0.001, now + 0.105);
+
+    const outNode =
+      typeof this.ctx.createStereoPanner === 'function'
+        ? this.ctx.createStereoPanner()
+        : this.ctx.createGain();
+    if (outNode.pan) outNode.pan.setValueAtTime(safePan, now);
+    outNode.connect(this.masterBus);
+
+    noise.connect(hp);
+    hp.connect(crackGain);
+    crackGain.connect(outNode);
+    whizOsc.connect(whizBp);
+    whizBp.connect(whizGain);
+    whizGain.connect(outNode);
+
+    noise.start(now);
+    whizOsc.start(now);
+    whizOsc.stop(now + 0.11);
+    whizOsc.onended = () => {
+      try {
+        noise.disconnect();
+        hp.disconnect();
+        crackGain.disconnect();
+        whizOsc.disconnect();
+        whizBp.disconnect();
+        whizGain.disconnect();
+        outNode.disconnect();
+      } catch (_e) {}
+    };
+  }
+
+  // Blowtorch Welding Sizzle & Spark Crackle for Tank Crew / Engineer Repairs
+  playRepairTorch() {
+    this.init();
+    if (!this.ctx || !this.masterBus) return;
+    const catMult = this.getCategoryMult('weapons');
+    if (catMult <= 0.001) return;
+    const now = this.ctx.currentTime;
+    if (this._lastRepairTorchAt && now - this._lastRepairTorchAt < 0.32) return;
+    this._lastRepairTorchAt = now;
+
+    const dur = 0.16;
+    const bufLen = Math.max(128, Math.floor(this.ctx.sampleRate * dur));
+    const buf = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      const spk = Math.random() < 0.14 ? 1.0 : 0.22;
+      data[i] = (Math.random() * 2 - 1) * spk;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(3400, now);
+    bp.Q.setValueAtTime(1.8, now);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.16 * catMult, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterBus);
+    src.start(now);
+    src.onended = () => {
+      try {
+        src.disconnect();
+        bp.disconnect();
+        g.disconnect();
+      } catch (_e) {}
+    };
   }
 
   playRadioBeep(isIncoming = true) {

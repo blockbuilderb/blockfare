@@ -1,8 +1,8 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=159';
-import { sound } from '../audio.js?v=159';
-import { DISTANCES } from '../config.js?v=159';
-import { events } from '../events.js?v=159';
+import { VOXEL_SIZE } from '../world.js?v=160';
+import { sound } from '../audio.js?v=160';
+import { DISTANCES } from '../config.js?v=160';
+import { events } from '../events.js?v=160';
 
 export const FortificationMethods = {
   getBlueprintName() {
@@ -367,7 +367,12 @@ export const FortificationMethods = {
           bestVeh.opticsGlitchTimer = 0;
           subRepaired = true;
         }
+        sound.playRepairTorch?.();
         sound.playReload?.();
+        if (this.world && typeof this.world.spawnDebris === 'function') {
+          const sparkPos = bestVeh.pos.clone().add(new THREE.Vector3(0, 1.35, 0));
+          this.world.spawnDebris(sparkPos, new THREE.Color(0xffb703), 8);
+        }
         this.score = (this.score || 0) + 50;
         if (this.onAwardXp) {
           this.onAwardXp(
