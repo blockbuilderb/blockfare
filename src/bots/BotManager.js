@@ -1,22 +1,40 @@
 import * as THREE from '../../vendor/three.module.js';
-import { BOT, FORMATION, SQUAD_KIT_CAPS } from '../config.js?v=176';
-import { sound } from '../audio.js?v=176';
-import { tmpVec3 } from '../utils/VectorPool.js?v=176';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=176';
-import { events, makeEventBridge } from '../events.js?v=176';
+import { BOT, FORMATION, SQUAD_KIT_CAPS } from '../config.js?v=177';
+import { sound } from '../audio.js?v=177';
+import { tmpVec3 } from '../utils/VectorPool.js?v=177';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=177';
+import { events, makeEventBridge } from '../events.js?v=177';
 import {
   createSoldierMesh,
   updateSoldierEquippedWeapon,
   getDefaultWeaponIdForRole
-} from './SoldierMeshFactory.js?v=176';
-import { pickAiSoldierAppearance } from '../assets/soldier-cosmetics.js?v=176';
-import { SightlineMethods } from './SightlineSystem.js?v=176';
-import { MedicAIMethods } from './MedicAI.js?v=176';
-import { BotAIMethods } from './BotAI.js?v=176';
+} from './SoldierMeshFactory.js?v=177';
+import { pickAiSoldierAppearance } from '../assets/soldier-cosmetics.js?v=177';
+import { SightlineMethods } from './SightlineSystem.js?v=177';
+import { MedicAIMethods } from './MedicAI.js?v=177';
+import { BotAIMethods } from './BotAI.js?v=177';
 import {
   createBaseProtectionFSM,
   syncBaseProtectionFSM
-} from '../core/StateMachines.js?v=176';
+} from '../core/StateMachines.js?v=177';
+
+// Shared 3D geometry & additive materials for AI Tarkov "4x Portable Sun" flashlight sweatlords!
+const _botQuadSunOrbGeo = new THREE.SphereGeometry(0.18, 8, 8);
+const _botQuadSunOrbMat = new THREE.MeshBasicMaterial({
+  color: 0xfffff0,
+  transparent: true,
+  opacity: 0.96,
+  depthWrite: false
+});
+const _botQuadSunBeamGeo = new THREE.ConeGeometry(1.55, 11.5, 10, 1, true);
+const _botQuadSunBeamMat = new THREE.MeshBasicMaterial({
+  color: 0xfff6d6,
+  transparent: true,
+  opacity: 0.16,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  side: THREE.DoubleSide
+});
 
 const BOT_NAMES_US = [
   'SgtOkiDoki', 'WakistanVet', 'VoxelMedic', 'EagleOne', 'BlockBuster',
@@ -1486,8 +1504,36 @@ export class BotManager {
       playerOrderMode: null,
       playerOrderFlagIndex: -1,
       playerOrderTimer: 0,
-      playerOrderPos: new THREE.Vector3()
+      playerOrderPos: new THREE.Vector3(),
+      // ~20% of Modern Assault/Engineer/Support bots run the Tarkov 4x Quad-Rail "Portable Sun" flashlight array!
+      hasQuadSunFlashlight: Boolean(
+        (!this.world?.era || this.world.era === 'modern') &&
+          (role === 'ASSAULT' || role === 'ENGINEER' || role === 'SUPPORT') &&
+          (index % 5 === 1 || Math.random() < 0.14)
+      )
     };
+
+    if (bot.hasQuadSunFlashlight && bot.parts) {
+      const sunGroup = new THREE.Group();
+      sunGroup.userData.skipHitbox = true;
+      const orb = new THREE.Mesh(_botQuadSunOrbGeo, _botQuadSunOrbMat);
+      orb.userData.skipHitbox = true;
+      sunGroup.add(orb);
+      const beam = new THREE.Mesh(_botQuadSunBeamGeo, _botQuadSunBeamMat);
+      beam.rotation.x = -Math.PI * 0.5;
+      beam.position.z = 5.75;
+      beam.userData.skipHitbox = true;
+      sunGroup.add(beam);
+      const muzzleRef = bot.parts.muzzleFlash;
+      if (muzzleRef && muzzleRef.parent) {
+        sunGroup.position.copy(muzzleRef.position);
+        muzzleRef.parent.add(sunGroup);
+      } else {
+        sunGroup.position.set(0.18, 1.38, 0.55);
+        mesh.add(sunGroup);
+      }
+      bot.parts.quadSunGroup = sunGroup;
+    }
 
     if (isSquadLeader && this.squadLeaders[team]) {
       this.squadLeaders[team][squadDef.id] = bot;
@@ -2483,6 +2529,7 @@ export class BotManager {
       bot.deaths++;
       bot.muzzleFlashTimer = 0;
       if (bot.parts?.muzzleFlash) bot.parts.muzzleFlash.visible = false;
+      if (bot.parts?.quadSunGroup) bot.parts.quadSunGroup.visible = false;
       bot._losCache?.clear();
       this.clearBotRescueLinks(bot);
 

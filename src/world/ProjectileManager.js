@@ -1,8 +1,8 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=176';
-import { TERRAIN } from '../config.js?v=176';
-import { events } from '../events.js?v=176';
-import { createAmmoStashMesh } from '../models/prop-models.js?v=176';
+import { sound } from '../audio.js?v=177';
+import { TERRAIN } from '../config.js?v=177';
+import { events } from '../events.js?v=177';
+import { createAmmoStashMesh } from '../models/prop-models.js?v=177';
 
 const VOXEL_SIZE = 1.25;
 const DEBRIS_POOL_CAPACITY = 384;

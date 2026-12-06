@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=176';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=176';
-import { sound } from '../audio.js?v=176';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=177';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=177';
+import { sound } from '../audio.js?v=177';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -3042,6 +3042,9 @@ export const HudRenderer = {
     // Suppression visual overlay (Squad-style screen darkening when suppressed)
     this.updateSuppressionOverlay();
 
+    // Enemy 4x Quad-Rail "Portable Sun" Flashlight Blinding Glare Overlay
+    this.updateEnemyFlashlightGlareOverlay();
+
     // Kill streak HUD badge + War Crimes (Medics Killed) HUD badge + Forward Base Defender Buff badge
     this.updateKillStreakBadge();
     this.updateWarCrimeBadge();
@@ -3056,6 +3059,31 @@ export const HudRenderer = {
     // Airstrike inbound countdown + Pilot Role-Matched Teammate Tasking Radio Card
     this.updateAirstrikeHUD();
     this.updatePilotSupportHud();
+  },
+
+  updateEnemyFlashlightGlareOverlay() {
+    if (typeof document === 'undefined') return;
+    const glare = Math.max(0, Math.min(1, this.player?.enemyFlashlightGlare || 0));
+    if (!this._enemyFlashlightGlareEl) {
+      if (glare < 0.02) return;
+      const el = document.createElement('div');
+      el.id = 'enemy-flashlight-glare';
+      el.style.cssText =
+        'position:fixed;inset:0;pointer-events:none;z-index:42;opacity:0;mix-blend-mode:screen;will-change:opacity,background;';
+      document.body.appendChild(el);
+      this._enemyFlashlightGlareEl = el;
+    }
+    if (glare < 0.02) {
+      this._enemyFlashlightGlareEl.style.opacity = '0';
+      return;
+    }
+    const sx = this.player?.enemyFlashlightGlareX ?? 50;
+    const sy = this.player?.enemyFlashlightGlareY ?? 50;
+    const coreRad = Math.round(10 + glare * 26);
+    const haloRad = Math.round(32 + glare * 58);
+    const washAlpha = (glare * 0.55).toFixed(3);
+    this._enemyFlashlightGlareEl.style.opacity = Math.min(1, glare * 1.15).toFixed(3);
+    this._enemyFlashlightGlareEl.style.background = `radial-gradient(circle at ${sx.toFixed(1)}% ${sy.toFixed(1)}%, rgba(255,255,255,1) 0%, rgba(255,252,232,0.96) ${coreRad}%, rgba(255,244,205,0.62) ${haloRad}%, rgba(255,250,235,${washAlpha}) 100%)`;
   },
 
   /**

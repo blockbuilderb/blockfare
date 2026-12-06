@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=176';
+import { sound } from '../audio.js?v=177';
 import {
   DEV_OPTIONS,
   PLAYER,
@@ -9,22 +9,22 @@ import {
   DEPLOYABLES,
   getAllowedRoleIds,
   resolveRoleForEra
-} from '../config.js?v=176';
-import { events } from '../events.js?v=176';
+} from '../config.js?v=177';
+import { events } from '../events.js?v=177';
 import {
   WEAPON_DEFS,
   ATTACHMENT_CATALOG,
   createWeaponViewModel,
   getWeaponHipOffsetX
-} from '../weapons.js?v=176';
-import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=176';
+} from '../weapons.js?v=177';
+import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=177';
 import {
   evaluateMarksmanShot,
   computeBallisticSolution,
   syncActiveMarksmanTitle,
   saveMarksmanProfile,
   loadMarksmanProfile
-} from './MarksmanSystem.js?v=176';
+} from './MarksmanSystem.js?v=177';
 
 function markShared(asset) {
   if (asset) {
@@ -4185,6 +4185,104 @@ export const CombatMethods = {
       if (this._tacticalFlashlight) this._tacticalFlashlight.visible = false;
       if (this._quadSunBeamMesh) this._quadSunBeamMesh.visible = false;
     }
+
+    this.computeEnemyFlashlightGlare?.();
+  },
+
+  computeEnemyFlashlightGlare() {
+    const bots = this.botManager?.bots;
+    if (!bots || !bots.length || this.dead || this.downed || !this.camera) {
+      this.enemyFlashlightGlare = 0;
+      return 0;
+    }
+
+    this.camera.getWorldPosition(_railOrigin);
+    this.camera.getWorldQuaternion(_railQuat);
+    _railDir.set(0, 0, -1).applyQuaternion(_railQuat).normalize();
+
+    const maxGlareDist = 38;
+    const maxGlareDistSq = maxGlareDist * maxGlareDist;
+    let bestGlare = 0;
+    let bestScreenX = 50;
+    let bestScreenY = 50;
+
+    for (let i = 0; i < bots.length; i++) {
+      const b = bots[i];
+      if (!b || !b.hasQuadSunFlashlight) continue;
+      const aliveActive = !b.dead && !b.downed && !b.ridingVehicle;
+      if (b.parts?.quadSunGroup) {
+        b.parts.quadSunGroup.visible = aliveActive;
+      }
+      if (!aliveActive || b.team === this.team || !b.pos) continue;
+
+      if (b.parts?.quadSunGroup?.getWorldPosition) {
+        b.parts.quadSunGroup.getWorldPosition(_railStart);
+      } else {
+        _railStart.set(b.pos.x, b.pos.y + 1.38, b.pos.z);
+      }
+
+      const dx = _railOrigin.x - _railStart.x;
+      const dy = _railOrigin.y - _railStart.y;
+      const dz = _railOrigin.z - _railStart.z;
+      const distSq = dx * dx + dy * dy + dz * dz;
+      if (distSq < 0.25 || distSq > maxGlareDistSq) continue;
+      const dist = Math.sqrt(distSq);
+
+      // Vector from bot muzzle -> player eye
+      const invD = 1 / dist;
+      const toPlayerX = dx * invD;
+      const toPlayerY = dy * invD;
+      const toPlayerZ = dz * invD;
+
+      // Player must be looking roughly toward the enemy bot's blinding light
+      const camDot = -toPlayerX * _railDir.x - toPlayerY * _railDir.y - toPlayerZ * _railDir.z;
+      if (camDot < 0.42) continue;
+
+      // Enemy bot must be aiming/facing roughly toward the player
+      let botFwdX = 0;
+      let botFwdY = 0;
+      let botFwdZ = 1;
+      if (b.mesh && typeof b.mesh.getWorldDirection === 'function') {
+        b.mesh.getWorldDirection(_railEnd);
+        botFwdX = _railEnd.x;
+        botFwdY = _railEnd.y;
+        botFwdZ = _railEnd.z;
+      } else if (typeof b.yaw === 'number') {
+        botFwdX = Math.sin(b.yaw);
+        botFwdZ = Math.cos(b.yaw);
+      }
+      const botFaceDot = botFwdX * toPlayerX + botFwdY * toPlayerY + botFwdZ * toPlayerZ;
+      if (botFaceDot < 0.58) continue;
+
+      // Line-of-sight check so walls/buildings block the glare
+      if (this.world?.raycastVoxel) {
+        _railEnd.set(-toPlayerX, -toPlayerY, -toPlayerZ);
+        const hit = this.world.raycastVoxel(_railOrigin, _railEnd, Math.max(0.5, dist - 0.65));
+        if (hit) continue;
+      }
+
+      const distFactor = Math.pow(Math.max(0, 1 - dist / maxGlareDist), 1.05);
+      const faceFactor = Math.min(1, (botFaceDot - 0.52) / 0.42);
+      const lookFactor = Math.min(1, (camDot - 0.35) / 0.55);
+      const glare = Math.min(1.0, distFactor * faceFactor * lookFactor * 1.55);
+      if (glare > bestGlare) {
+        bestGlare = glare;
+        if (typeof _railStart.project === 'function' && this.camera.projectionMatrix) {
+          _railStart.project(this.camera);
+          bestScreenX = Math.max(5, Math.min(95, (_railStart.x * 0.5 + 0.5) * 100));
+          bestScreenY = Math.max(5, Math.min(95, (-_railStart.y * 0.5 + 0.5) * 100));
+        }
+      }
+    }
+
+    const prev = this.enemyFlashlightGlare || 0;
+    const blend = bestGlare > prev ? 0.38 : 0.16;
+    this.enemyFlashlightGlare = bestGlare < 0.01 && prev < 0.02 ? 0 : prev + (bestGlare - prev) * blend;
+    if (bestGlare > 0.02) {
+      this.enemyFlashlightGlareX = bestScreenX;
+      this.enemyFlashlightGlareY = bestScreenY;
+    }
+    return this.enemyFlashlightGlare;
   },
 
   applyFlashlightBlindingToBots(origin, fwdDir, def, nowMs = Date.now()) {

@@ -8,11 +8,11 @@ import {
   CASE_GUN_POOL,
   GOLD_SPECIAL_POOL,
   createWeaponViewModel
-} from '../weapons.js?v=176';
-import { sound } from '../audio.js?v=176';
-import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=176';
-import { events } from '../events.js?v=176';
-import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=176';
+} from '../weapons.js?v=177';
+import { sound } from '../audio.js?v=177';
+import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=177';
+import { events } from '../events.js?v=177';
+import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=177';
 
 const DEFAULT_WEAPON_ATTACHMENTS = {
   muzzle: 'stock',

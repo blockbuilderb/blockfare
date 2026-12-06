@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { GunsmithMethods } from '../src/player/GunsmithState.js?v=176';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=176';
-import { ATTACHMENT_CATALOG, WEAPON_DEFS } from '../src/weapons.js?v=176';
+import { GunsmithMethods } from '../src/player/GunsmithState.js?v=177';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=177';
+import { ATTACHMENT_CATALOG, WEAPON_DEFS } from '../src/weapons.js?v=177';
 
 let passed = 0;
 let failed = 0;
@@ -171,6 +171,26 @@ test('Tactical Laser, Weapon Flashlight, and 40mm UGL propagate through buildCus
   assert.ok(botInFront._flashlightBlindedUntil > 10000);
   assert.equal(botBehind._flashlightBlindedUntil, undefined);
   assert.equal(friendlyInFront._flashlightBlindedUntil, undefined);
+
+  // Enemy AI carrying the 4x Quad Sun blinds the player when facing them with clear LOS!
+  const sunBotFacingPlayer = {
+    team: 'RU',
+    dead: false,
+    downed: false,
+    hasQuadSunFlashlight: true,
+    pos: { x: 0, y: 0.6, z: -14 },
+    yaw: 0 // +Z faces player at z=0
+  };
+  p.botManager = { bots: [sunBotFacingPlayer] };
+  p.world = { raycastVoxel: () => null };
+  p.enemyFlashlightGlare = 0;
+  const glareVal = p.computeEnemyFlashlightGlare();
+  assert.ok(glareVal > 0.2, `enemy 4x Quad Sun bot facing player should blind player (got ${glareVal})`);
+
+  // Turning the bot away or blocking LOS drops glare back toward 0
+  sunBotFacingPlayer.yaw = Math.PI; // -Z facing away
+  p.enemyFlashlightGlare = 0;
+  assert.equal(p.computeEnemyFlashlightGlare(), 0, 'bot facing away must not blind player');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
