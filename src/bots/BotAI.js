@@ -1,9 +1,9 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=175';
-import { BOT } from '../config.js?v=175';
-import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=175';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=175';
-import { events } from '../events.js?v=175';
+import { sound } from '../audio.js?v=176';
+import { BOT } from '../config.js?v=176';
+import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=176';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=176';
+import { events } from '../events.js?v=176';
 
 const BACKBLAST_COLOR = new THREE.Color(0x95a5a6);
 
@@ -4148,11 +4148,16 @@ export function botFireAt(bot, target, player, onKillFn, vehicleManager = null) 
       : 1.0;
   const shooterStanceSpreadMult = bot.isProne ? 0.55 : bot.isCrouching ? 0.75 : 1.0;
   const defenderSpreadMult = bot.inFriendlyForwardBase ? 0.65 : 1.0;
+  const flashlightBlindMult =
+    bot._flashlightBlindedUntil && Date.now() < bot._flashlightBlindedUntil
+      ? bot._flashlightBlindMult || 2.8
+      : 1.0;
   const suppressionMult =
     (1 + (bot.suppressionLevel || 0) * 3.0) *
     defenderSpreadMult *
     shooterStanceSpreadMult *
-    highAnglePenalty;
+    highAnglePenalty *
+    flashlightBlindMult;
   dir.x += (Math.random() - 0.5) * 0.075 * suppressionMult;
   dir.y += (Math.random() - 0.5) * 0.055 * suppressionMult;
   dir.z += (Math.random() - 0.5) * 0.075 * suppressionMult;

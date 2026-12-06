@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { GunsmithMethods } from '../src/player/GunsmithState.js?v=175';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=175';
-import { ATTACHMENT_CATALOG, WEAPON_DEFS } from '../src/weapons.js?v=175';
+import { GunsmithMethods } from '../src/player/GunsmithState.js?v=176';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=176';
+import { ATTACHMENT_CATALOG, WEAPON_DEFS } from '../src/weapons.js?v=176';
 
 let passed = 0;
 let failed = 0;
@@ -143,8 +143,34 @@ test('Tactical Laser, Weapon Flashlight, and 40mm UGL propagate through buildCus
   assert.equal(p.buyOrEquipUpgrade('grip', 'tactical_flashlight', 'm4a1', 'warehouse').ok, true);
   slot.def = p.buildCustomizedWeaponDef(WEAPON_DEFS.m4a1, true, 'm4a1');
   assert.equal(slot.def.hasFlashlight, true);
+  assert.equal(slot.def.flashlightCount, 1);
   assert.equal(p.toggleTacticalRail(), false);
   assert.equal(p.toggleTacticalRail(), true);
+
+  // Quad-Rail 4x "Portable Sun" Flashlight Array blinds enemy bots in cone up to 34m!
+  assert.equal(p.buyOrEquipUpgrade('grip', 'quad_sun_flashlights', 'm4a1', 'warehouse').ok, true);
+  const sunDef = p.buildCustomizedWeaponDef(WEAPON_DEFS.m4a1, true, 'm4a1');
+  assert.equal(sunDef.hasFlashlight, true);
+  assert.equal(sunDef.flashlightCount, 4);
+  assert.ok(sunDef.flashlightIntensity >= 20, 'Quad Sun should output blazing spotlight intensity');
+  assert.ok(sunDef.flashlightBlindMult >= 3.5, 'Quad Sun should severely blind enemy bots');
+
+  p.team = 'US';
+  const botInFront = { team: 'RU', dead: false, pos: { x: 0, y: 0.5, z: -18 }, suppressionLevel: 0 };
+  const botBehind = { team: 'RU', dead: false, pos: { x: 0, y: 0.5, z: 12 }, suppressionLevel: 0 };
+  const friendlyInFront = { team: 'US', dead: false, pos: { x: 0, y: 0.5, z: -10 }, suppressionLevel: 0 };
+  p.botManager = { bots: [botInFront, botBehind, friendlyInFront] };
+  const blinded = p.applyFlashlightBlindingToBots(
+    { x: 0, y: 2, z: 0 },
+    { x: 0, y: 0, z: -1 },
+    sunDef,
+    10000
+  );
+  assert.equal(blinded, 1, 'only enemy bot inside forward cone should be blinded');
+  assert.equal(botInFront._flashlightBlindMult, sunDef.flashlightBlindMult);
+  assert.ok(botInFront._flashlightBlindedUntil > 10000);
+  assert.equal(botBehind._flashlightBlindedUntil, undefined);
+  assert.equal(friendlyInFront._flashlightBlindedUntil, undefined);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

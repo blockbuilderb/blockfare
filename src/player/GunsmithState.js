@@ -8,11 +8,11 @@ import {
   CASE_GUN_POOL,
   GOLD_SPECIAL_POOL,
   createWeaponViewModel
-} from '../weapons.js?v=175';
-import { sound } from '../audio.js?v=175';
-import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=175';
-import { events } from '../events.js?v=175';
-import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=175';
+} from '../weapons.js?v=176';
+import { sound } from '../audio.js?v=176';
+import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=176';
+import { events } from '../events.js?v=176';
+import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=176';
 
 const DEFAULT_WEAPON_ATTACHMENTS = {
   muzzle: 'stock',
@@ -2947,6 +2947,12 @@ export const GunsmithMethods = {
     const finalHasLaser = Boolean(baseDef.hasLaser || (grip && grip.hasLaser));
     const finalLaserColor = (grip && grip.laserColor) || baseDef.laserColor || 0xff2a2a;
     const finalHasFlashlight = Boolean(baseDef.hasFlashlight || (grip && grip.hasFlashlight));
+    const finalFlashlightCount = finalHasFlashlight ? (grip && grip.flashlightCount) || baseDef.flashlightCount || 1 : 0;
+    const finalFlashlightIntensity = finalHasFlashlight ? (grip && grip.flashlightIntensity) || baseDef.flashlightIntensity || 5.2 : 0;
+    const finalFlashlightDistance = finalHasFlashlight ? (grip && grip.flashlightDistance) || baseDef.flashlightDistance || 72 : 0;
+    const finalFlashlightAngle = finalHasFlashlight ? (grip && grip.flashlightAngle) || baseDef.flashlightAngle || 0.66 : 0;
+    const finalFlashlightBlindRange = finalHasFlashlight ? (grip && grip.flashlightBlindRange) || baseDef.flashlightBlindRange || 16 : 0;
+    const finalFlashlightBlindMult = finalHasFlashlight ? (grip && grip.flashlightBlindMult) || baseDef.flashlightBlindMult || 1.65 : 1.0;
     const finalHasUgLauncher = Boolean(baseDef.hasUgLauncher || (grip && grip.hasUgLauncher));
     const finalUglMaxRounds = finalHasUgLauncher
       ? (grip && grip.uglMaxRounds) || baseDef.uglMaxRounds || 3
@@ -3013,6 +3019,12 @@ export const GunsmithMethods = {
       hasLaser: finalHasLaser,
       laserColor: finalLaserColor,
       hasFlashlight: finalHasFlashlight,
+      flashlightCount: finalFlashlightCount,
+      flashlightIntensity: finalFlashlightIntensity,
+      flashlightDistance: finalFlashlightDistance,
+      flashlightAngle: finalFlashlightAngle,
+      flashlightBlindRange: finalFlashlightBlindRange,
+      flashlightBlindMult: finalFlashlightBlindMult,
       hasUgLauncher: finalHasUgLauncher,
       uglMaxRounds: finalUglMaxRounds,
       voxelDamage: Math.max(

@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=175';
+import { sound } from '../audio.js?v=176';
 import {
   DEV_OPTIONS,
   PLAYER,
@@ -9,22 +9,22 @@ import {
   DEPLOYABLES,
   getAllowedRoleIds,
   resolveRoleForEra
-} from '../config.js?v=175';
-import { events } from '../events.js?v=175';
+} from '../config.js?v=176';
+import { events } from '../events.js?v=176';
 import {
   WEAPON_DEFS,
   ATTACHMENT_CATALOG,
   createWeaponViewModel,
   getWeaponHipOffsetX
-} from '../weapons.js?v=175';
-import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=175';
+} from '../weapons.js?v=176';
+import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=176';
 import {
   evaluateMarksmanShot,
   computeBallisticSolution,
   syncActiveMarksmanTitle,
   saveMarksmanProfile,
   loadMarksmanProfile
-} from './MarksmanSystem.js?v=175';
+} from './MarksmanSystem.js?v=176';
 
 function markShared(asset) {
   if (asset) {
@@ -50,6 +50,17 @@ const _ubglGrenadeMat = markShared(
   new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.35, metalness: 0.65 })
 );
 const _laserDotGeo = markShared(new THREE.SphereGeometry(0.055, 8, 8));
+const _quadSunBeamGeo = markShared(new THREE.ConeGeometry(2.6, 18, 12, 1, true));
+const _quadSunBeamMat = markShared(
+  new THREE.MeshBasicMaterial({
+    color: 0xfff8e0,
+    transparent: true,
+    opacity: 0.13,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide
+  })
+);
 const _railQuat = new THREE.Quaternion();
 const _railOrigin = new THREE.Vector3();
 const _railDir = new THREE.Vector3();
@@ -3980,9 +3991,14 @@ export const CombatMethods = {
     }
     this.tacticalRailEnabled = !this.tacticalRailEnabled;
     sound.playRadioBeep?.(this.tacticalRailEnabled);
+    const isQuadSun = (def.flashlightCount || 1) >= 4;
     const label = def.hasFlashlight
       ? this.tacticalRailEnabled
-        ? '🔦 TACTICAL FLASHLIGHT: ON [SHIFT+L]'
+        ? isQuadSun
+          ? '☀️ 4× QUAD SUN FLASHLIGHTS: ON [SHIFT+L] (BLINDING BEAM!)'
+          : '🔦 TACTICAL FLASHLIGHT: ON [SHIFT+L]'
+        : isQuadSun
+        ? '🌑 4× QUAD SUN FLASHLIGHTS: OFF [SHIFT+L]'
         : '🔦 TACTICAL FLASHLIGHT: OFF [SHIFT+L]'
       : this.tacticalRailEnabled
       ? '🔴 TACTICAL LASER BEAM: ON [SHIFT+L]'
@@ -4123,22 +4139,83 @@ export const CombatMethods = {
     }
 
     if (showFlashlight) {
+      const flIntensity = def.flashlightIntensity || 5.2;
+      const flDistance = def.flashlightDistance || 72;
+      const flAngle = def.flashlightAngle || Math.PI * 0.21;
+      const isQuadSun = (def.flashlightCount || 1) >= 4;
       if (!this._tacticalFlashlight) {
-        this._tacticalFlashlight = new THREE.SpotLight(0xfff4dc, 5.2, 72, Math.PI * 0.21, 0.58, 1.15);
+        this._tacticalFlashlight = new THREE.SpotLight(0xfff6e2, flIntensity, flDistance, flAngle, 0.58, 1.1);
         this._tacticalFlashlightTarget = new THREE.Object3D();
         this.scene.add(this._tacticalFlashlight);
         this.scene.add(this._tacticalFlashlightTarget);
         this._tacticalFlashlight.target = this._tacticalFlashlightTarget;
       }
+      this._tacticalFlashlight.intensity = flIntensity;
+      this._tacticalFlashlight.distance = flDistance;
+      this._tacticalFlashlight.angle = flAngle;
       this.camera.getWorldPosition(_railOrigin);
       this.camera.getWorldQuaternion(_railQuat);
       _railDir.set(0, 0, -1).applyQuaternion(_railQuat).normalize();
       this._tacticalFlashlight.position.copy(_railOrigin);
       this._tacticalFlashlightTarget.position.copy(_railOrigin).addScaledVector(_railDir, 30);
       this._tacticalFlashlight.visible = true;
-    } else if (this._tacticalFlashlight) {
-      this._tacticalFlashlight.visible = false;
+
+      if (isQuadSun) {
+        if (!this._quadSunBeamMesh) {
+          this._quadSunBeamMesh = new THREE.Mesh(_quadSunBeamGeo, _quadSunBeamMat);
+          this._quadSunBeamMesh.frustumCulled = false;
+          this.scene.add(this._quadSunBeamMesh);
+        }
+        // Position cone starting just ahead of the barrel pointing forward
+        this._quadSunBeamMesh.position.copy(_railOrigin).addScaledVector(_railDir, 9.6);
+        this._quadSunBeamMesh.quaternion.copy(_railQuat);
+        this._quadSunBeamMesh.rotateX(Math.PI * 0.5);
+        this._quadSunBeamMesh.visible = true;
+      } else if (this._quadSunBeamMesh) {
+        this._quadSunBeamMesh.visible = false;
+      }
+
+      // Dazzle / blind enemy bots staring into the flashlight cone (throttled every ~120ms)
+      const nowMs = Date.now();
+      if (!this._lastFlashlightBlindMs || nowMs - this._lastFlashlightBlindMs >= 120) {
+        this._lastFlashlightBlindMs = nowMs;
+        this.applyFlashlightBlindingToBots(_railOrigin, _railDir, def, nowMs);
+      }
+    } else {
+      if (this._tacticalFlashlight) this._tacticalFlashlight.visible = false;
+      if (this._quadSunBeamMesh) this._quadSunBeamMesh.visible = false;
     }
+  },
+
+  applyFlashlightBlindingToBots(origin, fwdDir, def, nowMs = Date.now()) {
+    const bots = this.botManager?.bots;
+    if (!bots || !bots.length || !def?.hasFlashlight) return 0;
+    const maxRange = def.flashlightBlindRange || 16;
+    const maxRangeSq = maxRange * maxRange;
+    const blindMult = def.flashlightBlindMult || 1.65;
+    const isQuadSun = (def.flashlightCount || 1) >= 4;
+    const minCos = isQuadSun ? 0.78 : 0.88;
+    let blindedCount = 0;
+
+    for (let i = 0; i < bots.length; i++) {
+      const b = bots[i];
+      if (!b || b.dead || b.downed || b.team === this.team || !b.pos) continue;
+      const dx = b.pos.x - origin.x;
+      const dy = (b.pos.y + 1.45) - origin.y;
+      const dz = b.pos.z - origin.z;
+      const distSq = dx * dx + dy * dy + dz * dz;
+      if (distSq < 0.25 || distSq > maxRangeSq) continue;
+      const dist = Math.sqrt(distSq);
+      const dot = (dx * fwdDir.x + dy * fwdDir.y + dz * fwdDir.z) / dist;
+      if (dot < minCos) continue;
+      b._flashlightBlindedUntil = nowMs + (isQuadSun ? 750 : 320);
+      b._flashlightBlindMult = blindMult;
+      if (isQuadSun) {
+        b.suppressionLevel = Math.min(1.0, Math.max(b.suppressionLevel || 0, 0.55));
+      }
+      blindedCount++;
+    }
+    return blindedCount;
   },
 
   throwC4() {
