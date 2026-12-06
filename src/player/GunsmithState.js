@@ -8,17 +8,18 @@ import {
   CASE_GUN_POOL,
   GOLD_SPECIAL_POOL,
   createWeaponViewModel
-} from '../weapons.js?v=173';
-import { sound } from '../audio.js?v=173';
-import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=173';
-import { events } from '../events.js?v=173';
-import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=173';
+} from '../weapons.js?v=174';
+import { sound } from '../audio.js?v=174';
+import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=174';
+import { events } from '../events.js?v=174';
+import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=174';
 
 const DEFAULT_WEAPON_ATTACHMENTS = {
   muzzle: 'stock',
   magazine: 'std_mag',
   optic: 'factory',
   grip: 'std_grip',
+  buttstock: 'std_buttstock',
   ammoType: 'fmj'
 };
 
@@ -2823,15 +2824,19 @@ export const GunsmithMethods = {
         ? Math.min(ammo.subsonicCap, Math.round(baseVel * velMult))
         : Math.round(baseVel * velMult);
 
+    const buttstock = this.getEquippedItem('buttstock', weaponId);
     const recoilMult =
       (muzzle ? muzzle.recoilMult : 1.0) *
       (grip ? grip.recoilMult : 1.0) *
+      (buttstock && buttstock.recoilMult ? buttstock.recoilMult : 1.0) *
       (ammo && ammo.recoilMult ? ammo.recoilMult : 1.0) *
       classRecoilMult;
     const muzzleSpreadMult = muzzle && muzzle.spreadMult ? muzzle.spreadMult : 1.0;
     const gripSpreadMult = grip ? grip.spreadMult : 1.0;
+    const stockSpreadMult = buttstock && buttstock.spreadMult ? buttstock.spreadMult : 1.0;
     const spreadMult =
       gripSpreadMult *
+      stockSpreadMult *
       (ammo && ammo.spreadMult ? ammo.spreadMult : 1.0) *
       muzzleSpreadMult;
     const rpmMult = grip ? grip.rpmMult : 1.0;
@@ -2894,6 +2899,7 @@ export const GunsmithMethods = {
     if (mag && mag.id !== 'std_mag') tags.push(mag.shortName);
     if (useCustomOptic) tags.push(optic.shortName);
     if (grip && grip.id !== 'std_grip') tags.push(grip.shortName);
+    if (buttstock && buttstock.id !== 'std_buttstock') tags.push(buttstock.shortName);
     if (activeShellSpec && activeShellSpec.id !== 'buckshot_00') {
       tags.push(activeShellSpec.shortName);
     } else if (ammo && ammo.id !== 'fmj') {
@@ -2947,6 +2953,9 @@ export const GunsmithMethods = {
 
     return {
       ...baseDef,
+      stockAdsSpeedMult: buttstock?.adsSpeedMult || 1.0,
+      stockMoveSpeedMult: buttstock?.moveSpeedMult || 1.0,
+      stockSwayMult: buttstock?.swayMult || 1.0,
       auto: forceSemiOrBolt ? false : Boolean(baseDef.auto),
       name:
         activeSkinFinish === 'pure_gold'

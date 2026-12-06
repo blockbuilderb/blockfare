@@ -511,6 +511,80 @@ export const ATTACHMENT_CATALOG = {
       desc: 'Mounts a Ballistic Computer LRF + ◆1688 Laser Designator on ANY scope: live drop pipper + press [F] to paint moving armor for [J] Laser Airstrikes & friendly Pilots!'
     }
   ],
+  buttstock: [
+    {
+      id: 'std_buttstock',
+      name: 'FACTORY POLYMER BUTTSTOCK',
+      shortName: 'STD STOCK',
+      price: 0,
+      recoilMult: 1.0,
+      spreadMult: 1.0,
+      adsSpeedMult: 1.0,
+      moveSpeedMult: 1.0,
+      swayMult: 1.0,
+      desc: 'Standard military factory buttstock with balanced recoil control and handling.'
+    },
+    {
+      id: 'no_stock',
+      name: 'COLLAPSED / NO STOCK (CQB)',
+      shortName: 'NO STOCK',
+      price: 650,
+      recoilMult: 1.28,
+      spreadMult: 1.16,
+      adsSpeedMult: 1.24,
+      moveSpeedMult: 1.08,
+      swayMult: 1.22,
+      desc: 'CQB rush build: +24% ADS speed & +8% mobility, but +28% recoil kick & +22% aim sway!'
+    },
+    {
+      id: 'skeleton_stock',
+      name: 'MAGPUL CTR / SKELETON FOLDING STOCK',
+      shortName: 'SKELETON CTR',
+      price: 950,
+      recoilMult: 0.92,
+      spreadMult: 0.94,
+      adsSpeedMult: 1.14,
+      moveSpeedMult: 1.04,
+      swayMult: 0.94,
+      desc: 'Lightweight ergonomic stock: +14% ADS speed, +4% mobility & -8% recoil.'
+    },
+    {
+      id: 'sopmod_stock',
+      name: 'B5 SOPMOD ENHANCED CARBINE STOCK',
+      shortName: 'B5 SOPMOD',
+      price: 1250,
+      recoilMult: 0.82,
+      spreadMult: 0.86,
+      adsSpeedMult: 0.95,
+      moveSpeedMult: 0.99,
+      swayMult: 0.82,
+      desc: 'Balanced cheek-weld stock: -18% recoil, -14% spread & -18% aim sway (-5% ADS speed).'
+    },
+    {
+      id: 'zenit_pt3',
+      name: 'ZENITCO PT-3 TACTICAL LOCKING STOCK',
+      shortName: 'ZENITCO PT-3',
+      price: 1650,
+      recoilMult: 0.74,
+      spreadMult: 0.84,
+      adsSpeedMult: 0.90,
+      moveSpeedMult: 0.97,
+      swayMult: 0.76,
+      desc: 'Tarkov heavy recoil-control meta: -26% recoil & -24% sway, trading -10% ADS speed.'
+    },
+    {
+      id: 'prs_precision',
+      name: 'MAGPUL PRS GEN3 PRECISION STOCK',
+      shortName: 'PRS GEN3',
+      price: 2100,
+      recoilMult: 0.78,
+      spreadMult: 0.76,
+      adsSpeedMult: 0.84,
+      moveSpeedMult: 0.95,
+      swayMult: 0.58,
+      desc: 'Precision marksman stock: -42% scope breathing sway, -24% spread & -22% recoil (-16% ADS speed).'
+    }
+  ],
   ammoType: [
     {
       id: 'fmj',

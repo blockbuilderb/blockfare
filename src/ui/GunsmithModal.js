@@ -10,18 +10,18 @@ import {
   CASE_GOLD_CHANCE,
   CASE_GUN_POOL,
   GOLD_SPECIAL_POOL
-} from '../weapons.js?v=173';
-import { CLASS_META, WEAPON_GRID_SIZES, buildWeaponSvg, buildGearSvg } from '../assets/gunsmith-svg.js?v=173';
-import { FIELD_REQUISITIONS, VEHICLE_UPGRADE_CATALOG } from '../player/GunsmithState.js?v=173';
-import { B2_COLOR_PRESETS } from '../models/vehicle-model.js?v=173';
-import { AIRCRAFT_SPEED_RESEARCH } from '../assets/vehicle-defs.js?v=173';
-import { getAllowedRoleIds, resolveRoleForEra, ECONOMY, VEHICLE_STATS } from '../config.js?v=173';
-import { sound } from '../audio.js?v=173';
+} from '../weapons.js?v=174';
+import { CLASS_META, WEAPON_GRID_SIZES, buildWeaponSvg, buildGearSvg } from '../assets/gunsmith-svg.js?v=174';
+import { FIELD_REQUISITIONS, VEHICLE_UPGRADE_CATALOG } from '../player/GunsmithState.js?v=174';
+import { B2_COLOR_PRESETS } from '../models/vehicle-model.js?v=174';
+import { AIRCRAFT_SPEED_RESEARCH } from '../assets/vehicle-defs.js?v=174';
+import { getAllowedRoleIds, resolveRoleForEra, ECONOMY, VEHICLE_STATS } from '../config.js?v=174';
+import { sound } from '../audio.js?v=174';
 import {
   ARMORY_CASE_STATES,
   ARMORY_CASE_EVENTS,
   createArmoryCaseRouletteFSM
-} from '../core/StateMachines.js?v=173';
+} from '../core/StateMachines.js?v=174';
 
 export const GunsmithModal = {
   formatCashAmount(val) {
@@ -1409,6 +1409,7 @@ export const GunsmithModal = {
         { key: 'optic', short: '🔭 OPTIC', items: ATTACHMENT_CATALOG.optic || [] },
         { key: 'muzzle', short: '🔇 MUZZLE', items: ATTACHMENT_CATALOG.muzzle || [] },
         { key: 'grip', short: '🔦 UNDERBARREL', items: ATTACHMENT_CATALOG.grip || [] },
+        { key: 'buttstock', short: '📐 STOCK', items: ATTACHMENT_CATALOG.buttstock || [] },
         { key: 'magazine', short: '▱ MAGAZINE', items: ATTACHMENT_CATALOG.magazine || [] },
         { key: 'ammoType', short: '🐚 AMMO / LOAD', items: ATTACHMENT_CATALOG.ammoType || [] }
       ];
@@ -1419,7 +1420,14 @@ export const GunsmithModal = {
           const isSel = curHp === cat.key;
           const eqItem =
             (cat.items || []).find(
-              (i) => i.id === (wepAttMap[cat.key] || (cat.key === 'optic' ? 'factory' : 'stock'))
+              (i) =>
+                i.id ===
+                (wepAttMap[cat.key] ||
+                  (cat.key === 'optic'
+                    ? 'factory'
+                    : cat.key === 'buttstock'
+                    ? 'std_buttstock'
+                    : 'stock'))
             ) || cat.items[0];
           return `
             <button type="button" class="abi-hardpoint-btn gs-hardpoint-filter ${
