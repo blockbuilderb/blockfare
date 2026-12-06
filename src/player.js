@@ -1,6 +1,6 @@
-export { PlayerController } from './player/PlayerController.js?v=164';
-export { GunsmithMethods } from './player/GunsmithState.js?v=164';
-export { FortificationMethods } from './player/FortificationBuilder.js?v=164';
-export { CommanderMethods } from './player/CommanderAbilities.js?v=164';
-export { VehicleControlMethods } from './player/VehicleControl.js?v=164';
-export { CombatMethods } from './player/PlayerCombat.js?v=164';
+export { PlayerController } from './player/PlayerController.js?v=165';
+export { GunsmithMethods } from './player/GunsmithState.js?v=165';
+export { FortificationMethods } from './player/FortificationBuilder.js?v=165';
+export { CommanderMethods } from './player/CommanderAbilities.js?v=165';
+export { VehicleControlMethods } from './player/VehicleControl.js?v=165';
+export { CombatMethods } from './player/PlayerCombat.js?v=165';

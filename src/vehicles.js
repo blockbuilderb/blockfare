@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=164';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=164';
+import { sound } from './audio.js?v=165';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=165';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=164';
+} from './assets/vehicle-defs.js?v=165';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=164';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=164';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=164';
-import { events, makeEventBridge } from './events.js?v=164';
+} from './models/vehicle-model.js?v=165';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=165';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=165';
+import { events, makeEventBridge } from './events.js?v=165';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=164';
+} from './core/StateMachines.js?v=165';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -228,6 +228,7 @@ export function classifyWeaponBallistics(weaponName = '') {
       w.includes('BOULDER') ||
       w.includes('DYNAMITE') ||
       w.includes('T-REX') ||
+      w.includes('RAM CRUSH') ||
       w.includes('MISSILE') ||
       w.includes('STINGER') ||
       w.includes('IGLA') ||
@@ -7522,6 +7523,9 @@ export class VehicleManager {
       }
     }
 
+    // Solid Mass-Aware 2D OBB Vehicle-vs-Vehicle Collision & Ramming Solver (Zero Ghosting!)
+    this.resolveGroundVehicleCollisions(dt, player);
+
     // Fast O(36) 3D Frustum & Fog-Horizon Visibility Culling across all multi-part vehicles & parked HQ aircraft!
     if (hasVehFrustum || player) {
       for (let vi = 0; vi < this.vehicles.length; vi++) {
@@ -7581,6 +7585,195 @@ export class VehicleManager {
         player.yaw || 0
       );
     }
+  }
+
+  /**
+   * Returns physical collision footprint (half-width, half-length, broad-phase radius) & mass (metric tons)
+   * for solid 2D OBB Vehicle-vs-Vehicle collision & ramming physics.
+   */
+  getVehicleCollisionProfile(v) {
+    const t = v.type;
+    if (t === 'tank') return { mass: 65, hw: 2.05, hl: 3.95, rad: 4.55 };
+    if (t === 'apc' || t === 'aa') return { mass: 20, hw: 1.65, hl: 3.55, rad: 4.0 };
+    if (t === 'truck_transport') return { mass: 12, hw: 1.55, hl: 3.85, rad: 4.2 };
+    if (t === 'humvee') return { mass: 3.8, hw: 1.35, hl: 2.65, rad: 3.05 };
+    if (t === 'trex_mount') return { mass: 9.0, hw: 1.45, hl: 3.2, rad: 3.6 };
+    if (t === 'atv') return { mass: 0.6, hw: 0.85, hl: 1.3, rad: 1.6 };
+    if (t === 'bike') return { mass: 0.35, hw: 0.58, hl: 1.18, rad: 1.35 };
+    if (t === 'warhorse' || t === 'raptor_mount') return { mass: 0.75, hw: 0.72, hl: 1.45, rad: 1.65 };
+    return { mass: 3.0, hw: 1.25, hl: 2.35, rad: 2.75 };
+  }
+
+  /**
+   * Solid Mass-Aware 2D OBB (Separating Axis Theorem) Vehicle-vs-Vehicle Collision & Ramming Solver:
+   * - Prevents any ground vehicle (enemy jeep, truck, APC, tank, bike) from ever ghosting through another hull.
+   * - Separates overlapping vehicles inversely proportional to mass (65t Tank barely budges while 3.8t Jeep is pushed cleanly aside).
+   * - Applies realistic closing-velocity damping/bounce, metallic impact sparks, camera shake, and high-speed heavy-vs-light ram damage!
+   */
+  resolveGroundVehicleCollisions(dt, player) {
+    const list = this.vehicles;
+    if (!Array.isArray(list) || list.length < 2) return 0;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    let collisionsResolved = 0;
+
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (!a || a.dead || a.isAircraft || a.isEmplacement || a.type === 'trebuchet') continue;
+      const pA = this.getVehicleCollisionProfile(a);
+      const aYaw = a.yaw || 0;
+      const aFwdX = -Math.sin(aYaw);
+      const aFwdZ = -Math.cos(aYaw);
+      const aRightX = Math.cos(aYaw);
+      const aRightZ = -Math.sin(aYaw);
+
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j];
+        if (!b || b.dead || b.isAircraft || b.isEmplacement || b.type === 'trebuchet') continue;
+        if (Math.abs((a.pos.y || 0) - (b.pos.y || 0)) > 3.2) continue;
+
+        const pB = this.getVehicleCollisionProfile(b);
+        const dx = b.pos.x - a.pos.x;
+        const dz = b.pos.z - a.pos.z;
+        const maxRad = pA.rad + pB.rad;
+        if (dx * dx + dz * dz > maxRad * maxRad) continue;
+
+        const bYaw = b.yaw || 0;
+        const bFwdX = -Math.sin(bYaw);
+        const bFwdZ = -Math.cos(bYaw);
+        const bRightX = Math.cos(bYaw);
+        const bRightZ = -Math.sin(bYaw);
+
+        // 4-axis 2D OBB Separating Axis Theorem (zero allocations)
+        let minOverlap = Infinity;
+        let sepNx = 1;
+        let sepNz = 0;
+        let separated = false;
+
+        for (let axisIdx = 0; axisIdx < 4; axisIdx++) {
+          const ax = axisIdx === 0 ? aRightX : axisIdx === 1 ? aFwdX : axisIdx === 2 ? bRightX : bFwdX;
+          const az = axisIdx === 0 ? aRightZ : axisIdx === 1 ? aFwdZ : axisIdx === 2 ? bRightZ : bFwdZ;
+          const projCenter = dx * ax + dz * az;
+          const extA =
+            pA.hw * Math.abs(aRightX * ax + aRightZ * az) +
+            pA.hl * Math.abs(aFwdX * ax + aFwdZ * az);
+          const extB =
+            pB.hw * Math.abs(bRightX * ax + bRightZ * az) +
+            pB.hl * Math.abs(bFwdX * ax + bFwdZ * az);
+          const overlap = extA + extB - Math.abs(projCenter);
+          if (overlap <= 0) {
+            separated = true;
+            break;
+          }
+          if (overlap < minOverlap) {
+            minOverlap = overlap;
+            const sign = projCenter >= 0 ? 1 : -1;
+            sepNx = ax * sign;
+            sepNz = az * sign;
+          }
+        }
+        if (separated || !Number.isFinite(minOverlap) || minOverlap <= 0.001) continue;
+
+        collisionsResolved++;
+        const invA = 1 / pA.mass;
+        const invB = 1 / pB.mass;
+        const invSum = invA + invB;
+        const pushA = minOverlap * (invA / invSum);
+        const pushB = minOverlap * (invB / invSum);
+
+        a.pos.x -= sepNx * pushA;
+        a.pos.z -= sepNz * pushA;
+        b.pos.x += sepNx * pushB;
+        b.pos.z += sepNz * pushB;
+
+        if (this.world && typeof this.world.getGroundHeightAt === 'function') {
+          if (!a._motoAirborne) a.pos.y = this.world.getGroundHeightAt(a.pos.x, a.pos.z);
+          if (!b._motoAirborne) b.pos.y = this.world.getGroundHeightAt(b.pos.x, b.pos.z);
+        }
+        if (a.mesh) a.mesh.position.copy(a.pos);
+        if (b.mesh) b.mesh.position.copy(b.pos);
+
+        // Relative closing speed along separation normal (from A -> B)
+        const vAx = aFwdX * (a.forwardSpeed || 0);
+        const vAz = aFwdZ * (a.forwardSpeed || 0);
+        const vBx = bFwdX * (b.forwardSpeed || 0);
+        const vBz = bFwdZ * (b.forwardSpeed || 0);
+        const relClosing = (vAx - vBx) * sepNx + (vAz - vBz) * sepNz;
+
+        if (relClosing > 0.35) {
+          const restitution = 0.18;
+          const jImp = ((1 + restitution) * relClosing) / invSum;
+          const dvA = jImp * invA;
+          const dvB = jImp * invB;
+          const dotAFwd = aFwdX * sepNx + aFwdZ * sepNz;
+          const dotBFwd = bFwdX * sepNx + bFwdZ * sepNz;
+          a.forwardSpeed = (a.forwardSpeed || 0) - dvA * dotAFwd;
+          b.forwardSpeed = (b.forwardSpeed || 0) + dvB * dotBFwd;
+
+          // AI unstuck reverse nudge when an AI car hits a heavier vehicle head-on
+          if (a.npcDriver && !a.driver && pB.mass >= pA.mass) {
+            a._aiStuckReverseTimer = Math.max(a._aiStuckReverseTimer || 0, 1.3);
+          }
+          if (b.npcDriver && !b.driver && pA.mass >= pB.mass) {
+            b._aiStuckReverseTimer = Math.max(b._aiStuckReverseTimer || 0, 1.3);
+          }
+
+          // High-speed impact feedback (sparks, shake, and heavy-vs-light hostile ram/crush damage!)
+          if (relClosing >= 5.0) {
+            const pairCooldownOk =
+              !a._lastVehImpactMs ||
+              nowMs - a._lastVehImpactMs > 450 ||
+              !b._lastVehImpactMs ||
+              nowMs - b._lastVehImpactMs > 450;
+            if (pairCooldownOk) {
+              a._lastVehImpactMs = nowMs;
+              b._lastVehImpactMs = nowMs;
+              const midX = (a.pos.x + b.pos.x) * 0.5;
+              const midY = Math.max(a.pos.y, b.pos.y) + 1.1;
+              const midZ = (a.pos.z + b.pos.z) * 0.5;
+              this.world?.spawnDebris?.(tmpVec3(midX, midY, midZ), COLOR_ERA_SPARK, 6);
+              if (player && (a.driver === player || b.driver === player)) {
+                player.addShake?.(Math.min(0.45, relClosing * 0.028));
+                sound.playShieldBlock?.(0, 0);
+              }
+
+              // Hostile heavy armor crushing light vehicle (e.g., 65t Tank slamming a 3.8t enemy Jeep/Bike/Truck!)
+              if (a.team !== b.team && relClosing >= 6.5) {
+                const ratioAB = pA.mass / pB.mass;
+                const ratioBA = pB.mass / pA.mass;
+                if (ratioAB >= 2.8) {
+                  const ramDmg = Math.min(480, Math.round(relClosing * 20));
+                  const atkName = a.driver === player ? player.name || 'PLAYER' : a.npcDriver?.name || a.name;
+                  this.damageVehicle(
+                    b,
+                    ramDmg,
+                    atkName,
+                    a.team,
+                    'HEAVY ARMOR RAM CRUSH',
+                    player?.onKillEvent || null,
+                    a.driver === player ? player.onAwardXp : null,
+                    a.pos
+                  );
+                } else if (ratioBA >= 2.8) {
+                  const ramDmg = Math.min(480, Math.round(relClosing * 20));
+                  const atkName = b.driver === player ? player.name || 'PLAYER' : b.npcDriver?.name || b.name;
+                  this.damageVehicle(
+                    a,
+                    ramDmg,
+                    atkName,
+                    b.team,
+                    'HEAVY ARMOR RAM CRUSH',
+                    player?.onKillEvent || null,
+                    b.driver === player ? player.onAwardXp : null,
+                    b.pos
+                  );
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    return collisionsResolved;
   }
 
   /**
@@ -7644,7 +7837,13 @@ export class VehicleManager {
         v.driver === player && player && player.friendlyFireEnabled
       );
       const testBotRoadkill = (bot) => {
-        if (bot.dead || bot.drivingVehicle || (bot.team === v.team && !allowFriendlyRoadkill)) {
+        if (
+          bot.dead ||
+          bot.drivingVehicle ||
+          bot.ridingVehicle ||
+          bot.parachuting ||
+          (bot.team === v.team && !allowFriendlyRoadkill)
+        ) {
           return;
         }
         if (bot._lastTrampleHitMs && nowMs - bot._lastTrampleHitMs < 480) {

@@ -1,15 +1,15 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { NetworkManager } from '../src/network.js?v=164';
+import { NetworkManager } from '../src/network.js?v=165';
 import { BattleRoomCore } from '../cloudflare-relay/src/room-core.js';
-import { getFactionLabel } from '../src/config.js?v=164';
-import { Scoreboard } from '../src/ui/Scoreboard.js?v=164';
-import { VictoryScreen } from '../src/ui/VictoryScreen.js?v=164';
-import { DeployScreen } from '../src/ui/DeployScreen.js?v=164';
-import { HudRenderer } from '../src/ui/HudRenderer.js?v=164';
-import { CommandPanel } from '../src/ui/CommandPanel.js?v=164';
-import { MinimapRenderer } from '../src/ui/MinimapRenderer.js?v=164';
+import { getFactionLabel } from '../src/config.js?v=165';
+import { Scoreboard } from '../src/ui/Scoreboard.js?v=165';
+import { VictoryScreen } from '../src/ui/VictoryScreen.js?v=165';
+import { DeployScreen } from '../src/ui/DeployScreen.js?v=165';
+import { HudRenderer } from '../src/ui/HudRenderer.js?v=165';
+import { CommandPanel } from '../src/ui/CommandPanel.js?v=165';
+import { MinimapRenderer } from '../src/ui/MinimapRenderer.js?v=165';
 
 function createFakeEl() {
   const classes = new Set();

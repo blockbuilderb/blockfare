@@ -1,9 +1,9 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=164';
-import { BOT } from '../config.js?v=164';
-import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=164';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=164';
-import { events } from '../events.js?v=164';
+import { sound } from '../audio.js?v=165';
+import { BOT } from '../config.js?v=165';
+import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=165';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=165';
+import { events } from '../events.js?v=165';
 
 const BACKBLAST_COLOR = new THREE.Color(0x95a5a6);
 
@@ -1147,14 +1147,14 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
     const behindCosSq = playerInAircraft ? 0.52 : 0.16;
     let offFrustum =
       hasCam3D &&
-      distSqCam > (playerInAircraft ? 45 * 45 : 22 * 22) &&
+      distSqCam > (playerInAircraft ? 48 * 48 : 38 * 38) &&
       dot3DUnnorm < 0 &&
       dot3DUnnorm * dot3DUnnorm > behindCosSq * distSqCam;
     if (
       !offFrustum &&
       hasCamFrustum &&
       (!playerInAircraft || inPassengerHeliRide) &&
-      distSqCam > (inPassengerHeliRide ? 55 * 55 : 24 * 24)
+      distSqCam > (inPassengerHeliRide ? 58 * 58 : 38 * 38)
     ) {
       this._botCullSphere.center.set(bot.pos.x, bot.pos.y + 1.0, bot.pos.z);
       this._botCullSphere.radius = inPassengerHeliRide ? 12.0 : 4.8;
