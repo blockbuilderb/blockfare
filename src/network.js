@@ -1,18 +1,18 @@
 import * as THREE from '../vendor/three.module.js';
-import { createSoldierMesh, updateSoldierEquippedWeapon } from './bots.js?v=167';
+import { createSoldierMesh, updateSoldierEquippedWeapon } from './bots.js?v=168';
 import {
   sanitizeSoldierAppearance,
   getAppearanceSignature
-} from './assets/soldier-cosmetics.js?v=167';
-import { sound } from './audio.js?v=167';
-import { NETWORK } from './config.js?v=167';
-import { events, makeEventBridge } from './events.js?v=167';
+} from './assets/soldier-cosmetics.js?v=168';
+import { sound } from './audio.js?v=168';
+import { NETWORK } from './config.js?v=168';
+import { events, makeEventBridge } from './events.js?v=168';
 import {
   NETWORK_TRANSPORT_EVENTS,
   createNetworkTransportFSM
-} from './core/StateMachines.js?v=167';
-import { WebRtcTransport } from './network/WebRtcTransport.js?v=167';
-import { syncMotoWheeliePose } from './models/vehicle-model.js?v=167';
+} from './core/StateMachines.js?v=168';
+import { WebRtcTransport } from './network/WebRtcTransport.js?v=168';
+import { syncMotoWheeliePose } from './models/vehicle-model.js?v=168';
 
 function safeStorageGet(key) {
   try {

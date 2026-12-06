@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=167';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=167';
-import { sound } from '../audio.js?v=167';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=168';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=168';
+import { sound } from '../audio.js?v=168';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -1308,6 +1308,7 @@ export const HudRenderer = {
       if (airCockpitHudEl) airCockpitHudEl.classList.add('hidden');
       if (vehOrientPanelEl) vehOrientPanelEl.classList.add('hidden');
       if (this.vehicleVitalsRowEl) this.vehicleVitalsRowEl.classList.add('hidden');
+      this.updateAircraftNoseBoresightPipper?.(null);
       this.crosshairEl.style.opacity = '1';
     } else if (activeVeh) {
       this.vehicleOverlayEl.classList.remove('hidden');
@@ -1365,6 +1366,7 @@ export const HudRenderer = {
       }
 
       this.updateVehicleCenterReticle(activeVeh);
+      this.updateAircraftNoseBoresightPipper(activeVeh);
 
       const vCamMode =
         this.player.vehicleCameraMode || (this.player.thirdPersonVehicle ? 'CHASE_3P' : 'COCKPIT_1P');
@@ -2600,6 +2602,7 @@ export const HudRenderer = {
       if (airCockpitHudEl) airCockpitHudEl.classList.add('hidden');
       if (vehOrientPanelEl) vehOrientPanelEl.classList.add('hidden');
       if (this.vehicleVitalsRowEl) this.vehicleVitalsRowEl.classList.add('hidden');
+      this.updateAircraftNoseBoresightPipper?.(null);
       this.crosshairEl.style.opacity = '1';
     } else if (activeVeh) {
       const activeSlot = activeVeh.activeWeaponSlot || 0;
@@ -6704,6 +6707,78 @@ export const HudRenderer = {
     dEl.style.top = `${Math.round(sy)}px`;
     this._setText(dEl, `◈ 1688 LASER • ${distM}m`);
     this._setDisplay(dEl, 'block');
+  },
+
+  /**
+   * Separate 3D-Projected Physical Aircraft Nose Gun Boresight Pipper (`⊕ NOSE`):
+   * Visually separates the Mouse-Aim Turn Cursor from where the physical nose & fixed guns
+   * (A-10C GAU-8, F-15/F-22 Vulcan, Hydra-70 Rockets) are actually pointing as the airframe lags behind turns!
+   */
+  updateAircraftNoseBoresightPipper(activeVeh) {
+    if (typeof document === 'undefined' || !this.hudEl) return;
+    let pEl = this.el('aircraft-nose-boresight-pipper');
+    const show = Boolean(
+      activeVeh &&
+        activeVeh.isAircraft &&
+        !activeVeh.isHelicopter &&
+        activeVeh.aircraftRole !== 'gunship' &&
+        !this.player?.dead &&
+        this.player?.camera
+    );
+    if (!show) {
+      if (pEl) this._setDisplay(pEl, 'none');
+      return;
+    }
+
+    if (!pEl) {
+      pEl = document.createElement('div');
+      pEl.id = 'aircraft-nose-boresight-pipper';
+      pEl.style.cssText = `
+        position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+        pointer-events: none; z-index: 895;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        font-family: 'Rajdhani', 'Segoe UI', sans-serif;
+      `;
+      pEl.innerHTML = `
+        <svg width="42" height="42" viewBox="0 0 42 42" style="overflow:visible;">
+          <circle cx="21" cy="21" r="10" fill="none" stroke="#ffbe0b" stroke-width="1.8" stroke-dasharray="4 3" opacity="0.95"/>
+          <line x1="21" y1="5" x2="21" y2="14" stroke="#ffbe0b" stroke-width="1.8"/>
+          <line x1="21" y1="28" x2="21" y2="37" stroke="#ffbe0b" stroke-width="1.8"/>
+          <line x1="5" y1="21" x2="14" y2="21" stroke="#ffbe0b" stroke-width="1.8"/>
+          <line x1="28" y1="21" x2="37" y2="21" stroke="#ffbe0b" stroke-width="1.8"/>
+          <circle cx="21" cy="21" r="2.1" fill="#00ffaa"/>
+        </svg>
+        <div style="font-size:9px;font-weight:900;color:#ffbe0b;letter-spacing:0.6px;margin-top:-3px;text-shadow:0 0 6px rgba(0,0,0,0.9);">NOSE GUN</div>
+      `;
+      this.hudEl.appendChild(pEl);
+      if (this._domCache) this._domCache.set('aircraft-nose-boresight-pipper', pEl);
+    }
+
+    if (!this._noseProjVec) this._noseProjVec = new THREE.Vector3();
+    if (!this._noseDirTmp) this._noseDirTmp = new THREE.Vector3();
+    if (activeVeh._noseDir) {
+      this._noseDirTmp.copy(activeVeh._noseDir).normalize();
+    } else {
+      const e = new THREE.Euler(activeVeh.pitch || 0, activeVeh.yaw || 0, activeVeh.roll || 0, 'YXZ');
+      this._noseDirTmp.set(0, 0, -1).applyEuler(e).normalize();
+    }
+
+    this._noseProjVec
+      .copy(activeVeh.pos)
+      .addScaledVector(this._noseDirTmp, 420)
+      .project(this.player.camera);
+
+    if (this._noseProjVec.z >= 1.0) {
+      this._setDisplay(pEl, 'none');
+      return;
+    }
+    const w = window.innerWidth || 1280;
+    const h = window.innerHeight || 720;
+    const sx = Math.max(28, Math.min(w - 28, (this._noseProjVec.x * 0.5 + 0.5) * w));
+    const sy = Math.max(28, Math.min(h - 28, (-this._noseProjVec.y * 0.5 + 0.5) * h));
+    pEl.style.left = `${sx.toFixed(1)}px`;
+    pEl.style.top = `${sy.toFixed(1)}px`;
+    this._setDisplay(pEl, 'flex');
   },
 
   updateRideStatusHud() {

@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=167';
+import { sound } from '../audio.js?v=168';
 
 function markShared(asset) {
   if (asset) {

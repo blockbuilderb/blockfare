@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=167';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=167';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=167';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=167';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=167';
-import { events } from '../events.js?v=167';
+import { sound } from '../audio.js?v=168';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=168';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=168';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=168';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=168';
+import { events } from '../events.js?v=168';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=167';
+} from '../core/StateMachines.js?v=168';
 
 function markShared(asset) {
   if (asset) {
@@ -6367,6 +6367,8 @@ export const VehicleControlMethods = {
       _airQuatCombined.copy(_airQuatYaw).multiply(_airQuatPitch).multiply(_airQuatRoll);
 
       const noseDir = _vehScratchA.set(0, 0, -1).applyQuaternion(_airQuatCombined).normalize();
+      if (!v._noseDir) v._noseDir = noseDir.clone();
+      else v._noseDir.copy(noseDir);
       if (!v._aeroFlightDir) {
         v._aeroFlightDir = noseDir.clone();
       } else {
@@ -7560,9 +7562,11 @@ export const VehicleControlMethods = {
         sound.playGunshot('autocannon', 0);
         sound.playDelayedA10Brrrt?.(Math.max(85, myAltAglForRadar * 1.15), 0);
 
+        // Fixed nose-mounted 30mm GAU-8 Avenger fires strictly along the physical aircraft nose boresight (`v._noseDir`),
+        // NOT sideways toward the mouse-aim cursor — nose alignment lag is physically honored!
         const spread = 0.0032;
-        const rawGauDir = camDir
-          .clone()
+        const gunBaseDir = v._noseDir ? v._noseDir.clone() : noseDir.clone();
+        const rawGauDir = gunBaseDir
           .add(
             new THREE.Vector3(
               (Math.random() - 0.5) * spread,
@@ -7581,7 +7585,7 @@ export const VehicleControlMethods = {
             : null;
 
         this.fireBallisticRay(
-          camOrigin,
+          noseMuzzle,
           shotDir,
           95,
           2.0,
@@ -8000,9 +8004,10 @@ export const VehicleControlMethods = {
         this.addShake(0.03);
         sound.playGunshot('hmg', 0);
 
+        // Fixed nose-mounted 20mm Vulcan / 30mm GSh-30-1 fires strictly along the physical nose boresight (`v._noseDir`)!
         const spread = 0.0022;
-        const rawVulcanDir = camDir
-          .clone()
+        const vulcanBaseDir = v._noseDir ? v._noseDir.clone() : noseDir.clone();
+        const rawVulcanDir = vulcanBaseDir
           .add(
             new THREE.Vector3(
               (Math.random() - 0.5) * spread,
@@ -8012,11 +8017,11 @@ export const VehicleControlMethods = {
           )
           .normalize();
         const shotDir = this.applyDogfightLeadConvergence
-          ? this.applyDogfightLeadConvergence(camOrigin, rawVulcanDir, 360, 4.5)
+          ? this.applyDogfightLeadConvergence(noseMuzzle, rawVulcanDir, 360, 4.5)
           : rawVulcanDir;
 
         this.fireBallisticRay(
-          camOrigin,
+          noseMuzzle,
           shotDir,
           75,
           2.0,
@@ -8282,11 +8287,11 @@ export const VehicleControlMethods = {
         this.addShake(0.16);
         sound.playRocketLaunch?.(0);
 
-        const aimHit = this.computeVehicleAimTarget(camOrigin, camDir, v, 420);
-        const rktDir = aimHit.point.clone().sub(noseMuzzle).normalize();
+        // Fixed underwing Hydra-70 / S-8 unguided rocket pods launch forward along the physical nose boresight (`v._noseDir`)!
+        const rktDir = (v._noseDir ? v._noseDir.clone() : noseDir.clone()).normalize();
         const rktMesh = new THREE.Mesh(_airRocketGeo, _airRocketMat);
         rktMesh.position.copy(noseMuzzle);
-        rktMesh.lookAt(aimHit.point);
+        rktMesh.lookAt(noseMuzzle.clone().addScaledVector(rktDir, 50));
         this.scene.add(rktMesh);
 
         this.world.projectiles.push({
