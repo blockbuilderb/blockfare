@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=170';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=170';
-import { sound } from '../audio.js?v=170';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=171';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=171';
+import { sound } from '../audio.js?v=171';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -6727,7 +6727,15 @@ export const HudRenderer = {
     );
     if (!show) {
       if (pEl) this._setDisplay(pEl, 'none');
+      this._nosePipperVehRef = null;
+      this._nosePipperEnteredAtMs = 0;
       return;
+    }
+
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (this._nosePipperVehRef !== activeVeh) {
+      this._nosePipperVehRef = activeVeh;
+      this._nosePipperEnteredAtMs = nowMs;
     }
 
     if (!pEl) {
@@ -6740,18 +6748,25 @@ export const HudRenderer = {
         font-family: 'Rajdhani', 'Segoe UI', sans-serif;
       `;
       pEl.innerHTML = `
-        <svg width="42" height="42" viewBox="0 0 42 42" style="overflow:visible;">
-          <circle cx="21" cy="21" r="10" fill="none" stroke="#ffbe0b" stroke-width="1.8" stroke-dasharray="4 3" opacity="0.95"/>
-          <line x1="21" y1="5" x2="21" y2="14" stroke="#ffbe0b" stroke-width="1.8"/>
-          <line x1="21" y1="28" x2="21" y2="37" stroke="#ffbe0b" stroke-width="1.8"/>
-          <line x1="5" y1="21" x2="14" y2="21" stroke="#ffbe0b" stroke-width="1.8"/>
-          <line x1="28" y1="21" x2="37" y2="21" stroke="#ffbe0b" stroke-width="1.8"/>
-          <circle cx="21" cy="21" r="2.1" fill="#00ffaa"/>
+        <svg width="42" height="42" viewBox="0 0 42 42" style="overflow:visible;filter:drop-shadow(0 0 2px rgba(0,0,0,0.92));">
+          <circle cx="21" cy="21" r="10.5" fill="none" stroke="#39ff88" stroke-width="1.7" stroke-dasharray="4 3" opacity="0.92"/>
+          <line x1="21" y1="5" x2="21" y2="14" stroke="#39ff88" stroke-width="1.8"/>
+          <line x1="21" y1="28" x2="21" y2="37" stroke="#39ff88" stroke-width="1.8"/>
+          <line x1="5" y1="21" x2="14" y2="21" stroke="#39ff88" stroke-width="1.8"/>
+          <line x1="28" y1="21" x2="37" y2="21" stroke="#39ff88" stroke-width="1.8"/>
+          <circle cx="21" cy="21" r="2.0" fill="#eafff3" stroke="#0b2416" stroke-width="0.8"/>
         </svg>
-        <div style="font-size:9px;font-weight:900;color:#ffbe0b;letter-spacing:0.6px;margin-top:-3px;text-shadow:0 0 6px rgba(0,0,0,0.9);">NOSE GUN</div>
+        <div class="nose-gun-label" style="font-size:9px;font-weight:900;color:#39ff88;letter-spacing:0.6px;margin-top:-3px;text-shadow:0 0 5px rgba(0,0,0,0.95);transition:opacity 0.45s ease;">NOSE GUN</div>
       `;
       this.hudEl.appendChild(pEl);
       if (this._domCache) this._domCache.set('aircraft-nose-boresight-pipper', pEl);
+    }
+
+    const lblEl = pEl.querySelector('.nose-gun-label');
+    if (lblEl) {
+      const showLbl = nowMs - (this._nosePipperEnteredAtMs || 0) < 5000;
+      const targetOp = showLbl ? '0.92' : '0';
+      if (lblEl.style.opacity !== targetOp) lblEl.style.opacity = targetOp;
     }
 
     if (!this._noseProjVec) this._noseProjVec = new THREE.Vector3();
