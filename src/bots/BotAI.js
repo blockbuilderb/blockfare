@@ -1,9 +1,9 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=161';
-import { BOT } from '../config.js?v=161';
-import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=161';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=161';
-import { events } from '../events.js?v=161';
+import { sound } from '../audio.js?v=162';
+import { BOT } from '../config.js?v=162';
+import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=162';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=162';
+import { events } from '../events.js?v=162';
 
 const BACKBLAST_COLOR = new THREE.Color(0x95a5a6);
 
@@ -321,6 +321,126 @@ export function updateSquadSections(dt) {
       sec.tacticalMode = 'BOUNDING_OVERWATCH';
     } else {
       sec.tacticalMode = 'TACTICAL_WEDGE';
+    }
+  }
+}
+
+/**
+ * Pillar 3.1 — Infantry-Armor Cooperation:
+ * 1. AI Combat Engineers seek out damaged friendly Tanks/APCs within 28m, pop tactical smoke if under fire,
+ *    and actively repair hull HP, fuel, and broken subsystems (tracks/engine/turret/mainGun) with blowtorch sparks.
+ * 2. Friendly infantry within 7–34m of an advancing friendly Tank use its flanks/rear as moving armored cover.
+ * 3. Heavily suppressed squads pop tactical M18 smoke screens (`spawnRescueSmoke`) to conceal flanks & maneuvers.
+ */
+export function stepInfantryArmorCooperation(manager, bot, dt, vehicleManager, secRef, player) {
+  if (!bot || bot.dead || bot.downed || bot.drivingVehicle || bot.ridingVehicle) return;
+
+  // 1. Suppressed Squad Smoke-to-Flank
+  if (
+    secRef &&
+    (secRef.smokeCooldown || 0) <= 0 &&
+    ((bot.suppression || 0) >= 0.55 || (bot.hp > 0 && bot.hp < (bot.maxHp || 100) * 0.52))
+  ) {
+    if (typeof manager?.spawnRescueSmoke === 'function') {
+      manager.spawnRescueSmoke(bot.pos);
+    }
+    secRef.smokeCooldown = 18.0;
+  }
+
+  bot._armorCoopTimer = (bot._armorCoopTimer || 0) - dt;
+  if (bot._armorCoopTimer > 0) return;
+  bot._armorCoopTimer = 1.15;
+
+  bot._repairArmorTarget = null;
+  bot._escortTank = null;
+
+  const vehicles = vehicleManager && Array.isArray(vehicleManager.vehicles) ? vehicleManager.vehicles : null;
+  if (!vehicles || vehicles.length === 0) return;
+
+  // 2. AI Engineer Field Armor Repair
+  if (bot.role === 'ENGINEER') {
+    let bestDmgArmor = null;
+    let bestDmgDistSq = 28 * 28;
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      if (!v || v.dead || v.team !== bot.team || (v.type !== 'tank' && v.type !== 'apc')) continue;
+      const hasSubFault =
+        v.subsystems &&
+        (v.subsystems.tracks !== 'OK' ||
+          v.subsystems.engine !== 'OK' ||
+          v.subsystems.turret !== 'OK' ||
+          (v.subsystems.mainGun && v.subsystems.mainGun !== 'OK'));
+      if (v.hp >= (v.maxHp || 1600) * 0.78 && !hasSubFault) continue;
+      const dSq = v.pos.distanceToSquared(bot.pos);
+      if (dSq < bestDmgDistSq) {
+        bestDmgDistSq = dSq;
+        bestDmgArmor = v;
+      }
+    }
+    if (bestDmgArmor) {
+      bot._repairArmorTarget = bestDmgArmor;
+      if (bestDmgDistSq <= 9.5 * 9.5) {
+        if ((bot.suppression || 0) >= 0.35 && secRef && (secRef.smokeCooldown || 0) <= 0) {
+          manager?.spawnRescueSmoke?.(bot.pos);
+          secRef.smokeCooldown = 16.0;
+        }
+        bestDmgArmor.hp = Math.min(bestDmgArmor.maxHp || 1600, bestDmgArmor.hp + 125);
+        if (typeof bestDmgArmor.fuelPct === 'number' && bestDmgArmor.fuelPct < 100) {
+          bestDmgArmor.fuelPct = Math.min(100, bestDmgArmor.fuelPct + 25);
+        }
+        if (bestDmgArmor.subsystems) {
+          for (const k of ['tracks', 'engine', 'turret', 'mainGun', 'optics']) {
+            if (bestDmgArmor.subsystems[k] && bestDmgArmor.subsystems[k] !== 'OK') {
+              bestDmgArmor.subsystems[k] = 'OK';
+              break;
+            }
+          }
+        }
+        if (manager?.world?.spawnDebris) {
+          manager.world.spawnDebris(
+            new THREE.Vector3(bestDmgArmor.pos.x, bestDmgArmor.pos.y + 1.35, bestDmgArmor.pos.z),
+            new THREE.Color(0xffb703),
+            5
+          );
+        }
+        if (
+          player &&
+          bestDmgArmor.driver === player &&
+          typeof window !== 'undefined' &&
+          window.game?.ui?.pushSquadRadio
+        ) {
+          window.game.ui.pushSquadRadio(
+            bot.name || 'ENG-ACTUAL',
+            'Patching your armor hull & subsystems — hold steady!',
+            'ai_eng_repair',
+            false
+          );
+        }
+      }
+      return;
+    }
+  }
+
+  // 3. Infantry-Armor Escort: use nearby advancing friendly Tank flanks/rear as moving cover
+  if (
+    !bot.isGarrisonDefender &&
+    bot.role !== 'PILOT' &&
+    !(bot.playerOrderTimer > 0 && (bot.playerOrderMode === 'HOLD' || bot.playerOrderMode === 'FOLLOW'))
+  ) {
+    let bestTank = null;
+    let bestTankDistSq = 34 * 34;
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      if (!v || v.dead || v.team !== bot.team || v.type !== 'tank') continue;
+      if (!v.driver && !v.npcDriver) continue;
+      const dSq = v.pos.distanceToSquared(bot.pos);
+      if (dSq >= 7 * 7 && dSq < bestTankDistSq) {
+        bestTankDistSq = dSq;
+        bestTank = v;
+      }
+    }
+    if (bestTank) {
+      bot._escortTank = bestTank;
     }
   }
 }
@@ -1844,8 +1964,26 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
     }
     const isUrbanZone = Math.abs(bot.pos.x) < 280 && Math.abs(bot.pos.z) < 260;
     let formationSlotInfo = null;
+    stepInfantryArmorCooperation(this, bot, dt, vehicleManager, secRef, player);
     if (!seekingVehicle && !bot.isGarrisonDefender) {
-      if (secRef && secRef.tacticalMode === 'COVER_SCRAMBLE' && secRef.coverAnchor) {
+      if (bot._repairArmorTarget && !bot._repairArmorTarget.dead) {
+        const rt = bot._repairArmorTarget;
+        const rYaw = rt.yaw || 0;
+        goal.set(rt.pos.x + Math.sin(rYaw) * 5.2, bot.pos.y, rt.pos.z + Math.cos(rYaw) * 5.2);
+        hasDynamicGoal = true;
+      } else if (bot._escortTank && !bot._escortTank.dead) {
+        const et = bot._escortTank;
+        const eYaw = et.yaw || 0;
+        const sideSign = ((bot.squadMemberIndex || 0) % 2 === 0 ? 1 : -1);
+        const lat = sideSign * 7.5;
+        const back = 5.8 + ((bot.squadMemberIndex || 0) % 3) * 2.1;
+        goal.set(
+          et.pos.x + Math.sin(eYaw) * back + Math.cos(eYaw) * lat,
+          bot.pos.y,
+          et.pos.z + Math.cos(eYaw) * back - Math.sin(eYaw) * lat
+        );
+        hasDynamicGoal = true;
+      } else if (secRef && secRef.tacticalMode === 'COVER_SCRAMBLE' && secRef.coverAnchor) {
         const slotOff = computeOrientedSquadOffset(
           bot,
           secRef.fwdX,

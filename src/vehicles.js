@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=161';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=161';
+import { sound } from './audio.js?v=162';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=162';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=161';
+} from './assets/vehicle-defs.js?v=162';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=161';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=161';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=161';
-import { events, makeEventBridge } from './events.js?v=161';
+} from './models/vehicle-model.js?v=162';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=162';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=162';
+import { events, makeEventBridge } from './events.js?v=162';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=161';
+} from './core/StateMachines.js?v=162';
 
 function markShared(item) {
   item.userData.shared = true;

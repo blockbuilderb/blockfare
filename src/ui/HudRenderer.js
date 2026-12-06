@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=161';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=161';
-import { sound } from '../audio.js?v=161';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=162';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=162';
+import { sound } from '../audio.js?v=162';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -5749,6 +5749,45 @@ export const HudRenderer = {
     }
     sound.playRadioSquelch?.(urgent);
     return true;
+  },
+
+  /**
+   * Compact HUD Banner for Dynamic Mid-Match Side Missions (Pillar 2.2: Downed Pilot CSAR / Supply Convoy).
+   */
+  updateSideMissionBanner(snap) {
+    if (typeof document === 'undefined') return;
+    let el = this.el('side-mission-banner');
+    if (!snap || !snap.active) {
+      if (el) this._setDisplay(el, 'none');
+      return;
+    }
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'side-mission-banner';
+      el.style.cssText = `
+        position: fixed; top: 96px; left: 50%; transform: translateX(-50%);
+        background: rgba(10, 18, 28, 0.82);
+        border: 1px solid rgba(0, 210, 211, 0.72);
+        border-radius: 6px; padding: 5px 12px;
+        color: #ecf0f1; font-family: 'Rajdhani', 'Segoe UI', sans-serif;
+        font-size: 12px; font-weight: 700; letter-spacing: 0.4px;
+        pointer-events: none; z-index: 145; text-align: center;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+      `;
+      document.body.appendChild(el);
+      if (this._domCache) this._domCache.set('side-mission-banner', el);
+    }
+    const mins = Math.floor(snap.timeLeftSec / 60);
+    const secs = String(snap.timeLeftSec % 60).padStart(2, '0');
+    const progStr = snap.progressPct > 0 ? ` • ${snap.progressPct}%` : '';
+    const icon = snap.type === 'DOWNED_PILOT' ? '🚁' : snap.mode === 'AMBUSH' ? '🎯' : '🛡️';
+    const accent = snap.mode === 'AMBUSH' ? '#ff6b6b' : snap.mode === 'ESCORT' ? '#2ecc71' : '#00d2d3';
+    el.style.borderColor = accent;
+    this._setText(
+      el,
+      `${icon} ${snap.title} — ${snap.distM}m ${snap.bearing} • ${mins}:${secs}${progStr}`
+    );
+    this._setDisplay(el, 'block');
   },
 
   // ─── COMMANDER UAV HUD OVERLAY ──────────────────────────────────────
