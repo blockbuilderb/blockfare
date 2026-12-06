@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { BotManager } from '../src/bots/BotManager.js?v=157';
-import { VehicleManager } from '../src/vehicles.js?v=157';
-import { CommandPanel } from '../src/ui/CommandPanel.js?v=157';
-import { MinimapRenderer } from '../src/ui/MinimapRenderer.js?v=157';
-import { DeployScreen } from '../src/ui/DeployScreen.js?v=157';
-import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=157';
+import { BotManager } from '../src/bots/BotManager.js?v=158';
+import { VehicleManager } from '../src/vehicles.js?v=158';
+import { CommandPanel } from '../src/ui/CommandPanel.js?v=158';
+import { MinimapRenderer } from '../src/ui/MinimapRenderer.js?v=158';
+import { DeployScreen } from '../src/ui/DeployScreen.js?v=158';
+import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=158';
 
 function makeMock2dCanvas(width = 760, height = 240) {
   const textCalls = [];

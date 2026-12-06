@@ -8,11 +8,11 @@ import {
   CASE_GUN_POOL,
   GOLD_SPECIAL_POOL,
   createWeaponViewModel
-} from '../weapons.js?v=157';
-import { sound } from '../audio.js?v=157';
-import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=157';
-import { events } from '../events.js?v=157';
-import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=157';
+} from '../weapons.js?v=158';
+import { sound } from '../audio.js?v=158';
+import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=158';
+import { events } from '../events.js?v=158';
+import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=158';
 
 const DEFAULT_WEAPON_ATTACHMENTS = {
   muzzle: 'stock',
@@ -1113,7 +1113,9 @@ export const GunsmithMethods = {
       const wepTag = weaponName ? ` [${weaponName}]` : '';
       window.game.ui.addXpNotification?.(
         0,
-        `⚠️ FRIENDLY FIRE TEAMKILL (${teammateName})${wepTag} — <span style="color:#ff5252;font-weight:900;">-$0.10 (-10¢) DEDUCTED!</span> (TEAMKILLS: ${this.friendlyFireKills} • TOTAL PENALTY: -$${this.friendlyFirePenaltyTotal.toFixed(2)})`
+        `⚠️ FRIENDLY FIRE TEAMKILL (${teammateName})${wepTag} (TEAMKILLS: ${this.friendlyFireKills} • TOTAL PENALTY: -$${this.friendlyFirePenaltyTotal.toFixed(2)})`,
+        '-$0.10 (-10¢) DEDUCTED!',
+        '#ff5252'
       );
       window.game.ui.updateFriendlyFireUI?.();
       window.game.ui.updateCashAndGunsmithHud?.();

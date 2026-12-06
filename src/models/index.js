@@ -2,7 +2,7 @@
 // 3D MODELS BARREL EXPORT (src/models/index.js)
 // ============================================================================
 
-export { createWeaponViewModel } from './weapon-model.js?v=157';
-export { createVehicleMesh } from './vehicle-model.js?v=157';
-export { createSoldierMesh } from './soldier-model.js?v=157';
-export { createRadarTowerMesh, createAmmoStashMesh } from './prop-models.js?v=157';
+export { createWeaponViewModel } from './weapon-model.js?v=158';
+export { createVehicleMesh } from './vehicle-model.js?v=158';
+export { createSoldierMesh } from './soldier-model.js?v=158';
+export { createRadarTowerMesh, createAmmoStashMesh } from './prop-models.js?v=158';

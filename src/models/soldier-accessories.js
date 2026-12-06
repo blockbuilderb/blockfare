@@ -10,7 +10,7 @@ import * as THREE from '../../vendor/three.module.js';
 import {
   SPECIAL_CHARACTERS,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=157';
+} from '../assets/soldier-cosmetics.js?v=158';
 
 const _geoCache = new Map();
 const _tmpMat = new THREE.Matrix4();

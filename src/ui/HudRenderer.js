@@ -1,6 +1,6 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=157';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=157';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=158';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=158';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -598,12 +598,16 @@ export const HudRenderer = {
     }, 3400);
   },
 
-  addXpNotification(points, reason) {
+  addXpNotification(points, reason, badgeText = '', badgeColor = '#f1c40f') {
     if (!this.xpFeedEl) return;
     const item = document.createElement('div');
     item.className = 'xp-item';
     const ptsHtml = points > 0 ? `<span class="xp-pts">+${points} XP</span>` : '';
-    item.innerHTML = `${ptsHtml}<span>${escHtml(reason)}</span>`;
+    const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(String(badgeColor || '')) ? badgeColor : '#f1c40f';
+    const badgeHtml = badgeText
+      ? ` <span style="color:${safeColor};font-weight:900;">${escHtml(badgeText)}</span>`
+      : '';
+    item.innerHTML = `${ptsHtml}<span>${escHtml(reason)}${badgeHtml}</span>`;
     this.xpFeedEl.prepend(item);
 
     while (this.xpFeedEl.children.length > 5) {
