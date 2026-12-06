@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=158';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=158';
+import { sound } from './audio.js?v=159';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=159';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=158';
+} from './assets/vehicle-defs.js?v=159';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=158';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=158';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=158';
-import { events, makeEventBridge } from './events.js?v=158';
+} from './models/vehicle-model.js?v=159';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=159';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=159';
+import { events, makeEventBridge } from './events.js?v=159';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=158';
+} from './core/StateMachines.js?v=159';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -5929,8 +5929,7 @@ export class VehicleManager {
       // =====================================================================
       if (!v.driver && !v.remoteDriverId && v.rideTask && v.rideTask.active && !v.isAircraft) {
         this.stepAiGroundRide(v, dt, player);
-      } else if (!v.driver && !v.remoteDriverId && v.npcDriver && v.patrolPoints && v.patrolPoints.length > 0) {
-        let wp = v.patrolPoints[v.patrolIndex % v.patrolPoints.length];
+      } else if (!v.driver && !v.remoteDriverId && v.npcDriver && !v.isEmplacement) {
         const drv = v.npcDriver;
         const vIdx = v.fleetIndex ?? Math.max(0, this.vehicles.indexOf(v));
         const vAngle = vIdx * 1.38 + (v.team === 'US' ? 0.35 : -0.35);
@@ -5939,7 +5938,6 @@ export class VehicleManager {
           (botManager && botManager.teamSpacingMode && botManager.teamSpacingMode[v.team]) ||
           'FAN_OUT';
         const isStayClose = spacingMode === 'STAY_CLOSE';
-        // Dynamic Vehicle Standoff: ~32m–42m in STAY_CLOSE [Num -] vs ~95m–105m (~100m) in FAN_OUT [Num +]!
         const standoffRadius = isStayClose
           ? v.type === 'tank'
             ? VEHICLE_STATS.STANDOFF_CLOSE_TANK
@@ -5951,6 +5949,82 @@ export class VehicleManager {
           : v.type === 'apc'
           ? VEHICLE_STATS.STANDOFF_FAN_APC
           : VEHICLE_STATS.STANDOFF_FAN_HUMVEE;
+
+        // Dynamic Multi-Objective Tactical Goal Selection (replaces 2-point ping-pong patrolling!)
+        const pickDynamicTacticalGoal = () => {
+          const flags = this.world && Array.isArray(this.world.flags) ? this.world.flags : [];
+          let chosenX = 0;
+          let chosenZ = 0;
+          let foundFlag = false;
+
+          if (flags.length > 0) {
+            let bestScore = -Infinity;
+            let bestFlag = null;
+            for (let fi = 0; fi < flags.length; fi++) {
+              const fl = flags[fi];
+              if (!fl || !fl.pos) continue;
+              const dToFlag = Math.hypot(fl.pos.x - v.pos.x, fl.pos.z - v.pos.z);
+              const isEnemyOrNeutral = fl.owner !== v.team;
+              const isContested = Boolean(fl.contested || (fl.captureProgress !== undefined && Math.abs(fl.captureProgress) < 0.85));
+              // Diversify across fleet so vehicles spread out over A-E instead of clumping
+              const fleetBias = ((vIdx + fi) % flags.length === 0 ? 18 : 0) + Math.random() * 24;
+              const distPenalty = dToFlag * 0.045;
+              const repeatPenalty = v._aiLastFlagId === fl.id ? 26 : 0;
+              const score =
+                (isEnemyOrNeutral ? 45 : 15) +
+                (isContested ? 32 : 0) +
+                fleetBias -
+                distPenalty -
+                repeatPenalty;
+              if (score > bestScore) {
+                bestScore = score;
+                bestFlag = fl;
+              }
+            }
+            if (bestFlag) {
+              v._aiLastFlagId = bestFlag.id;
+              const isFastCar = v.type === 'humvee' || v.type === 'truck_transport' || v.type === 'bike' || v.type === 'atv';
+              const flankAngle = vAngle + (v._aiCycleCount || 0) * 1.15 + (Math.random() - 0.5) * 0.9;
+              const flankDist = isFastCar
+                ? 26 + Math.random() * 26
+                : Math.max(24, standoffRadius * (0.58 + Math.random() * 0.35));
+              chosenX = bestFlag.pos.x + Math.cos(flankAngle) * flankDist;
+              chosenZ = bestFlag.pos.z + Math.sin(flankAngle) * flankDist;
+              foundFlag = true;
+            }
+          }
+
+          if (!foundFlag && v.patrolPoints && v.patrolPoints.length > 0) {
+            const fb = v.patrolPoints[v.patrolIndex % v.patrolPoints.length];
+            chosenX = fb.x + (Math.random() - 0.5) * 32;
+            chosenZ = fb.z + (Math.random() - 0.5) * 32;
+            v.patrolIndex = (v.patrolIndex + 1) % v.patrolPoints.length;
+          }
+
+          if (this.world?.pushOutOfBuildingFootprint) {
+            const p1 = this.world.pushOutOfBuildingFootprint(chosenX, chosenZ, 7.5);
+            chosenX = p1.x;
+            chosenZ = p1.z;
+          }
+          if (this.world?.pushOutOfStaticStructures) {
+            const p2 = this.world.pushOutOfStaticStructures(chosenX, chosenZ, 5.5);
+            chosenX = p2.x;
+            chosenZ = p2.z;
+          }
+          chosenX = THREE.MathUtils.clamp(chosenX, -1450, 1450);
+          chosenZ = THREE.MathUtils.clamp(chosenZ, -480, 480);
+          const gy = this.world?.getGroundHeightAt ? this.world.getGroundHeightAt(chosenX, chosenZ) : 0;
+          if (!v._aiGoalPos) v._aiGoalPos = new THREE.Vector3();
+          v._aiGoalPos.set(chosenX, gy, chosenZ);
+          v._aiGoalTimer = 14 + Math.random() * 12;
+          v._aiCycleCount = (v._aiCycleCount || 0) + 1;
+        };
+
+        v._aiGoalTimer = (v._aiGoalTimer || 0) - dt;
+        if (!v._aiGoalPos || v._aiGoalTimer <= 0) {
+          pickDynamicTacticalGoal();
+        }
+        let wp = v._aiGoalPos;
 
         if (drv.playerOrderTimer > 0) {
           if (drv.playerOrderMode === 'OBJECTIVE' && drv.playerOrderFlagIndex >= 0 && this.world.flags[drv.playerOrderFlagIndex]) {
@@ -5972,18 +6046,41 @@ export class VehicleManager {
             wp = v.pos;
           }
         }
-        // Route across the nearest bridge if crossing the central river
+
+        // Smart 3-Bridge River Crossing: approach the nearest bridge entrance cleanly before crossing!
         let targetX = wp.x;
         let targetZ = wp.z;
-        if (Math.sign(v.pos.x) !== Math.sign(targetX) && Math.abs(v.pos.x) < 34) {
-          targetX = Math.sign(targetX) * 4;
-          targetZ = Math.abs(v.pos.z) < 200 ? 0 : v.pos.z > 0 ? 400 : -400;
+        const riverCxHere = this.world?.getRiverCenterX ? this.world.getRiverCenterX(v.pos.z) : 0;
+        const riverCxGoal = this.world?.getRiverCenterX ? this.world.getRiverCenterX(targetZ) : 0;
+        const sideHere = v.pos.x - riverCxHere;
+        const sideGoal = targetX - riverCxGoal;
+        if (sideHere * sideGoal < 0 && Math.abs(sideHere) > 12) {
+          const bridgeZs = [-400, 0, 400];
+          let bestBridgeZ = 0;
+          let bestBridgeCost = Infinity;
+          for (let bi = 0; bi < bridgeZs.length; bi++) {
+            const bz = bridgeZs[bi];
+            const cost = Math.abs(v.pos.z - bz) + Math.abs(targetZ - bz) * 0.55;
+            if (cost < bestBridgeCost) {
+              bestBridgeCost = cost;
+              bestBridgeZ = bz;
+            }
+          }
+          if (Math.abs(v.pos.z - bestBridgeZ) > 24 && Math.abs(v.pos.x) > 34) {
+            // Line up with the bridge approach on our side of the river first
+            targetX = Math.sign(sideHere) * 44;
+            targetZ = bestBridgeZ;
+          } else {
+            // Drive straight across the bridge deck to the far side
+            targetX = -Math.sign(sideHere) * 46;
+            targetZ = bestBridgeZ;
+          }
         }
         const dx = targetX - v.pos.x;
         const dz = targetZ - v.pos.z;
         const distToWp = Math.hypot(dx, dz);
 
-        // Check distance to Commander/Player so friendly armor & cars stay ~100m away in overwatch!
+        // Check distance to Commander/Player so friendly armor & cars stay clear in overwatch
         const distToCommander =
           player && !player.dead && v.team === player.team
             ? Math.hypot(player.pos.x - v.pos.x, player.pos.z - v.pos.z)
@@ -5995,7 +6092,17 @@ export class VehicleManager {
         const tooCloseToFriendlyPlayer =
           !player?.activeVehicle && distToCommander < 25;
 
-        if (distToWp < 14.0 || inFollowOverwatchRange || tooCloseToFriendlyPlayer) {
+        // Tactical Overwatch Pause upon reaching a flanking/objective position (no instant 180° ping-pong!)
+        if ((v._aiHoldTimer || 0) > 0 && drv.playerOrderTimer <= 0) {
+          v._aiHoldTimer = Math.max(0, v._aiHoldTimer - dt);
+          const decelStep = (v.brakeRate || 2.8) * 1.45 * dt;
+          if (Math.abs(v.forwardSpeed) <= decelStep) v.forwardSpeed = 0;
+          else v.forwardSpeed -= Math.sign(v.forwardSpeed) * decelStep;
+          v.engineSpool = Math.max(0, (v.engineSpool || 0) - dt * 1.4);
+          if (v._aiHoldTimer <= 0) {
+            pickDynamicTacticalGoal();
+          }
+        } else if (distToWp < 15.0 || inFollowOverwatchRange || tooCloseToFriendlyPlayer) {
           if (drv.playerOrderTimer > 0 || tooCloseToFriendlyPlayer) {
             const decelStep = (v.brakeRate || 2.8) * 1.45 * dt;
             if (Math.abs(v.forwardSpeed) <= decelStep) {
@@ -6005,70 +6112,132 @@ export class VehicleManager {
             }
             v.engineSpool = Math.max(0, (v.engineSpool || 0) - dt * 1.5);
           } else {
-            v.patrolIndex = (v.patrolIndex + 1) % v.patrolPoints.length;
+            // Hold tactical overwatch briefly (3.5-7s for fast cars, 6-10s for armor), then pick next objective!
+            const isFastCar = v.type === 'humvee' || v.type === 'truck_transport' || v.type === 'bike' || v.type === 'atv';
+            v._aiHoldTimer = isFastCar ? 3.5 + Math.random() * 3.5 : 5.5 + Math.random() * 4.5;
           }
         } else {
-          // Vehicle forward vector is (-sin(yaw), -cos(yaw)); steer smoothly around buildings & static walls!
-          let desiredYaw = Math.atan2(-dx, -dz);
-          if (this.world?.isVehicleBoxBlocked) {
-            const lookDist = (v.hullHalfLength || 3.2) + 7.5;
-            const testX = v.pos.x - Math.sin(desiredYaw) * lookDist;
-            const testZ = v.pos.z - Math.cos(desiredYaw) * lookDist;
-            if (this.world.isVehicleBoxBlocked(testX, testZ, desiredYaw, v.hullHalfWidth || 1.75, 2.2, 1.1)) {
-              for (const steerOff of [0.58, -0.58, 1.08, -1.08, 1.55, -1.55]) {
-                const altYaw = desiredYaw + steerOff;
-                const ax = v.pos.x - Math.sin(altYaw) * lookDist;
-                const az = v.pos.z - Math.cos(altYaw) * lookDist;
-                if (!this.world.isVehicleBoxBlocked(ax, az, altYaw, v.hullHalfWidth || 1.75, 2.2, 0.9)) {
-                  desiredYaw = altYaw;
-                  break;
+          // 3-Point Reverse Unstuck Maneuver when wedged against a building/cliff/pileup!
+          if ((v._aiReverseTimer || 0) > 0) {
+            v._aiReverseTimer = Math.max(0, v._aiReverseTimer - dt);
+            v.yaw += (v._aiAvoidSign || 1) * 0.95 * dt;
+            v.forwardSpeed = THREE.MathUtils.lerp(v.forwardSpeed || 0, -4.8, Math.min(1, dt * 3.5));
+            if (v._aiReverseTimer <= 0) {
+              pickDynamicTacticalGoal();
+            }
+          } else {
+            // Vehicle forward vector is (-sin(yaw), -cos(yaw)); steer smoothly around buildings, static structures & other vehicles!
+            let desiredYaw = Math.atan2(-dx, -dz);
+            v._aiAvoidTimer = Math.max(0, (v._aiAvoidTimer || 0) - dt);
+            if (this.world?.isVehicleBoxBlocked) {
+              const lookDist = (v.hullHalfLength || 3.2) + 8.5;
+              const testX = v.pos.x - Math.sin(desiredYaw) * lookDist;
+              const testZ = v.pos.z - Math.cos(desiredYaw) * lookDist;
+              if (this.world.isVehicleBoxBlocked(testX, testZ, desiredYaw, v.hullHalfWidth || 1.75, 2.2, 1.1)) {
+                const prefSign = v._aiAvoidSign || (vIdx % 2 === 0 ? 1 : -1);
+                const steerOrder = [0.48, 0.92, 1.38, -0.48, -0.92, -1.38];
+                for (let si = 0; si < steerOrder.length; si++) {
+                  const off = steerOrder[si] * prefSign;
+                  const altYaw = desiredYaw + off;
+                  const ax = v.pos.x - Math.sin(altYaw) * lookDist;
+                  const az = v.pos.z - Math.cos(altYaw) * lookDist;
+                  if (!this.world.isVehicleBoxBlocked(ax, az, altYaw, v.hullHalfWidth || 1.75, 2.2, 0.9)) {
+                    desiredYaw = altYaw;
+                    if (v._aiAvoidTimer <= 0) {
+                      v._aiAvoidSign = Math.sign(off) || 1;
+                      v._aiAvoidTimer = 2.0;
+                    }
+                    break;
+                  }
                 }
               }
             }
-          }
-          let yawDiff = desiredYaw - v.yaw;
-          while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
-          while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
-          const tracksDmg = v.subsystems?.tracks === 'DAMAGED';
-          const engState = v.subsystems?.engine || 'OK';
-          const aiMobMult =
-            (tracksDmg ? 0.22 : 1.0) *
-            (engState === 'CRITICAL' ? 0.35 : engState === 'SMOKING' ? 0.75 : 1.0);
-          const aiSpdAbs = Math.abs(v.forwardSpeed || 0);
-          const minTurnR =
-            v.minTurnRadiusM ||
-            (v.type === 'apc' ? 8.8 : v.type === 'humvee' ? 7.5 : v.type === 'tank' ? 5.5 : 3.5);
-          const maxLatAcc =
-            v.maxLatAccelMs2 ||
-            (v.type === 'tank' ? 8.6 : v.type === 'apc' || v.type === 'aa' ? 9.5 : 10.8);
-          const canPivot = Boolean(
-            v.canNeutralPivot || v.type === 'tank' || v.type === 'aa' || v.type === 'warhorse'
-          );
-          const geomRate = canPivot
-            ? Math.max(v.turnRate || 0.75, aiSpdAbs / minTurnR)
-            : Math.max(0.28, aiSpdAbs / minTurnR);
-          const gripRate = aiSpdAbs > 3.0 ? maxLatAcc / aiSpdAbs : geomRate;
-          const physAiTurnRate = Math.min(geomRate, gripRate);
-          const aiTurnStep = physAiTurnRate * (tracksDmg ? 0.42 : 0.92) * dt;
-          v.yaw += THREE.MathUtils.clamp(yawDiff, -aiTurnStep, aiTurnStep);
-          const rawTargetSpeed = Math.abs(yawDiff) < 0.65 ? v.speed * 0.72 : v.speed * 0.34;
-          const targetSpeed = rawTargetSpeed * aiMobMult;
-          // Progressive mass-inertia drivetrain acceleration for AI vehicles (never jumps to top speed)
-          v.engineSpool = Math.min(1.0, (v.engineSpool || 0) + dt * (v.type === 'tank' ? 0.48 : 0.68));
-          const spdRatio = Math.min(1.1, Math.abs(v.forwardSpeed || 0) / Math.max(1, v.speed || 15));
-          const baseMs2 =
-            v.type === 'tank'
-              ? 3.2
-              : v.type === 'apc' || v.type === 'aa'
-              ? 4.4
-              : v.type === 'warhorse'
-              ? 3.1
-              : 5.8;
-          const stepAccel = baseMs2 * (0.38 + 0.62 * v.engineSpool) * Math.max(0.15, 1 - 0.65 * spdRatio * spdRatio);
-          if ((v.forwardSpeed || 0) < targetSpeed) {
-            v.forwardSpeed = Math.min(targetSpeed, (v.forwardSpeed || 0) + stepAccel * dt);
-          } else {
-            v.forwardSpeed = Math.max(targetSpeed, (v.forwardSpeed || 0) - (v.brakeRate || 2.6) * 1.3 * dt);
+
+            // Vehicle-to-Vehicle Separation: steer around nearby ground vehicles ahead instead of ramming/piling up!
+            let yieldSpeedScale = 1.0;
+            const fwdXNow = -Math.sin(v.yaw || 0);
+            const fwdZNow = -Math.cos(v.yaw || 0);
+            for (let oi = 0; oi < this.vehicles.length; oi++) {
+              const ov = this.vehicles[oi];
+              if (!ov || ov === v || ov.dead || ov.isAircraft) continue;
+              const odx = ov.pos.x - v.pos.x;
+              const odz = ov.pos.z - v.pos.z;
+              const oDistSq = odx * odx + odz * odz;
+              if (oDistSq < 15 * 15 && oDistSq > 0.25) {
+                const oDist = Math.sqrt(oDistSq);
+                const fwdDot = (odx * fwdXNow + odz * fwdZNow) / oDist;
+                if (fwdDot > 0.35) {
+                  const sideCross = fwdXNow * odz - fwdZNow * odx;
+                  desiredYaw += (sideCross >= 0 ? -1 : 1) * (1.0 - oDist / 15) * 0.75;
+                  if (oDist < 8.5) yieldSpeedScale = Math.min(yieldSpeedScale, 0.35);
+                }
+              }
+            }
+
+            let yawDiff = desiredYaw - v.yaw;
+            while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+            while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+            const tracksBroken = v.subsystems?.tracks === 'BROKEN';
+            const tracksDmg = v.subsystems?.tracks === 'DAMAGED';
+            const engState = v.subsystems?.engine || 'OK';
+            const aiFuelEmpty = typeof v.fuelPct === 'number' && v.fuelPct <= 0.05;
+            const aiMobMult = aiFuelEmpty
+              ? 0.0
+              : (tracksBroken ? 0.16 : tracksDmg ? 0.45 : 1.0) *
+                (engState === 'CRITICAL' ? 0.35 : engState === 'FUEL_LEAK' ? 0.78 : engState === 'SMOKING' ? 0.85 : 1.0);
+            const aiSpdAbs = Math.abs(v.forwardSpeed || 0);
+            const minTurnR =
+              v.minTurnRadiusM ||
+              (v.type === 'apc' ? 8.8 : v.type === 'humvee' ? 7.5 : v.type === 'tank' ? 5.5 : 3.5);
+            const maxLatAcc =
+              v.maxLatAccelMs2 ||
+              (v.type === 'tank' ? 8.6 : v.type === 'apc' || v.type === 'aa' ? 9.5 : 10.8);
+            const canPivot = Boolean(
+              v.canNeutralPivot || v.type === 'tank' || v.type === 'aa' || v.type === 'warhorse'
+            );
+            const geomRate = canPivot
+              ? Math.max(v.turnRate || 0.75, aiSpdAbs / minTurnR)
+              : Math.max(0.28, aiSpdAbs / minTurnR);
+            const gripRate = aiSpdAbs > 3.0 ? maxLatAcc / aiSpdAbs : geomRate;
+            const physAiTurnRate = Math.min(geomRate, gripRate);
+            const aiTurnStep = physAiTurnRate * (tracksBroken ? 0.3 : tracksDmg ? 0.55 : 0.92) * dt;
+            v.yaw += THREE.MathUtils.clamp(yawDiff, -aiTurnStep, aiTurnStep);
+            const rawTargetSpeed =
+              (Math.abs(yawDiff) < 0.65 ? v.speed * 0.76 : v.speed * 0.36) * yieldSpeedScale;
+            const targetSpeed = rawTargetSpeed * aiMobMult;
+            // Progressive mass-inertia drivetrain acceleration for AI vehicles (never jumps to top speed)
+            v.engineSpool = Math.min(1.0, (v.engineSpool || 0) + dt * (v.type === 'tank' ? 0.48 : 0.68));
+            const spdRatio = Math.min(1.1, Math.abs(v.forwardSpeed || 0) / Math.max(1, v.speed || 15));
+            const baseMs2 =
+              v.type === 'tank'
+                ? 3.2
+                : v.type === 'apc' || v.type === 'aa'
+                ? 4.4
+                : v.type === 'warhorse'
+                ? 3.1
+                : 5.8;
+            const stepAccel = baseMs2 * (0.38 + 0.62 * v.engineSpool) * Math.max(0.15, 1 - 0.65 * spdRatio * spdRatio);
+            if ((v.forwardSpeed || 0) < targetSpeed) {
+              v.forwardSpeed = Math.min(targetSpeed, (v.forwardSpeed || 0) + stepAccel * dt);
+            } else {
+              v.forwardSpeed = Math.max(targetSpeed, (v.forwardSpeed || 0) - (v.brakeRate || 2.6) * 1.3 * dt);
+            }
+
+            // AI Vehicle Stuck Watchdog: triggers 3-point reverse maneuver if wedged for >1.8s
+            if (!v._aiLastProgressPos) v._aiLastProgressPos = v.pos.clone();
+            v._aiStuckTimer = (v._aiStuckTimer || 0) + dt;
+            if (v._aiStuckTimer >= 1.8) {
+              const movedM = Math.hypot(
+                v.pos.x - v._aiLastProgressPos.x,
+                v.pos.z - v._aiLastProgressPos.z
+              );
+              v._aiLastProgressPos.copy(v.pos);
+              v._aiStuckTimer = 0;
+              if (movedM < 1.1 && targetSpeed > 1.5) {
+                v._aiAvoidSign = -(v._aiAvoidSign || 1);
+                v._aiReverseTimer = 1.25;
+              }
+            }
           }
         }
 

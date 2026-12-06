@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../textures.js?v=158';
-import { TERRAIN } from '../config.js?v=158';
-import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=158';
+import { TEXTURES } from '../textures.js?v=159';
+import { TERRAIN } from '../config.js?v=159';
+import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=159';
 
 const VOXEL_SIZE = 1.25;
 
@@ -163,13 +163,34 @@ export const TerrainGenerator = {
    * Analytic terrain evaluation used to bake the 1.25m static heightmap and as fallback outside [-2000..2000] x [-1150..1150].
    */
   _computeRawTerrainHeight(x, z) {
-    // Broad rolling valley hills + secondary tactical ridges, smoothly cushioned above the river water table (-0.85m)
-    // so dry-land valley meadows roll naturally (+0.12m .. +12.2m) without sinking below the riverbed!
+    // Multi-octave rolling valley hills + ridged tactical crests + subtle escarpment terraces,
+    // smoothly cushioned above the river water table (-0.85m) so dry-land meadows roll organically (+0.2m .. +14.5m)
     const rawWave =
-      Math.sin(x * 0.011) * Math.cos(z * 0.013) * 5.6 +
-      Math.sin(x * 0.028 + z * 0.024) * 2.2 +
-      Math.cos(x * 0.006 - z * 0.009) * 3.8;
-    let h = 1.65 + 0.52 * rawWave + 0.46 * (Math.sqrt(rawWave * rawWave + 4.0) - 2.0);
+      Math.sin(x * 0.0105) * Math.cos(z * 0.0125) * 5.8 +
+      Math.sin(x * 0.026 + z * 0.022) * 2.3 +
+      Math.cos(x * 0.0058 - z * 0.0085) * 3.9;
+    // Ridged tactical hill crests & flanking saddles (gives natural hull-down berms & bike jump crests!)
+    const ridgeA = 1.0 - Math.abs(Math.sin(x * 0.0082 + z * 0.0064));
+    const ridgeB = 1.0 - Math.abs(Math.cos(x * 0.0155 - z * 0.0135));
+    const ridgeLift = ridgeA * ridgeA * 2.6 + ridgeB * ridgeB * 1.15;
+    // Fine natural ground undulation so fields & hills feel sculpted rather than uniform sine soup
+    const microRelief =
+      Math.sin(x * 0.062 + Math.cos(z * 0.055) * 1.4) * 0.34 +
+      Math.cos(z * 0.088 - x * 0.041) * 0.22;
+
+    let h =
+      1.35 +
+      0.50 * rawWave +
+      0.44 * (Math.sqrt(rawWave * rawWave + 4.0) - 2.0) +
+      ridgeLift * 0.68 +
+      microRelief;
+
+    // Gentle stepped limestone terracing on higher valley slopes (> 6.5m) for natural escarpment silhouettes
+    if (h > 6.5) {
+      const above = h - 6.5;
+      const terraceWave = Math.sin(above * 1.15) * 0.28;
+      h += terraceWave * Math.min(1.0, above / 3.5);
+    }
 
     // Natural Alpine Mountain Ranges framing the 7,600m x 5,200m Grand Theater (smooth broad ridges, no thin needle spikes!)
     const rimWaveX = Math.sin(z * 0.0024) * 185 + Math.cos(z * 0.0058) * 85;
@@ -587,15 +608,21 @@ export const TerrainGenerator = {
     const posAttr = groundGeo.attributes.position;
     const uvAttr = groundGeo.attributes.uv;
     const colors = [];
-    const cGrass = new THREE.Color(isJurassic ? 0x4f8a46 : isMedieval ? 0x7ca05e : 0x86a870);
-    const cFieldMeadow = new THREE.Color(isJurassic ? 0x58944d : isMedieval ? 0x86ab64 : 0x93b26f);
-    const cFieldWheat = new THREE.Color(isJurassic ? 0x67944a : isMedieval ? 0x99a663 : 0x9fa96a);
+    const cGrass = new THREE.Color(isJurassic ? 0x4b8542 : isMedieval ? 0x769b58 : 0x7ea166);
+    const cFieldMeadow = new THREE.Color(isJurassic ? 0x5c9750 : isMedieval ? 0x89ae66 : 0x95b671);
+    const cFieldWheat = new THREE.Color(isJurassic ? 0x72964c : isMedieval ? 0xa3ab63 : 0xb0b370);
+    const cRiparianLush = new THREE.Color(isJurassic ? 0x366931 : isMedieval ? 0x567d43 : 0x5e874e);
     const cAirbaseTurf = new THREE.Color(0x6d9160);
-    const cHighGrass = new THREE.Color(isJurassic ? 0x3b6e35 : isMedieval ? 0x678a4c : 0x6f915c);
-    const cRock = new THREE.Color(isJurassic ? 0x4a4542 : isMedieval ? 0x757b80 : 0x76828a);
+    const cHighGrass = new THREE.Color(isJurassic ? 0x3b6e35 : isMedieval ? 0x628448 : 0x678855);
+    const cDryUpland = new THREE.Color(isJurassic ? 0x5d7042 : isMedieval ? 0x818c5a : 0x848f63);
+    const cRock = new THREE.Color(isJurassic ? 0x4c4641 : isMedieval ? 0x71777c : 0x737d85);
+    const cCliffDark = new THREE.Color(isJurassic ? 0x3a3430 : isMedieval ? 0x585d63 : 0x5a636b);
     const cSnow = new THREE.Color(0xeef5fc);
+    const cRiverSilt = new THREE.Color(isJurassic ? 0x5e533c : 0x6e6550);
     const cSand = new THREE.Color(isJurassic ? 0xb59b5c : 0xc6b482);
-    const cRoad = new THREE.Color(isJurassic ? 0x69543e : isMedieval ? 0x7c7265 : 0x434950);
+    const cShoulder = new THREE.Color(isJurassic ? 0x7b6a51 : isMedieval ? 0x8a806f : 0x6d706c);
+    const cRoad = new THREE.Color(isJurassic ? 0x69543e : isMedieval ? 0x7c7265 : 0x40464d);
+    const cOut = new THREE.Color();
 
     for (let i = 0; i < posAttr.count; i++) {
       const vx = remapTerrainAxis(posAttr.getX(i), 3800, 0.8, 1760);
@@ -606,33 +633,84 @@ export const TerrainGenerator = {
         uvAttr.setXY(i, (vx + 3800) / 7600, 1.0 - (vz + 2600) / 5200);
       }
 
-      // Determine biome vertex tint from height, meandering riverbanks, road network & countryside plots
-      let col = cGrass;
+      // Sample local slope gradient to expose natural cliff rock strata & subtle sunlit/cavity shading
+      const hDx = this.getTerrainHeight(vx + 3.5, vz) - vy;
+      const hDz = this.getTerrainHeight(vx, vz + 3.5) - vy;
+      const slope = Math.hypot(hDx, hDz) / 3.5;
+
       const rCx = this.getRiverCenterX(vz);
       const distRiver = Math.abs(vx - rCx);
       const onValleyRoad = distRiver > 25 && this._isOnValleyRoad(vx, vz);
+      const nearRoadShoulder =
+        !onValleyRoad &&
+        distRiver > 25 &&
+        (this._isOnValleyRoad(vx + 3.2, vz) ||
+          this._isOnValleyRoad(vx - 3.2, vz) ||
+          this._isOnValleyRoad(vx, vz + 3.2) ||
+          this._isOnValleyRoad(vx, vz - 3.2));
       const absVx = Math.abs(vx);
       const teamVz = vx < 0 ? -vz : vz;
       const inAirbaseLawn = isModern && absVx >= 2538 && absVx <= 2930 && teamVz >= 46 && teamVz <= 170;
 
-      if (distRiver < 31 && Math.abs(vz) < 2450) {
-        col = cSand;
+      // Multi-frequency organic ground variation
+      const patchA = Math.sin(vx * 0.014 + 0.7) * Math.cos(vz * 0.017 - 0.4);
+      const patchB = Math.sin(vx * 0.041 - vz * 0.033) * 0.5 + 0.5;
+      const microTone = 0.94 + 0.12 * (Math.sin(vx * 0.085 + vz * 0.072) * 0.5 + 0.5);
+
+      if (distRiver < 36 && Math.abs(vz) < 2450) {
+        // Layered riverbank hydrology: dark wet silt -> damp sandbar -> lush riparian bank
+        if (distRiver < 22) {
+          cOut.copy(cRiverSilt);
+        } else if (distRiver < 30) {
+          cOut.copy(cRiverSilt).lerp(cSand, (distRiver - 22) / 8);
+        } else {
+          cOut.copy(cSand).lerp(cRiparianLush, (distRiver - 30) / 6);
+        }
       } else if (onValleyRoad) {
-        col = cRoad;
-      } else if (vy > 48.0 && !isJurassic) {
-        col = cSnow;
-      } else if (vy > 13.5) {
-        col = cRock;
+        cOut.copy(cRoad);
+      } else if (nearRoadShoulder) {
+        cOut.copy(cShoulder).lerp(cGrass, 0.35);
       } else if (inAirbaseLawn) {
-        col = cAirbaseTurf;
-      } else if (vy > 4.6) {
-        col = cHighGrass;
+        cOut.copy(cAirbaseTurf);
       } else {
-        const patchVal = Math.sin(vx * 0.0155 + 0.7) * Math.cos(vz * 0.0185 - 0.4);
-        if (patchVal > 0.36) col = cFieldWheat;
-        else if (patchVal < -0.28) col = cFieldMeadow;
+        // Smooth meadow / wheat / lush / upland base biome
+        cOut.copy(cGrass);
+        if (patchA > 0.2) {
+          cOut.lerp(cFieldWheat, Math.min(1, (patchA - 0.2) * 1.25));
+        } else if (patchA < -0.15) {
+          cOut.lerp(cFieldMeadow, Math.min(1, (-patchA - 0.15) * 1.15));
+        }
+        if (distRiver < 52 && Math.abs(vz) < 2450) {
+          cOut.lerp(cRiparianLush, (1 - (distRiver - 36) / 16) * 0.65);
+        }
+        if (vy > 4.2) {
+          const highT = Math.min(1, (vy - 4.2) / 7.5);
+          cOut.lerp(patchB > 0.5 ? cHighGrass : cDryUpland, highT * 0.85);
+        }
+        if (vy > 12.5) {
+          const rockT = Math.min(1, (vy - 12.5) / 10.0);
+          cOut.lerp(cRock, rockT);
+        }
+        if (vy > 44.0 && !isJurassic) {
+          const snowT = Math.min(1, (vy - 44.0) / 16.0) * Math.max(0.15, 1.0 - slope * 0.9);
+          cOut.lerp(cSnow, snowT);
+        }
       }
-      colors.push(col.r, col.g, col.b);
+
+      // Slope-based cliff rock exposure (exposes dark/grey rock strata on steep cliffs & river bluffs!)
+      if (!onValleyRoad && slope > 0.26) {
+        const cliffT = Math.min(1, (slope - 0.26) / 0.38);
+        const strataBlend = Math.sin(vy * 1.45) * 0.5 + 0.5;
+        cOut.lerp(strataBlend > 0.48 ? cRock : cCliffDark, cliffT * 0.88);
+      }
+
+      // Subtle micro-tone variation & ridge/valley contrast
+      if (!onValleyRoad) {
+        const reliefShade = Math.max(0.86, Math.min(1.08, microTone + (vy > 5 ? 0.025 : -0.015)));
+        cOut.multiplyScalar(reliefShade);
+      }
+
+      colors.push(cOut.r, cOut.g, cOut.b);
     }
 
     groundGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));

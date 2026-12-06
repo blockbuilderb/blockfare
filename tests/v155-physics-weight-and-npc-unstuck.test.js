@@ -1,11 +1,11 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { SightlineMethods } from '../src/bots/SightlineSystem.js?v=158';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=158';
-import { createVehicleMesh } from '../src/models/vehicle-model.js?v=158';
-import { SHARED_ACCESSORY_MAT } from '../src/models/soldier-accessories.js?v=158';
-import { createSoldierMesh } from '../src/models/soldier-model.js?v=158';
+import { SightlineMethods } from '../src/bots/SightlineSystem.js?v=159';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=159';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=159';
+import { SHARED_ACCESSORY_MAT } from '../src/models/soldier-accessories.js?v=159';
+import { createSoldierMesh } from '../src/models/soldier-model.js?v=159';
 
 describe('v155: Physics Weight/Inertia & NPC Obstacle Awareness', () => {
   test('isPointBlocked detects static structures (towers/fences/hangars) and ignores non-solid props', () => {
@@ -125,7 +125,7 @@ describe('v155: Physics Weight/Inertia & NPC Obstacle Awareness', () => {
   });
 
   test('high-speed motorbike riding off a cliff launches into airborne ballistic arc', async () => {
-    const { VehicleManager } = await import('../src/vehicles.js?v=158');
+    const { VehicleManager } = await import('../src/vehicles.js?v=159');
     // Step cliff: z > -5 is at y = 4.0, z <= -5 drops to y = 0.0
     const world = {
       voxels: new Map(),
@@ -178,7 +178,7 @@ describe('v155: Physics Weight/Inertia & NPC Obstacle Awareness', () => {
   });
 
   test('granular tank damage (fuel leak, jammed turret, broken main gun) persists and Tank Crew repairs it via [Hold R]', async () => {
-    const { VehicleManager } = await import('../src/vehicles.js?v=158');
+    const { VehicleManager } = await import('../src/vehicles.js?v=159');
     const vm = Object.create(VehicleManager.prototype);
     vm.world = {
       voxels: new Map(),
@@ -262,5 +262,64 @@ describe('v155: Physics Weight/Inertia & NPC Obstacle Awareness', () => {
     assert.equal(tank.subsystems.engine, 'OK', 'Tank Crew [Hold R] must patch fuel leak');
     assert.equal(tank.subsystems.tracks, 'OK', 'Tank Crew [Hold R] must repair broken tracks');
     assert.ok(tank.fuelPct >= 70, `Tank Crew repair must refuel tank, got ${tank.fuelPct}`);
+  });
+
+  test('AI cars dynamically target contested/enemy objectives and hold tactical overwatch instead of 2-point ping-pong', async () => {
+    const { VehicleManager } = await import('../src/vehicles.js?v=159');
+    const world = {
+      voxels: new Map(),
+      key: (gx, gy, gz) => `${gx},${gy},${gz}`,
+      worldToGrid: (x, y, z, out = {}) => {
+        out.gx = Math.round(x);
+        out.gy = Math.round(y);
+        out.gz = Math.round(z);
+        return out;
+      },
+      flags: [
+        { id: 'A', owner: 'US', pos: new THREE.Vector3(-660, 2, -280) },
+        { id: 'C', owner: 'RU', contested: true, pos: new THREE.Vector3(60, 2, 10) },
+        { id: 'E', owner: 'RU', pos: new THREE.Vector3(660, 2, 280) }
+      ],
+      getGroundHeightAt: () => 2,
+      getRiverCenterX: () => 0,
+      isInsideBuildingOrContainer: () => false,
+      isInsideStaticStructure: () => false,
+      pushOutOfBuildingFootprint: (x, z) => ({ x, z }),
+      pushOutOfStaticStructures: (x, z) => ({ x, z }),
+      isVehicleBoxBlocked: () => false
+    };
+    const vm = Object.create(VehicleManager.prototype);
+    vm.world = world;
+    vm.vehicles = [];
+    vm.refreshTeamVehicleLists = () => {};
+    vm.checkVehicleRoadkills = () => {};
+
+    const humvee = {
+      id: 'ai_humvee_1',
+      name: 'M1151 HUMVEE',
+      type: 'humvee',
+      team: 'US',
+      fleetIndex: 1,
+      hp: 500,
+      maxHp: 500,
+      speed: 22,
+      forwardSpeed: 0,
+      yaw: 0,
+      turretYaw: 0,
+      pitch: 0,
+      roll: 0,
+      pos: new THREE.Vector3(-220, 2, -40),
+      mesh: new THREE.Group(),
+      turretPivot: new THREE.Group(),
+      wheels: [],
+      npcDriver: { pos: new THREE.Vector3(-220, 2, -40), playerOrderTimer: 0 },
+      patrolPoints: [new THREE.Vector3(-500, 2, -500), new THREE.Vector3(-520, 2, -500)]
+    };
+    vm.vehicles.push(humvee);
+
+    vm.update(0.1, null, null, null);
+    assert.ok(humvee._aiGoalPos, 'AI car must compute a dynamic tactical goal');
+    assert.ok(humvee._aiGoalPos.x > -200, `AI car should target contested/enemy objective rather than static patrolPoint (-500), got x=${humvee._aiGoalPos.x}`);
+    assert.ok(humvee.forwardSpeed > 0, 'AI car should accelerate toward its dynamic tactical goal');
   });
 });
