@@ -10,18 +10,18 @@ import {
   CASE_GOLD_CHANCE,
   CASE_GUN_POOL,
   GOLD_SPECIAL_POOL
-} from '../weapons.js?v=169';
-import { CLASS_META, WEAPON_GRID_SIZES, buildWeaponSvg, buildGearSvg } from '../assets/gunsmith-svg.js?v=169';
-import { FIELD_REQUISITIONS, VEHICLE_UPGRADE_CATALOG } from '../player/GunsmithState.js?v=169';
-import { B2_COLOR_PRESETS } from '../models/vehicle-model.js?v=169';
-import { AIRCRAFT_SPEED_RESEARCH } from '../assets/vehicle-defs.js?v=169';
-import { getAllowedRoleIds, resolveRoleForEra, ECONOMY, VEHICLE_STATS } from '../config.js?v=169';
-import { sound } from '../audio.js?v=169';
+} from '../weapons.js?v=170';
+import { CLASS_META, WEAPON_GRID_SIZES, buildWeaponSvg, buildGearSvg } from '../assets/gunsmith-svg.js?v=170';
+import { FIELD_REQUISITIONS, VEHICLE_UPGRADE_CATALOG } from '../player/GunsmithState.js?v=170';
+import { B2_COLOR_PRESETS } from '../models/vehicle-model.js?v=170';
+import { AIRCRAFT_SPEED_RESEARCH } from '../assets/vehicle-defs.js?v=170';
+import { getAllowedRoleIds, resolveRoleForEra, ECONOMY, VEHICLE_STATS } from '../config.js?v=170';
+import { sound } from '../audio.js?v=170';
 import {
   ARMORY_CASE_STATES,
   ARMORY_CASE_EVENTS,
   createArmoryCaseRouletteFSM
-} from '../core/StateMachines.js?v=169';
+} from '../core/StateMachines.js?v=170';
 
 export const GunsmithModal = {
   formatCashAmount(val) {
@@ -1484,12 +1484,9 @@ export const GunsmithModal = {
             (wepAttMap[activeCatObj.key] ||
               (activeCatObj.key === 'optic' ? 'factory' : 'stock')) === item.id;
           const isOwned =
-            (ownedUpgrades instanceof Set
-              ? ownedUpgrades.has(item.id)
-              : Boolean(
-                  ownedUpgrades[activeCatObj.key] &&
-                    ownedUpgrades[activeCatObj.key].includes(item.id)
-                )) || item.price === 0;
+            typeof this.player?.isAttachmentOwnedForWeapon === 'function'
+              ? this.player.isAttachmentOwnedForWeapon(workbenchWeaponId, activeCatObj.key, item.id)
+              : item.price === 0;
           const canAfford = totalCash >= item.price;
 
           const btnText = isEquipped
@@ -1536,11 +1533,6 @@ export const GunsmithModal = {
           };border:none;border-radius:4px;padding:4.5px 7px;font-size:9.5px;font-weight:900;cursor:pointer;">
                   ${btnText}
                 </button>
-                ${
-                  isOwned && item.price > 0
-                    ? `<button type="button" class="gs-mount-all-guns-btn" data-cat="${activeCatObj.key}" data-id="${item.id}" title="Mount across ALL owned firearms" style="background:rgba(0,210,211,0.2);border:1px solid #00d2d3;color:#81ecec;border-radius:4px;padding:4.5px 6px;font-size:9px;font-weight:900;cursor:pointer;flex-shrink:0;">⚡ All</button>`
-                    : ''
-                }
               </div>
             </div>
           `;

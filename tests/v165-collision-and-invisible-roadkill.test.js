@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { VehicleManager } from '../src/vehicles.js?v=169';
+import { VehicleManager } from '../src/vehicles.js?v=170';
 
 let passed = 0;
 let failed = 0;

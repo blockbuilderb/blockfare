@@ -8,11 +8,11 @@ import {
   CASE_GUN_POOL,
   GOLD_SPECIAL_POOL,
   createWeaponViewModel
-} from '../weapons.js?v=169';
-import { sound } from '../audio.js?v=169';
-import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=169';
-import { events } from '../events.js?v=169';
-import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=169';
+} from '../weapons.js?v=170';
+import { sound } from '../audio.js?v=170';
+import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=170';
+import { events } from '../events.js?v=170';
+import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=170';
 
 const DEFAULT_WEAPON_ATTACHMENTS = {
   muzzle: 'stock',
@@ -642,6 +642,9 @@ export const GunsmithMethods = {
     if (!this.weaponAttachments || typeof this.weaponAttachments !== 'object') {
       this.weaponAttachments = {};
     }
+    if (!this.weaponOwnedUpgrades || typeof this.weaponOwnedUpgrades !== 'object') {
+      this.weaponOwnedUpgrades = {};
+    }
     if (!this.warehouseStock || typeof this.warehouseStock !== 'object') {
       this.warehouseStock = { armorPlates: 2, medStims: 2, ammoPacks: 2 };
     }
@@ -936,6 +939,13 @@ export const GunsmithMethods = {
             }
           }
         }
+        if (parsed.weaponOwnedUpgrades && typeof parsed.weaponOwnedUpgrades === 'object') {
+          for (const [wId, arr] of Object.entries(parsed.weaponOwnedUpgrades)) {
+            if (Array.isArray(arr)) {
+              this.weaponOwnedUpgrades[wId] = Array.from(new Set(arr));
+            }
+          }
+        }
         if (parsed.equipped && typeof parsed.equipped === 'object') {
           for (const k of [
             'muzzle',
@@ -1051,6 +1061,7 @@ export const GunsmithMethods = {
         ownedWeapons: Array.from(this.ownedWeapons),
         classLoadoutSelections: this.classLoadoutSelections,
         weaponAttachments: this.weaponAttachments,
+        weaponOwnedUpgrades: this.weaponOwnedUpgrades,
         warehouseStock: this.warehouseStock,
         extractedRoundLoot: (this.extractedRoundLoot || []).slice(0, 24),
         warehouseStashItems: (this.warehouseStashItems || []).slice(0, 36),
@@ -1863,6 +1874,27 @@ export const GunsmithMethods = {
     };
   },
 
+  /**
+   * Per-Gun One-Time Attachment Ownership:
+   * - Soldier gear (`vest`, `backpack`, `tacticalGear`) is unlocked once per operator (`ownedUpgrades`).
+   * - Firearm attachments (`optic`, `muzzle`, `magazine`, `grip`, `ammoType`, etc.) are bought ONCE PER GUN
+   *   and stored in `this.weaponOwnedUpgrades[weaponId]` so you can freely swap them on/off that gun forever!
+   */
+  isAttachmentOwnedForWeapon(weaponId, category, itemId) {
+    this.ensureWarehouseStructures();
+    const list = ATTACHMENT_CATALOG[category];
+    const item = Array.isArray(list) ? list.find((it) => it.id === itemId) : null;
+    if (item && (item.price || 0) <= 0) return true;
+    if (category === 'vest' || category === 'backpack' || category === 'tacticalGear') {
+      return this.ownedUpgrades.has(itemId);
+    }
+    const wId = weaponId || this.getSelectedWeaponIdForClass(this.role, 'primary');
+    const attMap = this.weaponAttachments?.[wId];
+    if (attMap && attMap[category] === itemId) return true;
+    const ownedList = this.weaponOwnedUpgrades?.[wId];
+    return Array.isArray(ownedList) && ownedList.includes(itemId);
+  },
+
   buyOrEquipUpgrade(category, itemId, weaponId = null, paySource = 'warehouse') {
     this.ensureWarehouseStructures();
     const list = ATTACHMENT_CATALOG[category];
@@ -1870,8 +1902,13 @@ export const GunsmithMethods = {
     const item = list.find((it) => it.id === itemId);
     if (!item) return { ok: false, reason: 'ITEM NOT FOUND' };
 
+    const activePrimaryId = this.getSelectedWeaponIdForClass(this.role, 'primary');
+    const targetWeaponId = weaponId || activePrimaryId;
+    const isSoldierGear = category === 'vest' || category === 'backpack' || category === 'tacticalGear';
+
     let boughtNow = false;
-    if (!this.ownedUpgrades.has(item.id) && item.price > 0) {
+    const alreadyOwned = this.isAttachmentOwnedForWeapon(targetWeaponId, category, item.id);
+    if (!alreadyOwned && item.price > 0) {
       const payRes = this.spendFunds(item.price, paySource);
       if (!payRes.ok) {
         return {
@@ -1881,17 +1918,19 @@ export const GunsmithMethods = {
           shortBy: payRes.shortBy || item.price - this.cash
         };
       }
-      this.ownedUpgrades.add(item.id);
       boughtNow = true;
-    } else {
-      this.ownedUpgrades.add(item.id);
     }
 
-    const activePrimaryId = this.getSelectedWeaponIdForClass(this.role, 'primary');
-    const targetWeaponId = weaponId || activePrimaryId;
-    if (category === 'vest' || category === 'backpack' || category === 'tacticalGear') {
+    if (isSoldierGear) {
+      this.ownedUpgrades.add(item.id);
       this.equippedUpgrades[category] = item.id;
     } else {
+      if (!Array.isArray(this.weaponOwnedUpgrades[targetWeaponId])) {
+        this.weaponOwnedUpgrades[targetWeaponId] = [];
+      }
+      if (!this.weaponOwnedUpgrades[targetWeaponId].includes(item.id)) {
+        this.weaponOwnedUpgrades[targetWeaponId].push(item.id);
+      }
       const attMap = this.getWeaponAttachmentMap(targetWeaponId);
       attMap[category] = item.id;
       if (targetWeaponId === activePrimaryId) {
