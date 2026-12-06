@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { HudRenderer } from '../src/ui/HudRenderer.js?v=177';
+import { HudRenderer } from '../src/ui/HudRenderer.js?v=178';
 
 let passed = 0;
 let failed = 0;
@@ -31,6 +31,14 @@ test('Fixed aircraft guns (A-10 GAU-8, Fighter 20mm Vulcan, Hydra-70 Rockets) fi
   assert.ok(src.includes('const vulcanBaseDir = v._noseDir ? v._noseDir.clone() : noseDir.clone();'), 'Vulcan must use physical v._noseDir');
   assert.ok(src.includes('const rktDir = (v._noseDir ? v._noseDir.clone() : noseDir.clone()).normalize();'), 'Hydra-70 pods must launch along physical v._noseDir');
   assert.ok(src.includes('const heliNoseDir = v._noseDir'), 'Helicopter fixed stub-wing rocket pods must launch along physical nose boresight');
+  assert.ok(src.includes('const gunCcipDir = v._noseDir'), 'Fixed-wing GUN IMPACT CCIP must ray-march along physical v._noseDir, not camDir');
+  assert.ok(src.includes('const baseYawSlew = v.type === \'tank\' ? 0.77'), 'Tank/APC/AA turrets must traverse at finite angular speed');
+  assert.ok(src.includes('if (!v._gunBoreDir) v._gunBoreDir = new THREE.Vector3();'), 'Turreted armor must expose physical v._gunBoreDir for firing and HUD bore pipper');
+  const hudSrc = fs.readFileSync(
+    path.resolve('e:/Users/shoe/ATG_Projects/blockfare/src/ui/HudRenderer.js'),
+    'utf8'
+  );
+  assert.ok(hudSrc.includes("const wantTxt = isTurretedArmor ? 'GUN BORE' : 'NOSE GUN';"), 'HudRenderer must show 3D-projected GUN BORE pipper for tanks/APCs/AA');
 });
 
 test('Nose boresight vector is decoupled from off-axis mouse cursor yaw', () => {

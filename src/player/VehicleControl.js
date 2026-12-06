@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=177';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=177';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=177';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=177';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=177';
-import { events } from '../events.js?v=177';
+import { sound } from '../audio.js?v=178';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=178';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=178';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=178';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=178';
+import { events } from '../events.js?v=178';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=177';
+} from '../core/StateMachines.js?v=178';
 
 function markShared(asset) {
   if (asset) {
@@ -2870,19 +2870,47 @@ export const VehicleControlMethods = {
     this.pitch = THREE.MathUtils.clamp(this.pitch, minViewPitch, maxViewPitch);
 
     if (canControlTurret) {
-      if (turretJammed && (v.type === 'tank' || v.type === 'apc' || v.type === 'aa')) {
+      const isTurretedArmor = v.type === 'tank' || v.type === 'apc' || v.type === 'aa';
+      const targetTurretPitch = THREE.MathUtils.clamp(this.pitch, basePitchLimits.min, basePitchLimits.max);
+      if (turretJammed && isTurretedArmor) {
         // Turret ring jammed: main cannon cannot traverse until repaired, while Roof RWS still swivels 360°!
         if (typeof v.turretYaw !== 'number') v.turretYaw = this.yaw;
-      } else if (turretDamaged && (v.type === 'tank' || v.type === 'apc' || v.type === 'aa')) {
-        let tDiff = this.yaw - (v.turretYaw ?? this.yaw);
+        if (typeof v.turretPitch !== 'number') v.turretPitch = targetTurretPitch;
+      } else if (isTurretedArmor) {
+        // Realistic finite hydraulic/electric turret traverse & elevation slew speed (War Thunder / Squad feel)!
+        // Healthy speeds: MBT Tank ~44°/s yaw / 24°/s pitch; IFV APC ~62°/s yaw / 36°/s pitch; SPAAG AA ~95°/s yaw / 65°/s pitch.
+        if (typeof v.turretYaw !== 'number') v.turretYaw = this.yaw;
+        if (typeof v.turretPitch !== 'number') v.turretPitch = targetTurretPitch;
+        let tDiff = this.yaw - v.turretYaw;
         while (tDiff > Math.PI) tDiff -= Math.PI * 2;
         while (tDiff < -Math.PI) tDiff += Math.PI * 2;
-        const maxSlew = 0.48 * dt;
-        v.turretYaw = (v.turretYaw ?? this.yaw) + THREE.MathUtils.clamp(tDiff, -maxSlew, maxSlew);
+        const baseYawSlew = v.type === 'tank' ? 0.77 : v.type === 'apc' ? 1.08 : 1.65;
+        const basePitchSlew = v.type === 'tank' ? 0.42 : v.type === 'apc' ? 0.63 : 1.15;
+        const dmgScale = turretDamaged ? 0.45 : 1.0;
+        const maxYawSlew = baseYawSlew * dmgScale * dt;
+        const maxPitchSlew = basePitchSlew * dmgScale * dt;
+        v.turretYaw += THREE.MathUtils.clamp(tDiff, -maxYawSlew, maxYawSlew);
+        while (v.turretYaw > Math.PI) v.turretYaw -= Math.PI * 2;
+        while (v.turretYaw < -Math.PI) v.turretYaw += Math.PI * 2;
+        const pDiff = targetTurretPitch - v.turretPitch;
+        v.turretPitch = THREE.MathUtils.clamp(
+          v.turretPitch + THREE.MathUtils.clamp(pDiff, -maxPitchSlew, maxPitchSlew),
+          basePitchLimits.min,
+          basePitchLimits.max
+        );
       } else {
         v.turretYaw = this.yaw;
+        v.turretPitch = targetTurretPitch;
       }
-      v.turretPitch = THREE.MathUtils.clamp(this.pitch, basePitchLimits.min, basePitchLimits.max);
+      // Store physical turret gun bore world direction vector for ballistic firing & 3D-projected GUN BORE HUD pipper!
+      if (isTurretedArmor) {
+        if (!v._gunBoreDir) v._gunBoreDir = new THREE.Vector3();
+        const ty = v.turretYaw ?? this.yaw;
+        const tp = v.turretPitch ?? 0;
+        v._gunBoreDir
+          .set(-Math.sin(ty) * Math.cos(tp), Math.sin(tp), -Math.cos(ty) * Math.cos(tp))
+          .normalize();
+      }
       if (v.type === 'tank') {
         // Solo combined control: if no separate player occupies Seat [F3] AND no AI Roof Gunner is actively
         // engaging a target in another direction, Roof RWS tracks player's crosshair 360°!
@@ -3180,7 +3208,9 @@ export const VehicleControlMethods = {
         : secondaryMgKeyHeld || (this.isFiring && activeSlot === 1));
     const wantFireCoax = hasCoax && !v.coaxOverheated && wantFireSecondaryOrCoax;
 
-    const turHorizFwd = _vcTurHorizFwd.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).normalize();
+    const turYawForMuzzle =
+      v.type === 'tank' || v.type === 'apc' || v.type === 'aa' ? v.turretYaw ?? this.yaw : this.yaw;
+    const turHorizFwd = _vcTurHorizFwd.set(-Math.sin(turYawForMuzzle), 0, -Math.cos(turYawForMuzzle)).normalize();
     const muzzleOrigin = v.pos
       .clone()
       .setY(v.pos.y + (v.type === 'tank' ? 2.25 : v.isEmplacement ? 1.55 : 2.65))
@@ -3460,7 +3490,8 @@ export const VehicleControlMethods = {
           }
         }
 
-        const aimTarget = this.computeVehicleAimTarget(camOrigin, camDir, v, 420);
+        const boreDir = v._gunBoreDir || camDir;
+        const aimTarget = this.computeVehicleAimTarget(muzzleOrigin, boreDir, v, 420);
         const targetDist = muzzleOrigin.distanceTo(aimTarget.point);
         const shellSpeed = PROJECTILES.TANK_SHELL.speed;
         const shellGrav = PROJECTILES.TANK_SHELL.gravity;
@@ -3497,7 +3528,8 @@ export const VehicleControlMethods = {
         this.addShake(0.12);
         sound.playGunshot('autocannon', 0);
 
-        const aimTarget = this.computeVehicleAimTarget(camOrigin, camDir, v, 185);
+        const boreDir = v._gunBoreDir || camDir;
+        const aimTarget = this.computeVehicleAimTarget(muzzleOrigin, boreDir, v, 185);
         const targetDist = muzzleOrigin.distanceTo(aimTarget.point);
         const acSpeed = PROJECTILES.AUTOCANNON.speed;
         const acGrav = PROJECTILES.AUTOCANNON.gravity;
@@ -3834,7 +3866,7 @@ export const VehicleControlMethods = {
           .clone()
           .add(new THREE.Vector3(0, v.type === 'tank' ? 2.18 : 2.48, 0))
           .addScaledVector(turHorizFwd, 1.85);
-        const coaxAim = this.computeVehicleAimTarget(camOrigin, camDir, v, 210);
+        const coaxAim = this.computeVehicleAimTarget(coaxOrigin, v._gunBoreDir || camDir, v, 210);
         const coaxBaseDir = coaxAim.point.clone().sub(coaxOrigin).normalize();
         const coaxSpread = 0.002; // Stabilized turret coax (~0.11° dispersion)
         const coaxDir = coaxBaseDir
@@ -6961,13 +6993,16 @@ export const VehicleControlMethods = {
       }
     } else if (!isBombOrdnanceSelected) {
       // Cannon / Rocket True Curved Ballistic Ray-March Pipper:
-      // Steps along the exact gravity-curved parabola (`noseMuzzle + camDir * v * t - 0.5 * g * t²`)
-      // and stops at the FIRST terrain/target intersection — NEVER floating a mid-air ring in front of the plane!
+      // Fixed-wing cannons & Hydra rockets fire strictly along physical nose boresight (`v._noseDir`),
+      // NEVER along the mouse cursor (`camDir`) — so GUN IMPACT stays aligned with the NOSE GUN indicator!
       const isRocketMode = v.aircraftRole === 'cas' && activeWpnSlot === 1;
       const projSpd = isRocketMode ? (PROJECTILES.AIR_ROCKET?.speed || 175) : 360;
       const projGrav = isRocketMode ? (PROJECTILES.AIR_ROCKET?.gravity || 0.65) : 4.5;
-      const ccipMuzzleOrigin = _vehScratchB.copy(v.pos).addScaledVector(flightDir, 4.2);
-      const directHit = this.computeVehicleAimTarget(ccipMuzzleOrigin, camDir, v, 2100);
+      const gunCcipDir = v._noseDir
+        ? _vehScratchA.copy(v._noseDir).normalize()
+        : _vehScratchA.copy(flightDir).normalize();
+      const ccipMuzzleOrigin = _vehScratchB.copy(v.pos).addScaledVector(gunCcipDir, 4.2);
+      const directHit = this.computeVehicleAimTarget(ccipMuzzleOrigin, gunCcipDir, v, 2100);
       const maxRayDist = Math.min(1850, Math.max(45, directHit.distance));
       const maxT = maxRayDist / projSpd;
       let hitFound = false;
@@ -6977,9 +7012,9 @@ export const VehicleControlMethods = {
       const steps = 20;
       for (let si = 1; si <= steps; si++) {
         const t = (maxT * si) / steps;
-        const sx = ccipMuzzleOrigin.x + camDir.x * projSpd * t;
-        const sy = ccipMuzzleOrigin.y + camDir.y * projSpd * t - 0.5 * projGrav * t * t;
-        const sz = ccipMuzzleOrigin.z + camDir.z * projSpd * t;
+        const sx = ccipMuzzleOrigin.x + gunCcipDir.x * projSpd * t;
+        const sy = ccipMuzzleOrigin.y + gunCcipDir.y * projSpd * t - 0.5 * projGrav * t * t;
+        const sz = ccipMuzzleOrigin.z + gunCcipDir.z * projSpd * t;
         const gh = this.world ? this.world.getGroundHeightAt(sx, sz) : 0;
         if (sy <= gh + 0.25) {
           const prevGh = this.world ? this.world.getGroundHeightAt(prevX, prevZ) : gh;

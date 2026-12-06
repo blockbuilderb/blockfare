@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=177';
+import { sound } from '../audio.js?v=178';
 import {
   DEV_OPTIONS,
   PLAYER,
@@ -9,22 +9,22 @@ import {
   DEPLOYABLES,
   getAllowedRoleIds,
   resolveRoleForEra
-} from '../config.js?v=177';
-import { events } from '../events.js?v=177';
+} from '../config.js?v=178';
+import { events } from '../events.js?v=178';
 import {
   WEAPON_DEFS,
   ATTACHMENT_CATALOG,
   createWeaponViewModel,
   getWeaponHipOffsetX
-} from '../weapons.js?v=177';
-import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=177';
+} from '../weapons.js?v=178';
+import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=178';
 import {
   evaluateMarksmanShot,
   computeBallisticSolution,
   syncActiveMarksmanTitle,
   saveMarksmanProfile,
   loadMarksmanProfile
-} from './MarksmanSystem.js?v=177';
+} from './MarksmanSystem.js?v=178';
 
 function markShared(asset) {
   if (asset) {
@@ -4104,26 +4104,54 @@ export const CombatMethods = {
         this._tacticalLaserDot.material.color.setHex(laserColor);
       }
 
+      const adsT = this.adsAmount || 0;
+      this.camera.updateMatrixWorld?.(true);
       this.camera.getWorldPosition(_railOrigin);
       this.camera.getWorldQuaternion(_railQuat);
-      _railDir.set(0, 0, -1).applyQuaternion(_railQuat).normalize();
-      _railRight.set(1, 0, 0).applyQuaternion(_railQuat).normalize();
-      _railUp.set(0, 1, 0).applyQuaternion(_railQuat).normalize();
 
-      const adsT = this.adsAmount || 0;
-      _railStart
-        .copy(_railOrigin)
-        .addScaledVector(_railRight, 0.14 * (1 - adsT * 0.78))
-        .addScaledVector(_railUp, -0.095 * (1 - adsT * 0.55))
-        .addScaledVector(_railDir, 0.52);
+      // Follow the physical 3D weapon viewmodel (`cur.mesh`) orientation & muzzle rail so sprinting,
+      // walking, reloading, and weapon sway swing the 3D laser beam naturally to the side!
+      const wepMesh = cur?.mesh;
+      if (wepMesh && typeof wepMesh.getWorldQuaternion === 'function') {
+        wepMesh.updateMatrixWorld?.(true);
+        const camQuatX = _railQuat.x;
+        const camQuatY = _railQuat.y;
+        const camQuatZ = _railQuat.z;
+        const camQuatW = _railQuat.w;
+        wepMesh.getWorldQuaternion(_railQuat);
+        // Smoothly converge onto exact camera bore only when firmly aiming down sights
+        if (adsT > 0.05) {
+          const blendAds = Math.min(1, adsT * adsT);
+          _muzzleQuat.set(camQuatX, camQuatY, camQuatZ, camQuatW);
+          _railQuat.slerp(_muzzleQuat, blendAds);
+        }
+        _railDir.set(0, 0, -1).applyQuaternion(_railQuat).normalize();
+        const muzzleRef = wepMesh.userData?.animRefs?.muzzleFlash;
+        if (muzzleRef && typeof muzzleRef.getWorldPosition === 'function') {
+          muzzleRef.getWorldPosition(_railStart);
+        } else {
+          wepMesh.getWorldPosition(_railStart);
+          _railStart.addScaledVector(_railDir, 0.42);
+        }
+      } else {
+        _railDir.set(0, 0, -1).applyQuaternion(_railQuat).normalize();
+        _railRight.set(1, 0, 0).applyQuaternion(_railQuat).normalize();
+        _railUp.set(0, 1, 0).applyQuaternion(_railQuat).normalize();
+        _railStart
+          .copy(_railOrigin)
+          .addScaledVector(_railRight, 0.14 * (1 - adsT * 0.78))
+          .addScaledVector(_railUp, -0.095 * (1 - adsT * 0.55))
+          .addScaledVector(_railDir, 0.52);
+      }
 
       const maxLaserDist = 85;
       let hitDist = maxLaserDist;
-      const voxelHit = this.world?.raycastVoxel?.(_railOrigin, _railDir, maxLaserDist);
+      const rayStart = adsT > 0.65 ? _railOrigin : _railStart;
+      const voxelHit = this.world?.raycastVoxel?.(rayStart, _railDir, maxLaserDist);
       if (voxelHit && typeof voxelHit.dist === 'number') {
-        hitDist = Math.max(0.8, voxelHit.dist - 0.04);
+        hitDist = Math.max(0.6, voxelHit.dist - 0.04);
       }
-      _railEnd.copy(_railOrigin).addScaledVector(_railDir, hitDist);
+      _railEnd.copy(rayStart).addScaledVector(_railDir, hitDist);
 
       const posAttr = this._tacticalLaserLine.geometry.getAttribute('position');
       posAttr.setXYZ(0, _railStart.x, _railStart.y, _railStart.z);
@@ -4153,8 +4181,17 @@ export const CombatMethods = {
       this._tacticalFlashlight.intensity = flIntensity;
       this._tacticalFlashlight.distance = flDistance;
       this._tacticalFlashlight.angle = flAngle;
+      this.camera.updateMatrixWorld?.(true);
       this.camera.getWorldPosition(_railOrigin);
       this.camera.getWorldQuaternion(_railQuat);
+      const wepMeshFl = cur?.mesh;
+      if (wepMeshFl && typeof wepMeshFl.getWorldQuaternion === 'function') {
+        wepMeshFl.updateMatrixWorld?.(true);
+        _muzzleQuat.copy(_railQuat);
+        wepMeshFl.getWorldQuaternion(_railQuat);
+        const adsTFl = this.adsAmount || 0;
+        _railQuat.slerp(_muzzleQuat, Math.min(1, 0.25 + adsTFl * 0.75));
+      }
       _railDir.set(0, 0, -1).applyQuaternion(_railQuat).normalize();
       this._tacticalFlashlight.position.copy(_railOrigin);
       this._tacticalFlashlightTarget.position.copy(_railOrigin).addScaledVector(_railDir, 30);

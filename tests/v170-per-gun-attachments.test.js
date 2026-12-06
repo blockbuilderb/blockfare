@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { GunsmithMethods } from '../src/player/GunsmithState.js?v=177';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=177';
-import { ATTACHMENT_CATALOG, WEAPON_DEFS } from '../src/weapons.js?v=177';
+import { GunsmithMethods } from '../src/player/GunsmithState.js?v=178';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=178';
+import { ATTACHMENT_CATALOG, WEAPON_DEFS } from '../src/weapons.js?v=178';
 
 let passed = 0;
 let failed = 0;
@@ -191,6 +191,50 @@ test('Tactical Laser, Weapon Flashlight, and 40mm UGL propagate through buildCus
   sunBotFacingPlayer.yaw = Math.PI; // -Z facing away
   p.enemyFlashlightGlare = 0;
   assert.equal(p.computeEnemyFlashlightGlare(), 0, 'bot facing away must not blind player');
+});
+
+test('3D Laser Beam swings sideways with weapon mesh rotation during sprint and converges to center in ADS', () => {
+  const p = Object.create(CombatMethods);
+  p.tacticalRailEnabled = true;
+  p.dead = false;
+  p.downed = false;
+  p.activeVehicle = null;
+  p.adsAmount = 0;
+  p.scene = { add: () => {} };
+  p.world = { raycastVoxel: () => null };
+  p.camera = {
+    updateMatrixWorld: () => {},
+    getWorldPosition: (v) => v.set(0, 2, 0),
+    getWorldQuaternion: (q) => q.set(0, 0, 0, 1) // looking straight -Z
+  };
+  // Simulate sprinting weapon cant rotated +0.48 rad around Y (tilted left across chest)
+  const sprintHalfY = Math.sin(0.48 * 0.5);
+  const sprintCosY = Math.cos(0.48 * 0.5);
+  const mockMuzzle = {
+    getWorldPosition: (v) => v.set(0.18, 1.88, -0.5)
+  };
+  const mockMesh = {
+    updateMatrixWorld: () => {},
+    getWorldQuaternion: (q) => q.set(0, sprintHalfY, 0, sprintCosY),
+    getWorldPosition: (v) => v.set(0.18, 1.88, -0.3),
+    userData: { animRefs: { muzzleFlash: mockMuzzle } }
+  };
+  p.currentWeapon = () => ({
+    def: { hasLaser: true, laserColor: 0xff2a2a },
+    mesh: mockMesh
+  });
+
+  p.updateTacticalRailVisuals();
+  assert.ok(p._tacticalLaserLine?.visible, 'laser beam should be visible');
+  const posAttr = p._tacticalLaserLine.geometry.getAttribute('position');
+  const endXSprint = posAttr.getX(1);
+  assert.ok(Math.abs(endXSprint) > 25, `laser endpoint X should swing strongly sideways when sprinting (got ${endXSprint})`);
+
+  // In full ADS, laser converges back toward center camera bore (X ~ 0)
+  p.adsAmount = 1.0;
+  p.updateTacticalRailVisuals();
+  const endXAds = posAttr.getX(1);
+  assert.ok(Math.abs(endXAds) < 1.0, `laser endpoint X should converge to center bore in ADS (got ${endXAds})`);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

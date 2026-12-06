@@ -1,5 +1,5 @@
-import { sound } from '../audio.js?v=177';
-import { DEV_OPTIONS } from '../config.js?v=177';
+import { sound } from '../audio.js?v=178';
+import { DEV_OPTIONS } from '../config.js?v=178';
 
 export const SettingsModal = {
   bindSettingsEvents() {

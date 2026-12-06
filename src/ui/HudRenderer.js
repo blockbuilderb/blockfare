@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=177';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=177';
-import { sound } from '../audio.js?v=177';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=178';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=178';
+import { sound } from '../audio.js?v=178';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -6797,11 +6797,19 @@ export const HudRenderer = {
   updateAircraftNoseBoresightPipper(activeVeh) {
     if (typeof document === 'undefined' || !this.hudEl) return;
     let pEl = this.el('aircraft-nose-boresight-pipper');
-    const show = Boolean(
+    const isFixedWingNose = Boolean(
       activeVeh &&
         activeVeh.isAircraft &&
         !activeVeh.isHelicopter &&
-        activeVeh.aircraftRole !== 'gunship' &&
+        activeVeh.aircraftRole !== 'gunship'
+    );
+    const isTurretedArmor = Boolean(
+      activeVeh &&
+        (activeVeh.type === 'tank' || activeVeh.type === 'apc' || activeVeh.type === 'aa') &&
+        (this.player?.activeVehicleSeatIdx ?? 0) !== 2
+    );
+    const show = Boolean(
+      (isFixedWingNose || isTurretedArmor) &&
         !this.player?.dead &&
         this.player?.camera
     );
@@ -6844,6 +6852,8 @@ export const HudRenderer = {
 
     const lblEl = pEl.querySelector('.nose-gun-label');
     if (lblEl) {
+      const wantTxt = isTurretedArmor ? 'GUN BORE' : 'NOSE GUN';
+      if (lblEl.textContent !== wantTxt) lblEl.textContent = wantTxt;
       const showLbl = nowMs - (this._nosePipperEnteredAtMs || 0) < 5000;
       const targetOp = showLbl ? '0.92' : '0';
       if (lblEl.style.opacity !== targetOp) lblEl.style.opacity = targetOp;
@@ -6851,17 +6861,36 @@ export const HudRenderer = {
 
     if (!this._noseProjVec) this._noseProjVec = new THREE.Vector3();
     if (!this._noseDirTmp) this._noseDirTmp = new THREE.Vector3();
-    if (activeVeh._noseDir) {
-      this._noseDirTmp.copy(activeVeh._noseDir).normalize();
+    if (isTurretedArmor) {
+      if (activeVeh._gunBoreDir) {
+        this._noseDirTmp.copy(activeVeh._gunBoreDir).normalize();
+      } else {
+        const ty = activeVeh.turretYaw ?? activeVeh.yaw ?? 0;
+        const tp = activeVeh.turretPitch ?? 0;
+        this._noseDirTmp
+          .set(-Math.sin(ty) * Math.cos(tp), Math.sin(tp), -Math.cos(ty) * Math.cos(tp))
+          .normalize();
+      }
+      this._noseProjVec
+        .set(
+          activeVeh.pos.x,
+          activeVeh.pos.y + (activeVeh.type === 'tank' ? 2.25 : 2.65),
+          activeVeh.pos.z
+        )
+        .addScaledVector(this._noseDirTmp, 220)
+        .project(this.player.camera);
     } else {
-      const e = new THREE.Euler(activeVeh.pitch || 0, activeVeh.yaw || 0, activeVeh.roll || 0, 'YXZ');
-      this._noseDirTmp.set(0, 0, -1).applyEuler(e).normalize();
+      if (activeVeh._noseDir) {
+        this._noseDirTmp.copy(activeVeh._noseDir).normalize();
+      } else {
+        const e = new THREE.Euler(activeVeh.pitch || 0, activeVeh.yaw || 0, activeVeh.roll || 0, 'YXZ');
+        this._noseDirTmp.set(0, 0, -1).applyEuler(e).normalize();
+      }
+      this._noseProjVec
+        .copy(activeVeh.pos)
+        .addScaledVector(this._noseDirTmp, 420)
+        .project(this.player.camera);
     }
-
-    this._noseProjVec
-      .copy(activeVeh.pos)
-      .addScaledVector(this._noseDirTmp, 420)
-      .project(this.player.camera);
 
     if (this._noseProjVec.z >= 1.0) {
       this._setDisplay(pEl, 'none');
