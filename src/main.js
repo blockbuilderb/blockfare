@@ -1,12 +1,12 @@
 import * as THREE from '../vendor/three.module.js';
-import { VoxelWorld } from './world.js?v=166';
-import { VehicleManager } from './vehicles.js?v=166';
-import { BotManager } from './bots.js?v=166';
-import { PlayerController } from './player.js?v=166';
-import { NetworkManager } from './network.js?v=166';
-import { UIManager } from './ui.js?v=166';
-import { TelemetryLogger } from './telemetry.js?v=166';
-import { sound } from './audio.js?v=166';
+import { VoxelWorld } from './world.js?v=167';
+import { VehicleManager } from './vehicles.js?v=167';
+import { BotManager } from './bots.js?v=167';
+import { PlayerController } from './player.js?v=167';
+import { NetworkManager } from './network.js?v=167';
+import { UIManager } from './ui.js?v=167';
+import { TelemetryLogger } from './telemetry.js?v=167';
+import { sound } from './audio.js?v=167';
 import {
   CAMERA,
   LIGHTING,
@@ -15,10 +15,11 @@ import {
   WEATHER,
   SKY_FOG_COLOR,
   getFactionLabel
-} from './config.js?v=166';
-import { events, makeEventBridge } from './events.js?v=166';
-import { GameStateMachineRegistry } from './core/StateMachines.js?v=166';
-import { SideMissionSystem } from './world/SideMissionSystem.js?v=166';
+} from './config.js?v=167';
+import { events, makeEventBridge } from './events.js?v=167';
+import { GameStateMachineRegistry } from './core/StateMachines.js?v=167';
+import { SideMissionSystem } from './world/SideMissionSystem.js?v=167';
+import { MineSystem } from './world/MineSystem.js?v=167';
 
 const WATCHDOG_STAGES = ['world', 'vehicles', 'player', 'bots', 'network', 'audio', 'ui', 'render'];
 const _tmpCommsPos = new THREE.Vector3();
@@ -131,6 +132,8 @@ class BattleBitGame {
     if (this.hemiLight) this.world._hemiLight = this.hemiLight;
     if (this.sunLight) this.world._sunLight = this.sunLight;
     this.sideMissions = new SideMissionSystem(this.scene, this.world);
+    this.mineSystem = new MineSystem(this.scene, this.world);
+    this.world.mineSystem = this.mineSystem;
     this.activeEra = this.world.era || 'modern';
     this.vehicleManager = new VehicleManager(this.scene, this.world);
     this.botManager = new BotManager(this.scene, this.world);
@@ -456,6 +459,9 @@ class BattleBitGame {
     if (this.sunLight) this.world._sunLight = this.sunLight;
     if (this.sideMissions) this.sideMissions.dispose();
     this.sideMissions = new SideMissionSystem(this.scene, this.world);
+    if (this.mineSystem) this.mineSystem.dispose();
+    this.mineSystem = new MineSystem(this.scene, this.world);
+    this.world.mineSystem = this.mineSystem;
     this.activeEra = this.world.era || targetEra;
     this.vehicleManager = new VehicleManager(this.scene, this.world);
     this.botManager = new BotManager(this.scene, this.world);
@@ -1953,6 +1959,16 @@ class BattleBitGame {
           this.player.onAwardXp
         );
       });
+      if (this.mineSystem && !onDeployMenu && !this.matchEnded && this.activeEra === 'modern') {
+        this.mineSystem.update(
+          dt,
+          this.vehicleManager,
+          this.botManager,
+          this.player,
+          (pos, rad, dmg, owner, broken, wep) =>
+            this.handleExplosionDamage(pos, rad, dmg, owner, broken, wep)
+        );
+      }
       if (this.sideMissions && !onDeployMenu && !this.matchEnded && this.activeEra === 'modern') {
         this.sideMissions.update(dt, this.player, this.vehicleManager, this.ui, (team, bonus) => {
           if (team === 'US') this.ticketsUS += bonus;

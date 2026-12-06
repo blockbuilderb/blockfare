@@ -1,8 +1,8 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=166';
-import { TERRAIN } from '../config.js?v=166';
-import { events } from '../events.js?v=166';
-import { createAmmoStashMesh } from '../models/prop-models.js?v=166';
+import { sound } from '../audio.js?v=167';
+import { TERRAIN } from '../config.js?v=167';
+import { events } from '../events.js?v=167';
+import { createAmmoStashMesh } from '../models/prop-models.js?v=167';
 
 const VOXEL_SIZE = 1.25;
 const DEBRIS_POOL_CAPACITY = 384;
@@ -915,6 +915,9 @@ export const ProjectileManager = {
   _damageVoxelsInSphere(worldPos, radius, maxDamage, falloffPad, dmgScale, broadcastFn) {
     if (typeof this.damageBridgeAt === 'function' && maxDamage >= 90) {
       this.damageBridgeAt(worldPos.x, worldPos.z, radius, maxDamage);
+    }
+    if (this.mineSystem && typeof this.mineSystem.detonateMinesInRadius === 'function' && maxDamage >= 60) {
+      this.mineSystem.detonateMinesInRadius(worldPos, radius);
     }
     const gCenter = this.worldToGrid(worldPos.x, worldPos.y, worldPos.z, _tmpGrid);
     const cgx = gCenter.gx;
@@ -2076,7 +2079,7 @@ export const ProjectileManager = {
               : pType === 'ac130_40mm' || pType === 'air_rocket'
               ? 240
               : pType === 'rpg'
-              ? 185
+              ? 245
               : 95);
           const aud = computeListenerAudio(listener, hitPos);
           const soundScale =

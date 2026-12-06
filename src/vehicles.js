@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=166';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=166';
+import { sound } from './audio.js?v=167';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=167';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=166';
+} from './assets/vehicle-defs.js?v=167';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=166';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=166';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=166';
-import { events, makeEventBridge } from './events.js?v=166';
+} from './models/vehicle-model.js?v=167';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=167';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=167';
+import { events, makeEventBridge } from './events.js?v=167';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=166';
+} from './core/StateMachines.js?v=167';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -229,6 +229,8 @@ export function classifyWeaponBallistics(weaponName = '') {
       w.includes('DYNAMITE') ||
       w.includes('T-REX') ||
       w.includes('RAM CRUSH') ||
+      w.includes('ANTI-TANK MINE') ||
+      w.includes('AT MINE') ||
       w.includes('MISSILE') ||
       w.includes('STINGER') ||
       w.includes('IGLA') ||
@@ -4023,7 +4025,7 @@ export class VehicleManager {
         (elevSinFromAttacker >= 0.34 ||
           isAc130105mm ||
           isAc13040mm ||
-          /JDAM|GBU|MORTAR|CARPET|MK-82|FAB-250|MOP|FOAB|HELLFIRE|GRIFFIN/.test(wUpArmor));
+          /JDAM|GBU|MORTAR|CARPET|MK-82|FAB-250|MOP|FOAB|HELLFIRE|GRIFFIN|ANTI-TANK MINE|AT MINE/.test(wUpArmor));
 
       if (isOverheadTopAttack) {
         hitZone = 'TOP ROOF';

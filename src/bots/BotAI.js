@@ -1,9 +1,9 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=166';
-import { BOT } from '../config.js?v=166';
-import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=166';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=166';
-import { events } from '../events.js?v=166';
+import { sound } from '../audio.js?v=167';
+import { BOT } from '../config.js?v=167';
+import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=167';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=167';
+import { events } from '../events.js?v=167';
 
 const BACKBLAST_COLOR = new THREE.Color(0x95a5a6);
 
@@ -1480,6 +1480,25 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
             const foundBld = this.world.findNearestDamagedBuilding(defendedFlag.pos, 26.0);
             if (foundBld && foundBld.building) {
               this.world.repairBuilding(foundBld.building, 60, bot.pos, null);
+            }
+          }
+          // AI Combat Engineers also lay defensive Anti-Tank Mines (road approaches) & Anti-Personnel Mines around held FOBs!
+          const ms = this.world?.mineSystem;
+          if (ms && (this.world?.era || 'modern') === 'modern') {
+            const atCnt = ms.countMinesForFlag(defendedFlag.id, bot.team, 'AT_MINE');
+            const apCnt = ms.countMinesForFlag(defendedFlag.id, bot.team, 'AP_MINE');
+            if (atCnt < 4) {
+              const ang = (atCnt / 4) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+              const dist = 22 + Math.random() * 14;
+              const mx = defendedFlag.pos.x + Math.cos(ang) * dist;
+              const mz = defendedFlag.pos.z + Math.sin(ang) * dist;
+              ms.placeMine('AT_MINE', { x: mx, y: 0, z: mz }, bot.team, bot, defendedFlag.id);
+            } else if (apCnt < 3) {
+              const ang = (apCnt / 3) * Math.PI * 2 + 0.6 + (Math.random() - 0.5) * 0.4;
+              const dist = 11 + Math.random() * 7;
+              const mx = defendedFlag.pos.x + Math.cos(ang) * dist;
+              const mz = defendedFlag.pos.z + Math.sin(ang) * dist;
+              ms.placeMine('AP_MINE', { x: mx, y: 0, z: mz }, bot.team, bot, defendedFlag.id);
             }
           }
         }

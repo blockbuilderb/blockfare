@@ -1,12 +1,60 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=166';
-import { sound } from '../audio.js?v=166';
-import { DISTANCES } from '../config.js?v=166';
-import { events } from '../events.js?v=166';
+import { VOXEL_SIZE } from '../world.js?v=167';
+import { sound } from '../audio.js?v=167';
+import { DISTANCES } from '../config.js?v=167';
+import { events } from '../events.js?v=167';
 
 export const FortificationMethods = {
   getBlueprintName() {
     return this.buildBlueprints[this.buildBlueprintIndex] || 'CHEST WALL';
+  },
+
+  /**
+   * [H] Plants an Anti-Tank Mine (AT_MINE) • [Shift+H] Plants an Anti-Personnel Mine (AP_MINE)
+   * right ahead of the player to fortify FOB approaches and ambush rushing enemy armor!
+   */
+  placeDeployableMine(mineType = 'AT_MINE') {
+    if (this.dead || this.downed || this.activeVehicle) return null;
+    if ((this.world?.era || 'modern') !== 'modern') return null;
+    const ms = this.world?.mineSystem;
+    if (!ms || typeof ms.placeMine !== 'function') return null;
+
+    const isAt = mineType !== 'AP_MINE';
+    const maxAt = this.role === 'engineer' ? 5 : 3;
+    const maxAp = this.role === 'engineer' ? 4 : 3;
+    if (typeof this.atMinesLeft !== 'number') this.atMinesLeft = maxAt;
+    if (typeof this.apMinesLeft !== 'number') this.apMinesLeft = maxAp;
+
+    if (isAt && this.atMinesLeft <= 0) {
+      sound.playEmptyClick?.();
+      this.onAwardXp?.(0, '💣 OUT OF ANTI-TANK MINES — RESUPPLY AT AMMO CRATE OR FOB SUPPLY TRUCK!');
+      return null;
+    }
+    if (!isAt && this.apMinesLeft <= 0) {
+      sound.playEmptyClick?.();
+      this.onAwardXp?.(0, '💣 OUT OF ANTI-PERSONNEL MINES — RESUPPLY AT AMMO CRATE OR FOB SUPPLY TRUCK!');
+      return null;
+    }
+
+    const fwdX = -Math.sin(this.yaw || 0);
+    const fwdZ = -Math.cos(this.yaw || 0);
+    const placePos = new THREE.Vector3(this.pos.x + fwdX * 1.85, this.pos.y, this.pos.z + fwdZ * 1.85);
+    const mine = ms.placeMine(isAt ? 'AT_MINE' : 'AP_MINE', placePos, this.team || 'US', this, null);
+    if (!mine) return null;
+
+    if (isAt) this.atMinesLeft--;
+    else this.apMinesLeft--;
+
+    sound.playBuildHammer?.();
+    if (this.onAwardXp) {
+      this.onAwardXp(
+        15,
+        isAt
+          ? `💣 PLANTED ANTI-TANK MINE (${this.atMinesLeft} AT LEFT • [SHIFT+H] AP MINE)`
+          : `💣 PLANTED ANTI-PERSONNEL MINE (${this.apMinesLeft} AP LEFT • [H] AT MINE)`
+      );
+    }
+    return mine;
   },
 
   /**

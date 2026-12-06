@@ -2,16 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
 
-import { VoxelWorld } from '../src/world/VoxelWorld.js?v=166';
-import { WEAPON_DEFS } from '../src/weapons.js?v=166';
+import { VoxelWorld } from '../src/world/VoxelWorld.js?v=167';
+import { WEAPON_DEFS } from '../src/weapons.js?v=167';
 import {
   createWeaponViewModel,
   updateFirstPersonArmShoulders
-} from '../src/models/weapon-model.js?v=166';
-import { PlayerController } from '../src/player/PlayerController.js?v=166';
-import { BotManager } from '../src/bots/BotManager.js?v=166';
-import { VehicleManager } from '../src/vehicles.js?v=166';
-import { DISTANCES } from '../src/config.js?v=166';
+} from '../src/models/weapon-model.js?v=167';
+import { PlayerController } from '../src/player/PlayerController.js?v=167';
+import { BotManager } from '../src/bots/BotManager.js?v=167';
+import { VehicleManager } from '../src/vehicles.js?v=167';
+import { DISTANCES } from '../src/config.js?v=167';
 
 test('v146: C-to-D corridor, dry valley & HQ sunken bunkers never false-trigger river water or floating infantry', () => {
   const scene = new THREE.Scene();

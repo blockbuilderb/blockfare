@@ -1,31 +1,31 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=166';
-import { sound } from '../audio.js?v=166';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=166';
+import { VOXEL_SIZE } from '../world.js?v=167';
+import { sound } from '../audio.js?v=167';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=167';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=166';
+} from '../utils/KeyboardShortcuts.js?v=167';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=166';
-import { events, makeEventBridge } from '../events.js?v=166';
-import { GunsmithMethods } from './GunsmithState.js?v=166';
-import { FortificationMethods } from './FortificationBuilder.js?v=166';
-import { CommanderMethods } from './CommanderAbilities.js?v=166';
-import { VehicleControlMethods } from './VehicleControl.js?v=166';
-import { CombatMethods } from './PlayerCombat.js?v=166';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=166';
+} from '../models/weapon-model.js?v=167';
+import { events, makeEventBridge } from '../events.js?v=167';
+import { GunsmithMethods } from './GunsmithState.js?v=167';
+import { FortificationMethods } from './FortificationBuilder.js?v=167';
+import { CommanderMethods } from './CommanderAbilities.js?v=167';
+import { VehicleControlMethods } from './VehicleControl.js?v=167';
+import { CombatMethods } from './PlayerCombat.js?v=167';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=167';
 import {
   loadSavedSoldierAppearance,
   saveSoldierAppearance,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=166';
+} from '../assets/soldier-cosmetics.js?v=167';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -33,7 +33,7 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=166';
+} from '../core/StateMachines.js?v=167';
 
 const _pcUpAxis = new THREE.Vector3(0, 1, 0);
 const _pcAnchorOrigin = new THREE.Vector3();
@@ -1626,6 +1626,10 @@ export class PlayerController {
             this.changeRoleInField(roleId, true);
           }
         }
+      }
+      // [H] Plant Anti-Tank Mine (AT) • [Shift+H] Plant Anti-Personnel Mine (AP) on foot
+      if (!hasAnyModifier(e) && e.code === 'KeyH' && !e.repeat && !this.activeVehicle) {
+        this.placeDeployableMine?.(e.shiftKey ? 'AP_MINE' : 'AT_MINE');
       }
       // [U] Commander UAV Scan (reveals all enemies & armor in 3D + minimap + AI datalink)
       if (!hasAnyModifier(e) && e.code === 'KeyU') {
