@@ -8,11 +8,11 @@ import {
   CASE_GUN_POOL,
   GOLD_SPECIAL_POOL,
   createWeaponViewModel
-} from '../weapons.js?v=179';
-import { sound } from '../audio.js?v=179';
-import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=179';
-import { events } from '../events.js?v=179';
-import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=179';
+} from '../weapons.js?v=180';
+import { sound } from '../audio.js?v=180';
+import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=180';
+import { events } from '../events.js?v=180';
+import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=180';
 
 const DEFAULT_WEAPON_ATTACHMENTS = {
   muzzle: 'stock',
@@ -172,15 +172,29 @@ export const VEHICLE_UPGRADE_CATALOG = {
     },
     {
       id: 'mine_plow',
-      name: 'M9 ASSAULT DOZER BLADE & REINFORCED BELLY ARMOR',
-      shortName: 'DOZER BLADE (+250 HP)',
+      name: 'M9 ASSAULT DOZER BLADE & TWMP MINE PLOW',
+      shortName: 'MINE PLOW (+250 HP)',
       icon: '🚜',
       price: 500,
       speedMult: 1.06,
       accelMult: 1.15,
       bonusHp: 250,
       hasDozerBlade: true,
-      desc: 'Mounts a 3D Steel Dozer Blade on the front hull: +250 Max Hull HP & rams through barricades!'
+      hasMinePlow: true,
+      desc: 'Mounts a 3D Steel Dozer / Track-Width Mine Plow: +250 Hull HP, rams barricades & SWEEPS ENEMY AT MINES harmlessly!'
+    },
+    {
+      id: 'twmp_mine_rollers',
+      name: 'TWMP HEAVY MINE ROLLERS & TUSK SLAT CAGE',
+      shortName: 'MINE ROLLERS (+320 HP)',
+      icon: '⚙️',
+      price: 750,
+      speedMult: 1.02,
+      accelMult: 1.08,
+      bonusHp: 320,
+      hasDozerBlade: true,
+      hasMinePlow: true,
+      desc: 'Heavy front mine-clearing rollers + TUSK rear slat armor: +320 Hull HP & sweeps AT minefields with zero track damage!'
     }
   ],
   armorAmmoRack: [
@@ -203,6 +217,44 @@ export const VEHICLE_UPGRADE_CATALOG = {
       isExpandedRack: true,
       accelMult: 0.96,
       desc: 'Authentic full hull combat stowage (-4% accel mass): 42 MBT Shells (2,400 MG), 420 IFV 30mm, 1,200 AA + 16 SAMs, 1,000 .50 BMG, 48 Mortar!'
+    }
+  ],
+  transportTurret: [
+    {
+      id: 'std_hmg_50',
+      name: 'M2HB .50 CAL / KORD 12.7MM HEAVY MACHINE GUN (STOCK)',
+      shortName: '.50 CAL HMG',
+      icon: '🔫',
+      price: 0,
+      turretMode: 'hmg',
+      desc: 'Standard 550 RPM .50 BMG / 12.7mm roof turret on Humvees & light tactical cars.'
+    },
+    {
+      id: 'mk19_agl',
+      name: 'MK19 / AGS-17 40MM AUTOMATIC GRENADE LAUNCHER',
+      shortName: 'MK19 40MM AGL',
+      icon: '💥',
+      price: 750,
+      turretMode: 'mk19_agl',
+      desc: 'Swaps Humvee/Car roof turret to a rapid 40mm HE grenade launcher (both player & AI roof gunner fire explosive arcs!).'
+    },
+    {
+      id: 'm134_minigun',
+      name: 'M134 7.62MM ROTARY MINIGUN POD',
+      shortName: 'M134 MINIGUN',
+      icon: '🔥',
+      price: 900,
+      turretMode: 'm134_minigun',
+      desc: 'Swaps Humvee/Car roof turret to a 1,800 RPM 6-barrel rotary minigun that shreds swarming infantry!'
+    },
+    {
+      id: 'tow_atgm',
+      name: 'BGM-71 TOW / 9M133 KORNET ATGM LAUNCHER',
+      shortName: 'TOW / KORNET ATGM',
+      icon: '🚀',
+      price: 1150,
+      turretMode: 'tow_atgm',
+      desc: 'Turns fast Humvees & light tactical cars into tank-hunter ATGM platforms (fires guided anti-armor missiles!).'
     }
   ],
   airSensor: [
@@ -502,6 +554,7 @@ const DEFAULT_VEHICLE_UPGRADES = {
   armorWeaponMod: 'std_autoloader',
   armorChassis: 'std_turbine',
   armorAmmoRack: 'std_armor_rack',
+  transportTurret: 'std_hmg_50',
   airSensor: 'std_air_hud',
   airCountermeasure: 'std_flares',
   airOrdnance: 'std_pylons',
@@ -1312,6 +1365,7 @@ export const GunsmithMethods = {
       armorWeaponMod: this.getEquippedVehicleUpgrade('armorWeaponMod'),
       armorChassis: this.getEquippedVehicleUpgrade('armorChassis'),
       armorAmmoRack: this.getEquippedVehicleUpgrade('armorAmmoRack'),
+      transportTurret: this.getEquippedVehicleUpgrade('transportTurret'),
       airSensor: this.getEquippedVehicleUpgrade('airSensor'),
       airCountermeasure: this.getEquippedVehicleUpgrade('airCountermeasure'),
       airOrdnance: this.getEquippedVehicleUpgrade('airOrdnance'),
@@ -1586,6 +1640,10 @@ export const GunsmithMethods = {
       v.sensorZoomFov = sen.zoomFov || 44;
       v.hasTrophyAps = Boolean(def.hasTrophyAps || isArmorRole);
       v.hasDozerBlade = Boolean(chas.hasDozerBlade);
+      v.hasMinePlow = Boolean(chas.hasMinePlow || chas.hasDozerBlade);
+      const tTurret = mods.transportTurret || {};
+      v.transportTurretId = tTurret.turretMode || 'hmg';
+      v.transportTurretLabel = tTurret.shortName || '.50 CAL HMG';
       v.passiveRegenPerSec = isArmorRole ? 22 : 6;
       const senBadge = v.hasThermalFlir
         ? 'CITV FLIR [N]'
@@ -1704,7 +1762,7 @@ export const GunsmithMethods = {
           : [mods.airSensor, mods.airCountermeasure, mods.airOrdnance, mods.airFrame, mods.airAmmoRack];
       return slots.some((s) => s && (s.price || 0) > 0);
     }
-    const gSlots = [mods.armorSensor, mods.armorDefense, mods.armorWeaponMod, mods.armorChassis, mods.armorAmmoRack];
+    const gSlots = [mods.armorSensor, mods.armorDefense, mods.armorWeaponMod, mods.armorChassis, mods.armorAmmoRack, mods.transportTurret];
     return gSlots.some((s) => s && (s.price || 0) > 0);
   },
 

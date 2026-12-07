@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=179';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=179';
+import { sound } from './audio.js?v=180';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=180';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=179';
+} from './assets/vehicle-defs.js?v=180';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=179';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=179';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=179';
-import { events, makeEventBridge } from './events.js?v=179';
+} from './models/vehicle-model.js?v=180';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=180';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=180';
+import { events, makeEventBridge } from './events.js?v=180';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=179';
+} from './core/StateMachines.js?v=180';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -769,6 +769,7 @@ export class VehicleManager {
       let spottedEnemies = 0;
       let closestEnemyDist = Infinity;
       let closestEnemyType = 'INFANTRY';
+      let closestEnemyBot = null;
 
       for (let bi = 0; bi < bots.length; bi++) {
         const eb = bots[bi];
@@ -782,7 +783,77 @@ export class VehicleManager {
         const d = Math.sqrt(dSq);
         if (d < closestEnemyDist) {
           closestEnemyDist = d;
+          closestEnemyBot = eb;
           closestEnemyType = eb.role === 'ENGINEER' ? 'AT INFANTRY' : 'INFANTRY';
+        }
+      }
+
+      // Autonomous AI Crew Secondary Gunners:
+      // 1) Tank Loader's Shielded 2nd Roof 7.62mm Pintle MG (requires 2+ AI crew aboard, engages swarming infantry <= 75m!)
+      // 2) Humvee / Car / APC Roof Turret AI Gunner (fires equipped Mk19 40mm AGL, M134 Minigun, or .50 Cal HMG <= 88m!)
+      if (
+        !v.isAircraft &&
+        closestEnemyBot &&
+        !closestEnemyBot.dead &&
+        typeof botManager.damageBot === 'function'
+      ) {
+        const isTankLoaderActive = v.type === 'tank' && v.aiPassengers.length >= 2 && closestEnemyDist <= 75;
+        const isLightGunnerActive =
+          (v.type === 'humvee' || v.type === 'car' || v.type === 'apc') &&
+          v.aiPassengers.length >= 1 &&
+          closestEnemyDist <= 88;
+        if (isTankLoaderActive || isLightGunnerActive) {
+          const tMode = v.transportTurretId || 'hmg';
+          const muzzleY = v.type === 'tank' ? 2.85 : 2.35;
+          const startPos = new THREE.Vector3(v.pos.x, v.pos.y + muzzleY, v.pos.z);
+          const targetPos = new THREE.Vector3(
+            closestEnemyBot.pos.x,
+            closestEnemyBot.pos.y + 1.25,
+            closestEnemyBot.pos.z
+          );
+          const gunLabel = isTankLoaderActive
+            ? v.team === 'RU'
+              ? 'LOADER 7.62MM PKT PINTLE MG'
+              : 'LOADER 7.62MM M240 PINTLE MG'
+            : tMode === 'mk19_agl'
+            ? 'AI MK19 40MM AGL'
+            : tMode === 'm134_minigun'
+            ? 'AI M134 7.62MM MINIGUN'
+            : 'AI .50 CAL ROOF HMG';
+          const gunDmg = isTankLoaderActive
+            ? 34
+            : tMode === 'mk19_agl'
+            ? 68
+            : tMode === 'm134_minigun'
+            ? 44
+            : 52;
+          const gunnerBot = isTankLoaderActive ? v.aiPassengers[1] : v.aiPassengers[0];
+          const gunnerName = gunnerBot?.name || (v.team === 'RU' ? 'RU CREW GUNNER' : 'US CREW GUNNER');
+
+          // Visual tracer & gunshot audio
+          if (this.world?.spawnTracer) {
+            this.world.spawnTracer(startPos, targetPos, v.team === 'RU' ? 0xff5252 : 0xffe066);
+          }
+          if (tMode === 'mk19_agl' && !isTankLoaderActive && this.world?.spawnExplosionVisual) {
+            this.world.spawnExplosionVisual(targetPos, 3.2);
+          }
+          if (player && v.driver === player) {
+            sound.playGunshot?.(isTankLoaderActive ? 'lmg' : tMode === 'm134_minigun' ? 'smg' : 'hmg', 0);
+          }
+          botManager.damageBot(
+            closestEnemyBot,
+            gunDmg,
+            gunnerName,
+            v.team,
+            gunLabel,
+            false,
+            player?.onKillEvent || null,
+            null,
+            startPos
+          );
+          v._aiSecondaryGunnerActive = true;
+        } else {
+          v._aiSecondaryGunnerActive = false;
         }
       }
 

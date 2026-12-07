@@ -10,18 +10,18 @@ import {
   CASE_GOLD_CHANCE,
   CASE_GUN_POOL,
   GOLD_SPECIAL_POOL
-} from '../weapons.js?v=179';
-import { CLASS_META, WEAPON_GRID_SIZES, buildWeaponSvg, buildGearSvg } from '../assets/gunsmith-svg.js?v=179';
-import { FIELD_REQUISITIONS, VEHICLE_UPGRADE_CATALOG } from '../player/GunsmithState.js?v=179';
-import { B2_COLOR_PRESETS } from '../models/vehicle-model.js?v=179';
-import { AIRCRAFT_SPEED_RESEARCH } from '../assets/vehicle-defs.js?v=179';
-import { getAllowedRoleIds, resolveRoleForEra, ECONOMY, VEHICLE_STATS } from '../config.js?v=179';
-import { sound } from '../audio.js?v=179';
+} from '../weapons.js?v=180';
+import { CLASS_META, WEAPON_GRID_SIZES, buildWeaponSvg, buildGearSvg } from '../assets/gunsmith-svg.js?v=180';
+import { FIELD_REQUISITIONS, VEHICLE_UPGRADE_CATALOG } from '../player/GunsmithState.js?v=180';
+import { B2_COLOR_PRESETS } from '../models/vehicle-model.js?v=180';
+import { AIRCRAFT_SPEED_RESEARCH } from '../assets/vehicle-defs.js?v=180';
+import { getAllowedRoleIds, resolveRoleForEra, ECONOMY, VEHICLE_STATS } from '../config.js?v=180';
+import { sound } from '../audio.js?v=180';
 import {
   ARMORY_CASE_STATES,
   ARMORY_CASE_EVENTS,
   createArmoryCaseRouletteFSM
-} from '../core/StateMachines.js?v=179';
+} from '../core/StateMachines.js?v=180';
 
 export const GunsmithModal = {
   formatCashAmount(val) {
@@ -1918,6 +1918,7 @@ export const GunsmithModal = {
               </div>
               <div style="margin-top:8px;">
                 ${renderSlotSection('armorAmmoRack', 'SLOT 5 // DEEP-HULL WET AMMO STOWAGE & DOUBLE CANS (~2× MUNITIONS)', '24 ➔ 42 MBT Shells • 210 ➔ 420 IFV 30mm • 8 ➔ 16 SAMs • 1,000 .50 BMG (-4% accel)', '#ffd32a')}
+                ${renderSlotSection('transportTurret', 'SLOT 6 // LIGHT VEHICLE / HUMVEE ROOF TURRET SWAP', 'Swap .50 Cal HMG for Mk19 40mm AGL, M134 Minigun, or TOW ATGM (used by you & AI crew gunners!)', '#ff9f43')}
               </div>
             </div>
           </div>

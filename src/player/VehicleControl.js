@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=179';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=179';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=179';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=179';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=179';
-import { events } from '../events.js?v=179';
+import { sound } from '../audio.js?v=180';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=180';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=180';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=180';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=180';
+import { events } from '../events.js?v=180';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=179';
+} from '../core/StateMachines.js?v=180';
 
 function markShared(asset) {
   if (asset) {
@@ -3251,7 +3251,13 @@ export const VehicleControlMethods = {
           : v.weaponType === 'moto_pdw' || v.type === 'bike' || v.type === 'atv'
           ? v.rpm || 750
           : v.weaponType === 'hmg'
-          ? v.rpm || 550
+          ? v.transportTurretId === 'm134_minigun'
+            ? 1450
+            : v.transportTurretId === 'mk19_agl'
+            ? 185
+            : v.transportTurretId === 'tow_atgm'
+            ? 22
+            : v.rpm || 550
           : v.weaponType === 'autocannon'
           ? Math.max(v.rpm || 330, 330)
           : v.weaponType === 'mounted_warbow'
@@ -3602,38 +3608,109 @@ export const VehicleControlMethods = {
           muzzleOrigin
         );
       } else {
-        // Humvee / GAZ Tigr / Emplacement .50 Cal M2HB / Kord Heavy Machine Gun (12.7×99mm NATO • ~18,000 J Anti-Materiel):
-        // Controlled 550 RPM heavy cyclic cadence, 1,200-round ammo chest (131s sustained fire!), 86 DMG & anti-light-armor punch!
-        if (!this.consumeVehicleOrdnance(v, 'slot0', 1, '.50 CAL HMG')) {
-          return;
-        }
-        this.recoilOffsetPitch += 0.002;
-        this.addShake(0.04);
-        sound.playGunshot('hmg', 0);
+        // Humvee / GAZ Tigr / Emplacement Roof Turret — supports Vehicle Bay swaps:
+        // Stock .50 Cal HMG | Mk19 40mm Automatic Grenade Launcher | M134 7.62mm Minigun | BGM-71 TOW / Kornet ATGM!
+        const tMode = !v.isEmplacement ? v.transportTurretId || 'hmg' : 'hmg';
         const hmgAim = this.computeVehicleAimTarget(camOrigin, camDir, v, 240);
         const hmgBaseDir = hmgAim.point.clone().sub(muzzleOrigin).normalize();
-        const hmgSpread = 0.0015; // Heavy pintle / CROWS mount (~0.085° dispersion)
-        const hmgDir = hmgBaseDir
-          .add(
-            new THREE.Vector3(
-              (Math.random() - 0.5) * hmgSpread,
-              (Math.random() - 0.5) * hmgSpread,
-              (Math.random() - 0.5) * hmgSpread
+
+        if (tMode === 'mk19_agl') {
+          if (!this.consumeVehicleOrdnance(v, 'slot0', 2, 'MK19 40MM AGL')) return;
+          this.recoilOffsetPitch += 0.004;
+          this.addShake(0.06);
+          sound.playGrenadeThrow?.(0, 0);
+          sound.playGunshot('autocannon', 0);
+          const aglDir = hmgBaseDir.clone().add(new THREE.Vector3(0, 0.065, 0)).normalize();
+          const gMesh = new THREE.Mesh(_autocannonShellGeo, _autocannonShellMat);
+          gMesh.position.copy(muzzleOrigin);
+          this.scene.add(gMesh);
+          this.world.projectiles.push({
+            type: 'ubgl_40mm',
+            weaponName: v.team === 'RU' ? 'AGS-17 30MM AGL' : 'MK19 40MM AGL',
+            mesh: gMesh,
+            vel: aglDir.multiplyScalar(68),
+            gravity: 13.0,
+            life: 6.0,
+            blastRadius: 5.8,
+            blastDamage: 165,
+            owner: this
+          });
+        } else if (tMode === 'tow_atgm') {
+          if (!this.consumeVehicleOrdnance(v, 'slot0', 12, 'TOW ATGM')) return;
+          this.recoilOffsetPitch += 0.012;
+          this.addShake(0.2);
+          sound.playRocketLaunch?.(0);
+          const mMesh = new THREE.Mesh(_tankShellGeo, _tankShellMat);
+          mMesh.position.copy(muzzleOrigin);
+          this.scene.add(mMesh);
+          this.world.projectiles.push({
+            type: 'atgm_missile',
+            weaponName: v.team === 'RU' ? '9M133 KORNET ATGM' : 'BGM-71 TOW-2B ATGM',
+            mesh: mMesh,
+            vel: hmgBaseDir.clone().multiplyScalar(115),
+            gravity: 0.4,
+            life: 8.5,
+            blastRadius: 7.5,
+            blastDamage: 480,
+            owner: this
+          });
+        } else if (tMode === 'm134_minigun') {
+          if (!this.consumeVehicleOrdnance(v, 'slot0', 1, 'M134 MINIGUN')) return;
+          this.recoilOffsetPitch += 0.0008;
+          this.addShake(0.022);
+          sound.playGunshot('smg', 0);
+          const miniSpread = 0.014;
+          const miniDir = hmgBaseDir
+            .add(
+              new THREE.Vector3(
+                (Math.random() - 0.5) * miniSpread,
+                (Math.random() - 0.5) * miniSpread,
+                (Math.random() - 0.5) * miniSpread
+              )
             )
-          )
-          .normalize();
-        this.fireBallisticRay(
-          muzzleOrigin,
-          hmgDir,
-          86,
-          2.0,
-          135,
-          '.50 CAL HMG',
-          2.15,
-          { isMountedMg: true, muzzleVelocity: 890, maxEffectiveRange: 800, tracerEveryShots: 2 },
-          1,
-          muzzleOrigin
-        );
+            .normalize();
+          this.fireBallisticRay(
+            muzzleOrigin,
+            miniDir,
+            42,
+            1.7,
+            45,
+            'M134 7.62MM MINIGUN',
+            1.6,
+            { isMountedMg: true, muzzleVelocity: 850, maxEffectiveRange: 550, tracerEveryShots: 2 },
+            1,
+            muzzleOrigin
+          );
+        } else {
+          if (!this.consumeVehicleOrdnance(v, 'slot0', 1, '.50 CAL HMG')) {
+            return;
+          }
+          this.recoilOffsetPitch += 0.002;
+          this.addShake(0.04);
+          sound.playGunshot('hmg', 0);
+          const hmgSpread = 0.0015; // Heavy pintle / CROWS mount (~0.085° dispersion)
+          const hmgDir = hmgBaseDir
+            .add(
+              new THREE.Vector3(
+                (Math.random() - 0.5) * hmgSpread,
+                (Math.random() - 0.5) * hmgSpread,
+                (Math.random() - 0.5) * hmgSpread
+              )
+            )
+            .normalize();
+          this.fireBallisticRay(
+            muzzleOrigin,
+            hmgDir,
+            86,
+            2.0,
+            135,
+            '.50 CAL HMG',
+            2.15,
+            { isMountedMg: true, muzzleVelocity: 890, maxEffectiveRange: 800, tracerEveryShots: 2 },
+            1,
+            muzzleOrigin
+          );
+        }
       }
     }
 

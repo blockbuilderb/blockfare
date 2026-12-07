@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=179';
+import { sound } from '../audio.js?v=180';
 
 function markShared(asset) {
   if (asset) {
@@ -221,6 +221,18 @@ export class MineSystem {
           }
         }
         if (triggeredVeh) {
+          // TWMP Mine Plow / Mine Rollers / Assault Dozer Blade sweeps hostile AT mines harmlessly ahead of tracks!
+          if (triggeredVeh.hasMinePlow || triggeredVeh.hasDozerBlade) {
+            const sweepPos = m.pos.clone();
+            this._removeMineAt(i);
+            this.world?.spawnDebris?.(sweepPos, _mineSparkColor, 5);
+            sound.playBuildHammer?.();
+            if (triggeredVeh.driver === player && player) {
+              player.onAwardXp?.(25, '🚜 MINE PLOW SWEPT ENEMY AT MINE HARMLESSLY (+25 XP)!');
+            }
+            continue;
+          }
+
           detonations++;
           const blastPos = m.pos.clone();
           const owner = m.owner;

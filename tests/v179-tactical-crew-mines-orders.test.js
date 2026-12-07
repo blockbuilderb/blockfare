@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=179';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=179';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=179';
-import { VehicleManager } from '../src/vehicles.js?v=179';
+import { MineSystem } from '../src/world/MineSystem.js?v=180';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=180';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=180';
+import { VehicleManager } from '../src/vehicles.js?v=180';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=180';
 
 let passed = 0;
 let failed = 0;
@@ -128,6 +129,67 @@ test('6. Smart AI Flashlights turn OFF outdoors in bright daylight and ON at nig
   p.world.getVoxel = () => 0;
   const closeBot = { team: 'RU', dead: false, downed: false, hasQuadSunFlashlight: true, pos: new THREE.Vector3(20, 0, 0) };
   assert.equal(p.shouldBotUseFlashlight(closeBot), true, 'CQB bot within 32m should snap flashlight ON');
+});
+
+test('7. Tank Mine Plow / Rollers sweeps hostile AT mines harmlessly without damaging tracks or hull', () => {
+  const scene = { add: () => {}, remove: () => {} };
+  const world = { getGroundHeightAt: () => 1.0, spawnDebris: () => {} };
+  const ms = new MineSystem(scene, world);
+  const mine = ms.placeMine('AT_MINE', new THREE.Vector3(10, 1, 10), 'RU', null);
+  mine.armTimer = 0;
+
+  let damaged = false;
+  const tank = {
+    type: 'tank',
+    team: 'US',
+    dead: false,
+    hasMinePlow: true,
+    pos: new THREE.Vector3(10.5, 1, 10.2),
+    subsystems: { tracks: 'OK', engine: 'OK' }
+  };
+  const vm = {
+    vehicles: [tank],
+    damageVehicle: () => { damaged = true; }
+  };
+  ms.update(0.1, vm, { bots: [] }, null);
+  assert.equal(ms.mines.length, 0, 'mine plow should sweep & remove enemy AT mine');
+  assert.equal(damaged, false, 'mine plow must prevent mine damage to tank');
+  assert.equal(tank.subsystems.tracks, 'OK', 'mine plow must keep tank tracks intact');
+});
+
+test('8. Transport Turret Swaps (Mk19 AGL, M134 Minigun, TOW ATGM) + Tank Loader 2nd Roof MG AI Gunner', () => {
+  const turrets = VEHICLE_UPGRADE_CATALOG.transportTurret;
+  assert.ok(Array.isArray(turrets) && turrets.length >= 4, 'transportTurret catalog should expose 4 turret options');
+  assert.ok(turrets.some((t) => t.id === 'mk19_agl'), 'Mk19 40mm AGL must be available');
+  assert.ok(turrets.some((t) => t.id === 'm134_minigun'), 'M134 Minigun must be available');
+  assert.ok(turrets.some((t) => t.id === 'tow_atgm'), 'TOW ATGM must be available');
+
+  const vm = Object.create(VehicleManager.prototype);
+  vm.world = { spawnTracer: () => {}, spawnExplosionVisual: () => {} };
+  const tank = {
+    type: 'tank',
+    team: 'US',
+    dead: false,
+    pos: new THREE.Vector3(0, 0, 0),
+    driver: { name: 'P1' },
+    aiPassengers: [{ name: 'Cmdr', dead: false, ridingVehicle: null }, { name: 'Loader', dead: false, ridingVehicle: null }]
+  };
+  tank.aiPassengers[0].ridingVehicle = tank;
+  tank.aiPassengers[1].ridingVehicle = tank;
+  const enemy = { team: 'RU', dead: false, downed: false, pos: new THREE.Vector3(30, 0, 0), spottedTimer: 0 };
+  let lastWeaponLabel = '';
+  let totalDmg = 0;
+  const botManager = {
+    bots: [enemy],
+    damageBot: (_b, dmg, _att, _team, label) => {
+      totalDmg += dmg;
+      lastWeaponLabel = label;
+    }
+  };
+  vm.vehicles = [tank];
+  vm.stepVehicleAiCrewAndSpotters(1.0, botManager, tank.driver);
+  assert.ok(totalDmg > 0, 'Tank 2nd AI crewman should fire Loader 7.62mm Pintle MG at close enemy');
+  assert.ok(lastWeaponLabel.includes('LOADER 7.62MM'), `expected Loader Pintle MG label, got ${lastWeaponLabel}`);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
