@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=185';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=185';
-import { sound } from '../audio.js?v=185';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=186';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=186';
+import { sound } from '../audio.js?v=186';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -1391,6 +1391,22 @@ export const HudRenderer = {
           cockpitFrameEl.classList.toggle('ckp-tank', isHeavyTank);
           cockpitFrameEl.classList.toggle('ckp-jet', isJetBubbleCockpit || isGunshipOrbitWindow);
 
+          // Tilt the tank/ground-vehicle green armored visor rectangle (`#vehicle-cockpit-frame`) with
+          // the hull's live terrain roll & pitch projected into the gunner's turret azimuth!
+          if (!activeVeh.isAircraft) {
+            const hullRoll = activeVeh._terrainRoll ?? activeVeh.roll ?? 0;
+            const hullPitch = activeVeh._terrainPitch ?? activeVeh.pitch ?? 0;
+            const relTurYaw = (this.player?.yaw || 0) - (activeVeh.yaw || 0);
+            const effTiltRad = hullRoll * Math.cos(relTurYaw) + hullPitch * Math.sin(relTurYaw);
+            const effTiltDeg = Math.max(-28, Math.min(28, (effTiltRad * 180) / Math.PI));
+            cockpitFrameEl.style.transform =
+              Math.abs(effTiltDeg) > 0.15
+                ? `rotate(${(-effTiltDeg).toFixed(2)}deg) scale(1.16)`
+                : '';
+          } else if (cockpitFrameEl.style.transform) {
+            cockpitFrameEl.style.transform = '';
+          }
+
           const jetCanopySvg = this.el('jet-cockpit-canopy-svg');
           if (jetCanopySvg) {
             jetCanopySvg.classList.toggle('hidden', !isJetBubbleCockpit);
@@ -1620,7 +1636,10 @@ export const HudRenderer = {
     } else if (!this.player.downed) {
       this._lastVehOverlayTheme = null;
       this.vehicleOverlayEl.className = 'hidden';
-      if (cockpitFrameEl) cockpitFrameEl.classList.add('hidden');
+      if (cockpitFrameEl) {
+        cockpitFrameEl.classList.add('hidden');
+        cockpitFrameEl.style.transform = '';
+      }
       const ac130FcoOff = this.el('ac130-fco-overlay');
       if (ac130FcoOff) ac130FcoOff.classList.add('hidden');
       const gunTagsEl = this.ammoPanelEl ? this.ammoPanelEl.querySelector('.tactical-gun-tags') : null;

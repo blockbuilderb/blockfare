@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { HudRenderer } from '../src/ui/HudRenderer.js?v=185';
+import { HudRenderer } from '../src/ui/HudRenderer.js?v=186';
 
 let passed = 0;
 let failed = 0;
@@ -41,6 +41,7 @@ test('Fixed aircraft guns (A-10 GAU-8, Fighter 20mm Vulcan, Hydra-70 Rockets) fi
   assert.ok(hudSrc.includes("const wantTxt = isTankRoofRwsActive ? 'RWS .50 MG' : isTurretedArmor ? 'GUN BORE' : 'NOSE GUN';"), 'HudRenderer must show separate faster RWS .50 MG pipper vs slow GUN BORE pipper on tanks');
   assert.ok(src.includes('const maxRwsYawSlew = 2.65 * dt;'), 'Tank Roof RWS MG must slew significantly faster than main 120mm cannon');
   assert.ok(src.includes('if (!v._rwsBoreDir) v._rwsBoreDir = new THREE.Vector3();'), 'Tank Roof RWS MG must maintain its own independent _rwsBoreDir vector');
+  assert.ok(hudSrc.includes('const effTiltRad = hullRoll * Math.cos(relTurYaw) + hullPitch * Math.sin(relTurYaw);'), 'Tank 1P green cockpit HUD frame must tilt with hull terrain roll & pitch');
 });
 
 test('Nose boresight vector is decoupled from off-axis mouse cursor yaw', () => {
