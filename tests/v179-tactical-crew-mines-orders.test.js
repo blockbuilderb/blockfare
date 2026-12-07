@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=188';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=188';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=188';
-import { VehicleManager } from '../src/vehicles.js?v=188';
-import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=188';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=188';
-import { applyMovingVehicleAvoidance } from '../src/bots/BotAI.js?v=188';
+import { MineSystem } from '../src/world/MineSystem.js?v=189';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=189';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=189';
+import { VehicleManager } from '../src/vehicles.js?v=189';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=189';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=189';
+import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=189';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=189';
 
 let passed = 0;
 let failed = 0;
@@ -328,6 +329,49 @@ test('11. Infantry bots proactively sprint laterally out of the path of oncoming
   const vcSrc = fs.readFileSync(path.resolve('e:/Users/shoe/ATG_Projects/blockfare/src/player/VehicleControl.js'), 'utf8');
   assert.ok(vcSrc.includes('v._recoilPitchVel = (v._recoilPitchVel || 0) + Math.cos(relTurYaw) * 0.46;'), 'Tank 120mm firing must kick hull suspension recoil spring');
   assert.ok(vcSrc.includes('b.flinchTimer = Math.max(b.flinchTimer || 0, 0.55);'), 'Nearby infantry must flinch/duck from 120mm muzzle blast');
+});
+
+test('12. Optional AI Tactical Training: distinct threat drills for Tanks, Aircraft, Snipers & Wounded Help Calls', () => {
+  const enemyTank = { type: 'tank', team: 'RU', dead: false, pos: new THREE.Vector3(40, 0, 0), spottedTimer: 0 };
+  const enemyJet = { type: 'plane', isAircraft: true, team: 'RU', dead: false, pos: new THREE.Vector3(120, 60, 0), spottedTimer: 0 };
+  const alliedEng = { team: 'US', role: 'ENGINEER', rpgRocketsLeft: 2, dead: false, downed: false, pos: new THREE.Vector3(10, 0, 10) };
+  const alliedMedic = { team: 'US', role: 'MEDIC', dead: false, downed: false, pos: new THREE.Vector3(12, 0, -8) };
+  const rifleman = { team: 'US', role: 'ASSAULT', hp: 100, maxHp: 100, dead: false, downed: false, pos: new THREE.Vector3(0, 0, 0), velX: 0, velZ: 0 };
+  const manager = { tacticalTrainingEnabled: true, bots: [rifleman, alliedEng, alliedMedic] };
+
+  // 1) Facing enemy tank -> non-AT rifleman evades laterally, marks tank & alerts allied Engineer!
+  assert.equal(stepTacticalThreatResponse(manager, rifleman, 0.1, { vehicles: [enemyTank] }, null), 'EVADE_TANK');
+  assert.ok(enemyTank.spottedTimer >= 9.5, 'rifleman must spot enemy tank');
+  assert.equal(alliedEng._cachedArmorTarget, enemyTank, 'rifleman must alert nearby allied Engineer');
+
+  // 2) Hostile aircraft overhead -> infantry drops prone & takes cover!
+  rifleman._tacticalDrillTimer = 0;
+  assert.equal(stepTacticalThreatResponse(manager, rifleman, 0.1, { vehicles: [enemyJet] }, null), 'TAKE_COVER_AIR');
+  assert.equal(rifleman.isProne, true, 'infantry must drop prone under hostile air attack');
+
+  // 3) Wounded soldier -> calls nearest allied Medic for help!
+  rifleman._tacticalDrillTimer = 0;
+  rifleman.hp = 30;
+  assert.equal(stepTacticalThreatResponse(manager, rifleman, 0.1, { vehicles: [] }, null), 'CALL_MEDIC_COVER');
+  assert.equal(alliedMedic.healTarget, rifleman, 'wounded soldier must call nearby Medic');
+
+  // 4) When optional toggle is OFF, tactical drills are skipped cleanly
+  manager.tacticalTrainingEnabled = false;
+  rifleman._tacticalDrillTimer = 0;
+  assert.equal(stepTacticalThreatResponse(manager, rifleman, 0.1, { vehicles: [enemyTank] }, null), null);
+
+  // 5) High-contrast 3D Faction IFF Markings on US vs RU Tanks
+  const usTankMesh = createVehicleMesh({ type: 'tank', team: 'US' });
+  const ruTankMesh = createVehicleMesh({ type: 'tank', team: 'RU' });
+  const usRoof = usTankMesh.group.getObjectByName('factionIffRoof');
+  const ruRoof = ruTankMesh.group.getObjectByName('factionIffRoof');
+  assert.ok(usRoof && ruRoof, 'both US and RU tanks must have top aerial IFF identification panels');
+  assert.notEqual(
+    usRoof.material.color.getHex(),
+    ruRoof.material.color.getHex(),
+    'US (NATO Blue) and RU (Crimson Red) vehicle IFF markings must be visually distinct'
+  );
+  assert.ok(usTankMesh.group.getObjectByName('factionIffPennant'), 'tanks must have rear faction antenna pennant');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

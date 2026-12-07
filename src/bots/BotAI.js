@@ -1,9 +1,9 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=188';
-import { BOT } from '../config.js?v=188';
-import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=188';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=188';
-import { events } from '../events.js?v=188';
+import { sound } from '../audio.js?v=189';
+import { BOT } from '../config.js?v=189';
+import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=189';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=189';
+import { events } from '../events.js?v=189';
 
 const BACKBLAST_COLOR = new THREE.Color(0x95a5a6);
 
@@ -397,6 +397,138 @@ export function applyMovingVehicleAvoidance(bot, vehicleManager, dt) {
   bot.velX = (bot.velX || 0) + (ex - (bot.velX || 0)) * blend;
   bot.velZ = (bot.velZ || 0) + (ez - (bot.velZ || 0)) * blend;
   return true;
+}
+
+/**
+ * Optional Tactical Threat-Response Training for AI Soldiers (`manager.tacticalTrainingEnabled !== false`):
+ * Teaches infantry distinct real-world combat drills for:
+ *  1) Enemy Tanks / Heavy Armor -> Non-AT scatters to cover & calls allied Engineers; Engineers flank side/rear armor.
+ *  2) Hostile Planes / Helicopters -> Regular infantry disperses & drops prone; AA/MANPADS spots & locks.
+ *  3) Snipers / Heavy Suppression -> Breaks sightline laterally, drops prone, alerts allied Recon/Support.
+ *  4) Wounded / Pinned Down -> Takes cover and calls nearby allied Medics/squadmates for help!
+ */
+export function stepTacticalThreatResponse(manager, bot, dt, vehicleManager, player) {
+  if (manager && manager.tacticalTrainingEnabled === false) return null;
+  if (!bot || bot.dead || bot.downed || bot.drivingVehicle || bot.ridingVehicle || bot.parachuting || !bot.pos) {
+    return null;
+  }
+  bot._tacticalDrillTimer = (bot._tacticalDrillTimer || 0) - (dt || 0.016);
+  if (bot._tacticalDrillTimer > 0) return null;
+  bot._tacticalDrillTimer = 0.75 + Math.random() * 0.35;
+
+  const bots = manager?.bots || [];
+  const vehicles = vehicleManager && Array.isArray(vehicleManager.vehicles) ? vehicleManager.vehicles : [];
+
+  // 1. Check for nearby hostile Tank / Heavy Armor (<= 95m) or overhead Attack Aircraft (<= 240m)
+  let nearEnemyTank = null;
+  let nearEnemyTankDist = 95;
+  let nearEnemyAir = null;
+  let nearEnemyAirDist = 240;
+
+  for (let i = 0; i < vehicles.length; i++) {
+    const v = vehicles[i];
+    if (!v || v.dead || v.team === bot.team || !v.pos) continue;
+    const dx = v.pos.x - bot.pos.x;
+    const dz = v.pos.z - bot.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (v.isAircraft && d < nearEnemyAirDist) {
+      nearEnemyAirDist = d;
+      nearEnemyAir = v;
+    } else if (!v.isAircraft && (v.type === 'tank' || v.type === 'apc' || v.type === 'aa') && d < nearEnemyTankDist) {
+      nearEnemyTankDist = d;
+      nearEnemyTank = v;
+    }
+  }
+
+  if (nearEnemyTank) {
+    nearEnemyTank.spottedTimer = Math.max(nearEnemyTank.spottedTimer || 0, 10.0);
+    const dx = bot.pos.x - nearEnemyTank.pos.x;
+    const dz = bot.pos.z - nearEnemyTank.pos.z;
+    const dist = Math.max(0.5, Math.hypot(dx, dz));
+    const sideX = -dz / dist;
+    const sideZ = dx / dist;
+    const sideSign = (bot.squadMemberIndex || 0) % 2 === 0 ? 1 : -1;
+
+    if (bot.role === 'ENGINEER' && (bot.rpgRocketsLeft || 0) > 0) {
+      // Trained AT Engineer: flank laterally off the tank's frontal arc to hit side/rear armor!
+      bot._cachedArmorTarget = nearEnemyTank;
+      bot.isCrouching = true;
+      bot.velX = (bot.velX || 0) * 0.35 + sideX * sideSign * 4.8;
+      bot.velZ = (bot.velZ || 0) * 0.35 + sideZ * sideSign * 4.8;
+      if ((bot.speechBubbleTimer || 0) <= 0) {
+        bot.speechBubbleText = '🚀 FLANKING ENEMY TANK!';
+        bot.speechBubbleTimer = 3.2;
+      }
+      return 'AT_FLANK_TANK';
+    }
+
+    // Non-AT Infantry: DO NOT charge a tank — break laterally to cover & call allied Engineers!
+    bot.isCrouching = true;
+    bot.velX = (dx / dist) * 3.2 + sideX * sideSign * 5.2;
+    bot.velZ = (dz / dist) * 3.2 + sideZ * sideSign * 5.2;
+    if ((bot.speechBubbleTimer || 0) <= 0) {
+      bot.speechBubbleText = '🚨 ENEMY TANK! NEED AT!';
+      bot.speechBubbleTimer = 3.5;
+    }
+    // Alert nearest allied Engineer within 85m to engage the spotted tank
+    for (let bi = 0; bi < bots.length; bi++) {
+      const ally = bots[bi];
+      if (!ally || ally === bot || ally.dead || ally.downed || ally.team !== bot.team || ally.role !== 'ENGINEER') continue;
+      if ((ally.rpgRocketsLeft || 0) <= 0 || !ally.pos) continue;
+      if (Math.hypot(ally.pos.x - bot.pos.x, ally.pos.z - bot.pos.z) <= 85) {
+        ally._cachedArmorTarget = nearEnemyTank;
+        break;
+      }
+    }
+    return 'EVADE_TANK';
+  }
+
+  // 2. Hostile Attack Plane / Helicopter overhead
+  if (nearEnemyAir) {
+    nearEnemyAir.spottedTimer = Math.max(nearEnemyAir.spottedTimer || 0, 9.0);
+    if (bot.hasManpads && (bot.samMissilesLeft || 0) > 0) {
+      if ((bot.speechBubbleTimer || 0) <= 0) {
+        bot.speechBubbleText = '✈️ HOSTILE AIR — LOCKING AA!';
+        bot.speechBubbleTimer = 3.2;
+      }
+      return 'AA_ENGAGE_AIR';
+    }
+    // Non-AA infantry: disperse & drop prone to minimize strafing profile!
+    bot.isProne = true;
+    bot.isCrouching = false;
+    if ((bot.speechBubbleTimer || 0) <= 0) {
+      bot.speechBubbleText = '✈️ HOSTILE AIR — GET DOWN!';
+      bot.speechBubbleTimer = 3.0;
+    }
+    return 'TAKE_COVER_AIR';
+  }
+
+  // 3. Wounded or Heavily Suppressed -> Take cover & call for Medic / Support!
+  const isWounded = (bot.hp || 100) < (bot.maxHp || 100) * 0.48;
+  const isPinned = (bot.suppressionLevel || 0) >= 0.62;
+  if (isWounded || isPinned) {
+    bot.isProne = isPinned;
+    bot.isCrouching = !isPinned;
+    if ((bot.speechBubbleTimer || 0) <= 0) {
+      bot.speechBubbleText = isWounded ? '🆘 WOUNDED — NEED MEDIC!' : '🎯 SNIPER / HEAVY FIRE — TAKING COVER!';
+      bot.speechBubbleTimer = 3.2;
+    }
+    // Rally nearest allied Medic within 60m if wounded
+    if (isWounded) {
+      for (let bi = 0; bi < bots.length; bi++) {
+        const ally = bots[bi];
+        if (!ally || ally === bot || ally.dead || ally.downed || ally.team !== bot.team || ally.role !== 'MEDIC') continue;
+        if (!ally.pos) continue;
+        if (Math.hypot(ally.pos.x - bot.pos.x, ally.pos.z - bot.pos.z) <= 60) {
+          ally.healTarget = bot;
+          break;
+        }
+      }
+    }
+    return isWounded ? 'CALL_MEDIC_COVER' : 'SNIPER_TAKE_COVER';
+  }
+
+  return null;
 }
 
 export function stepInfantryArmorCooperation(manager, bot, dt, vehicleManager, secRef, player) {
@@ -2097,6 +2229,7 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
     const isUrbanZone = Math.abs(bot.pos.x) < 280 && Math.abs(bot.pos.z) < 260;
     let formationSlotInfo = null;
     stepInfantryArmorCooperation(this, bot, dt, vehicleManager, secRef, player);
+    stepTacticalThreatResponse(this, bot, dt, vehicleManager, player);
     if (!seekingVehicle && !bot.isGarrisonDefender) {
       if (bot._repairArmorTarget && !bot._repairArmorTarget.dead) {
         const rt = bot._repairArmorTarget;

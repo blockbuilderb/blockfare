@@ -5,8 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as THREE from '../vendor/three.module.js';
-import { PlayerController } from '../src/player/PlayerController.js?v=188';
-import { MobileTouchControls } from '../src/ui/MobileTouchControls.js?v=188';
+import { PlayerController } from '../src/player/PlayerController.js?v=189';
+import { MobileTouchControls } from '../src/ui/MobileTouchControls.js?v=189';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');

@@ -1,5 +1,5 @@
-import { sound } from '../audio.js?v=188';
-import { DEV_OPTIONS } from '../config.js?v=188';
+import { sound } from '../audio.js?v=189';
+import { DEV_OPTIONS } from '../config.js?v=189';
 
 export const SettingsModal = {
   bindSettingsEvents() {
@@ -389,6 +389,15 @@ export const SettingsModal = {
           'OFF (Nose Gun Only)',
           '#39ff88'
         )}
+        ${renderToggleRow(
+          '🎖️ AI Tactical Training',
+          'Soldiers react smartly to tanks, snipers, planes/helis, take cover & call for help',
+          'settings-ai-training-btn',
+          window.game?.botManager?.tacticalTrainingEnabled !== false,
+          'TRAINED (ON)',
+          'BASIC (OFF)',
+          '#00d2d3'
+        )}
         ${
           !masterHardDisabled
             ? renderToggleRow(
@@ -713,6 +722,17 @@ export const SettingsModal = {
     });
     modal.querySelector('#settings-air-cursor-btn')?.addEventListener('click', () => {
       this.toggleAircraftMouseCursor?.();
+      this.renderSettingsModalContent(modal);
+      sound.playRadioBeep(true);
+    });
+    modal.querySelector('#settings-ai-training-btn')?.addEventListener('click', () => {
+      const bm = window.game?.botManager;
+      if (bm) {
+        bm.tacticalTrainingEnabled = bm.tacticalTrainingEnabled === false;
+        try {
+          localStorage.setItem('blockfare_ai_tactical_training', bm.tacticalTrainingEnabled ? '1' : '0');
+        } catch {}
+      }
       this.renderSettingsModalContent(modal);
       sound.playRadioBeep(true);
     });
