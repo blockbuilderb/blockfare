@@ -1,5 +1,5 @@
-import { BOT } from '../config.js?v=192';
-import { tmpVec3 } from '../utils/VectorPool.js?v=192';
+import { BOT } from '../config.js?v=193';
+import { tmpVec3 } from '../utils/VectorPool.js?v=193';
 
 /**
  * Multi-Ray "Vision Tube" Sightline Check:

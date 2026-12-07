@@ -6,8 +6,8 @@
 //  3. jurassic_island  — JURASSIC ERA (Prehistoric Jungle Island — Humans vs Dinosaurs)
 // ============================================================================
 
-import { TERRAIN } from '../config.js?v=192';
-import { FRUGIS_RIVER_MAP } from './frugis-river.js?v=192';
+import { TERRAIN } from '../config.js?v=193';
+import { FRUGIS_RIVER_MAP } from './frugis-river.js?v=193';
 
 export const MEDIEVAL_CITADEL_MAP = {
   id: 'medieval_citadel',
@@ -332,49 +332,124 @@ export const URBAN_DOCKS_MAP = {
   era: 'modern',
   biome: 'urban_industrial',
   eraLabel: 'MODERN ERA • URBAN CQB THEATER',
-  name: 'HARBOR INDUSTRIAL DOCKS & WAREHOUSES',
-  subtitle: 'URBAN CQB CONTAINER YARD & NIGHT WAREHOUSES • 7,600M × 5,200M THEATER',
-  flags: FRUGIS_RIVER_MAP.flags.map((f) => ({
-    ...f,
-    name:
-      f.id === 'A'
-        ? 'OBJ ALPHA — WEST CARGO PIER'
-        : f.id === 'B'
-        ? 'OBJ BRAVO — CONTAINER TERMINAL'
-        : f.id === 'C'
-        ? 'OBJ CHARLIE — CENTRAL DRYDOCK & WAREHOUSE'
-        : f.id === 'D'
-        ? 'OBJ DELTA — EAST RAIL DEPOT'
-        : f.id === 'E'
-        ? 'OBJ ECHO — HARBOR FUEL QUAY'
-        : f.name
-  })),
-  // Dense CQB industrial warehouses, cargo depots & dockside concrete blocks packed along every avenue
-  buildings: [
-    ...(FRUGIS_RIVER_MAP.buildings || []),
-    [-110, -48, 12, 9, 2, 'darkConcrete'],
-    [-85, 52, 11, 8, 2, 'concrete'],
-    [-42, -36, 10, 8, 2, 'darkConcrete'],
-    [-38, 36, 10, 8, 2, 'brick'],
-    [42, -36, 10, 8, 2, 'darkConcrete'],
-    [38, 36, 10, 8, 2, 'brick'],
-    [95, -52, 12, 9, 2, 'darkConcrete'],
-    [115, 48, 11, 8, 2, 'concrete'],
-    [-260, -25, 11, 8, 2, 'darkConcrete'],
-    [-260, 28, 10, 8, 2, 'concrete'],
-    [-340, 285, 11, 8, 2, 'darkConcrete'],
-    [-295, 345, 10, 8, 2, 'brick'],
-    [260, 25, 11, 8, 2, 'darkConcrete'],
-    [260, -28, 10, 8, 2, 'concrete'],
-    [310, -290, 11, 8, 2, 'darkConcrete'],
-    [355, -345, 10, 8, 2, 'brick'],
-    [-635, -245, 12, 9, 2, 'darkConcrete'],
-    [-685, -310, 10, 8, 2, 'concrete'],
-    [635, 245, 12, 9, 2, 'darkConcrete'],
-    [685, 310, 10, 8, 2, 'concrete']
+  name: 'HARBOR INDUSTRIAL DOCKS & CONTAINER YARD',
+  subtitle: 'TIGHT CQB CONTAINER MAZE & WAREHOUSE DISTRICT • NOSHAHR-STYLE HARBOR',
+  // Tighter CQB spawns & compact 520m x 340m 5-flag industrial dockyard!
+  gradedPads: [
+    { x: 0, z: 0, rx: 340, rz: 240, h: 1.5 },       // Flat Concrete Harbor Container Yard (A–E)
+    { x: -720, z: 0, rx: 95, rz: 75, h: 1.5 },      // US West Port Terminal HQ
+    { x: 720, z: 0, rx: 95, rz: 75, h: 1.5 }        // RU East Port Terminal HQ
   ],
-  // Minimal trees — industrial steel & concrete harbor feel
-  treeCoords: FRUGIS_RIVER_MAP.treeCoords.filter((_, idx) => idx % 8 === 0)
+  spawns: {
+    US_BASE: { x: -720, z: 0 },
+    RU_BASE: { x: 720, z: 0 }
+  },
+  flags: [
+    {
+      id: 'A',
+      name: 'OBJ ALPHA — WEST CARGO PIER',
+      x: -230, z: -115,
+      owner: 'NEUTRAL',
+      captureProgress: 0,
+      radius: TERRAIN.FLAG_RADIUS_DEFAULT,
+      useGroundHeight: true
+    },
+    {
+      id: 'B',
+      name: 'OBJ BRAVO — CONTAINER TERMINAL',
+      x: -105, z: 105,
+      owner: 'NEUTRAL',
+      captureProgress: 0,
+      radius: TERRAIN.FLAG_RADIUS_DEFAULT,
+      useGroundHeight: true
+    },
+    {
+      id: 'C',
+      name: 'OBJ CHARLIE — CENTRAL DRYDOCK MAZE',
+      x: 0, z: 0,
+      owner: 'NEUTRAL',
+      captureProgress: 0,
+      radius: TERRAIN.FLAG_RADIUS_CHARLIE,
+      useGroundHeight: true
+    },
+    {
+      id: 'D',
+      name: 'OBJ DELTA — EAST RAIL DEPOT',
+      x: 105, z: -105,
+      owner: 'NEUTRAL',
+      captureProgress: 0,
+      radius: TERRAIN.FLAG_RADIUS_DEFAULT,
+      useGroundHeight: true
+    },
+    {
+      id: 'E',
+      name: 'OBJ ECHO — HARBOR FUEL QUAY',
+      x: 230, z: 115,
+      owner: 'NEUTRAL',
+      captureProgress: 0,
+      radius: TERRAIN.FLAG_RADIUS_DEFAULT,
+      useGroundHeight: true
+    }
+  ],
+  // Industrial CQB Warehouses (in voxel grid coords gx, gz) tightly framing every objective!
+  buildings: [
+    [-165, -88, 12, 9, 2, 'darkConcrete'],
+    [-125, -52, 10, 8, 2, 'concrete'],
+    [-90, 52, 12, 9, 2, 'darkConcrete'],
+    [-55, 82, 10, 8, 2, 'brick'],
+    [-42, -32, 11, 8, 2, 'darkConcrete'],
+    [-42, 24, 11, 8, 2, 'concrete'],
+    [32, -32, 11, 8, 2, 'darkConcrete'],
+    [32, 24, 11, 8, 2, 'concrete'],
+    [55, -82, 10, 8, 2, 'brick'],
+    [90, -52, 12, 9, 2, 'darkConcrete'],
+    [125, 52, 10, 8, 2, 'concrete'],
+    [165, 88, 12, 9, 2, 'darkConcrete'],
+    [-210, 12, 12, 9, 2, 'darkConcrete'],
+    [200, -18, 12, 9, 2, 'darkConcrete']
+  ],
+  // Dense Noshahr Canals / Shipment-style stacked shipping container CQB maze across the entire harbor!
+  shippingContainers: [
+    // Central Drydock Container Maze (Obj C)
+    [-18, -14, true, 'containerRed', 0],
+    [-18, -14, true, 'containerBlue', 3],
+    [-18, 10, true, 'containerBlue', 0],
+    [12, -14, true, 'containerRust', 0],
+    [12, 10, true, 'containerRed', 0],
+    [12, 10, true, 'containerRust', 3],
+    [-6, -24, false, 'containerBlue', 0],
+    [6, 18, false, 'containerRed', 0],
+    [-28, -4, false, 'containerRust', 0],
+    [-28, -4, false, 'containerRed', 3],
+    [26, -4, false, 'containerBlue', 0],
+    [26, -4, false, 'containerRust', 3],
+    // West Pier & Container Terminal Lanes (Obj A & B)
+    [-75, -18, true, 'containerRed', 0],
+    [-75, -18, true, 'containerBlue', 3],
+    [-75, 16, true, 'containerRust', 0],
+    [-60, 42, false, 'containerBlue', 0],
+    [-60, 42, false, 'containerRed', 3],
+    [-82, 66, true, 'containerRed', 0],
+    [-48, 66, true, 'containerRust', 0],
+    [-135, -72, true, 'containerBlue', 0],
+    [-135, -72, true, 'containerRed', 3],
+    [-150, -52, false, 'containerRust', 0],
+    [-115, -82, true, 'containerRed', 0],
+    // East Rail Depot & Fuel Quay Lanes (Obj D & E)
+    [72, 18, true, 'containerBlue', 0],
+    [72, 18, true, 'containerRed', 3],
+    [72, -16, true, 'containerRust', 0],
+    [58, -44, false, 'containerRed', 0],
+    [58, -44, false, 'containerBlue', 3],
+    [80, -68, true, 'containerBlue', 0],
+    [46, -68, true, 'containerRust', 0],
+    [135, 70, true, 'containerRed', 0],
+    [135, 70, true, 'containerBlue', 3],
+    [150, 50, false, 'containerRust', 0],
+    [115, 80, true, 'containerBlue', 0]
+  ],
+  // Zero forest trees — pure concrete harbor, steel containers & industrial CQB!
+  treeCoords: []
 };
 
 export const MAPS = {

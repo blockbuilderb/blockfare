@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../textures.js?v=192';
-import { TERRAIN } from '../config.js?v=192';
-import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=192';
+import { TEXTURES } from '../textures.js?v=193';
+import { TERRAIN } from '../config.js?v=193';
+import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=193';
 
 const VOXEL_SIZE = 1.25;
 
@@ -436,6 +436,15 @@ export const TerrainGenerator = {
           }
         }
 
+        // Harbor Industrial Docks (CQB): continuous flat concrete dockyard pier across central container yard!
+        if (this.mapDef?.biome === 'urban_industrial') {
+          const absX = x < 0 ? -x : x;
+          const absZ = z < 0 ? -z : z;
+          if (absX <= 860 && absZ <= 320) {
+            h = 1.5;
+          }
+        }
+
         // Exact Flat Rectangular Airbase Grading across full 372m Rear Strategic Runway + Apron footprint (x = ∓2735)
         if (isModern) {
           const absX = x < 0 ? -x : x;
@@ -753,7 +762,7 @@ export const TerrainGenerator = {
       const patchB = Math.sin(vx * 0.041 - vz * 0.033) * 0.5 + 0.5;
       const microTone = 0.94 + 0.12 * (Math.sin(vx * 0.085 + vz * 0.072) * 0.5 + 0.5);
 
-      if (distRiver < 36 && Math.abs(vz) < 2450) {
+      if (!isUrbanDocks && distRiver < 36 && Math.abs(vz) < 2450) {
         // Layered riverbank hydrology: dark wet silt -> damp sandbar -> lush riparian bank
         if (distRiver < 22) {
           cOut.copy(cRiverSilt);
