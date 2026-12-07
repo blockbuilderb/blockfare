@@ -1,31 +1,31 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=182';
-import { sound } from '../audio.js?v=182';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=182';
+import { VOXEL_SIZE } from '../world.js?v=183';
+import { sound } from '../audio.js?v=183';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=183';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=182';
+} from '../utils/KeyboardShortcuts.js?v=183';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=182';
-import { events, makeEventBridge } from '../events.js?v=182';
-import { GunsmithMethods } from './GunsmithState.js?v=182';
-import { FortificationMethods } from './FortificationBuilder.js?v=182';
-import { CommanderMethods } from './CommanderAbilities.js?v=182';
-import { VehicleControlMethods } from './VehicleControl.js?v=182';
-import { CombatMethods } from './PlayerCombat.js?v=182';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=182';
+} from '../models/weapon-model.js?v=183';
+import { events, makeEventBridge } from '../events.js?v=183';
+import { GunsmithMethods } from './GunsmithState.js?v=183';
+import { FortificationMethods } from './FortificationBuilder.js?v=183';
+import { CommanderMethods } from './CommanderAbilities.js?v=183';
+import { VehicleControlMethods } from './VehicleControl.js?v=183';
+import { CombatMethods } from './PlayerCombat.js?v=183';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=183';
 import {
   loadSavedSoldierAppearance,
   saveSoldierAppearance,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=182';
+} from '../assets/soldier-cosmetics.js?v=183';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -33,7 +33,7 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=182';
+} from '../core/StateMachines.js?v=183';
 
 const _pcUpAxis = new THREE.Vector3(0, 1, 0);
 const _pcAnchorOrigin = new THREE.Vector3();
@@ -73,6 +73,7 @@ export class PlayerController {
     this.maxHp = PLAYER.MAX_HP;
     this.armor = PLAYER.ARMOR;
     this.maxArmor = PLAYER.MAX_ARMOR;
+    this.spareArmorPlates = 1;
     this.armorAbsorbRatio = PLAYER.ARMOR_ABSORB_RATIO;
     this.bleeding = false;
     this.bleedTickTimer = 0;
@@ -1356,9 +1357,20 @@ export class PlayerController {
         } else if (this.activeVehicle && this.activeVehicle.isAircraft) {
           this.toggleAircraftSpiLock?.();
         } else if (!this.activeVehicle) {
-          this.keyFHoldTime = 0;
-          this._justOpenedLootByHold = false;
-          this.handleInteractKey();
+          if (e.shiftKey) {
+            // [Shift+F] CoD-style instant swap with fallen soldier's dropped weapon, OR insert Spare Armor Plate!
+            const nearDrop = this.findNearestEnemyLoot?.(5.2);
+            if (nearDrop && this.quickSwapDroppedWeaponFromPack?.(nearDrop)) {
+              this._fUsedForFriendlyAction = true;
+            } else {
+              this.useSpareArmorPlate?.();
+              this._fUsedForFriendlyAction = true;
+            }
+          } else {
+            this.keyFHoldTime = 0;
+            this._justOpenedLootByHold = false;
+            this.handleInteractKey();
+          }
         }
       }
       if (!hasAnyModifier(e) && e.code === 'KeyG' && !e.repeat) {

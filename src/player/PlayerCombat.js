@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=182';
+import { sound } from '../audio.js?v=183';
 import {
   DEV_OPTIONS,
   PLAYER,
@@ -9,22 +9,22 @@ import {
   DEPLOYABLES,
   getAllowedRoleIds,
   resolveRoleForEra
-} from '../config.js?v=182';
-import { events } from '../events.js?v=182';
+} from '../config.js?v=183';
+import { events } from '../events.js?v=183';
 import {
   WEAPON_DEFS,
   ATTACHMENT_CATALOG,
   createWeaponViewModel,
   getWeaponHipOffsetX
-} from '../weapons.js?v=182';
-import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=182';
+} from '../weapons.js?v=183';
+import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=183';
 import {
   evaluateMarksmanShot,
   computeBallisticSolution,
   syncActiveMarksmanTitle,
   saveMarksmanProfile,
   loadMarksmanProfile
-} from './MarksmanSystem.js?v=182';
+} from './MarksmanSystem.js?v=183';
 
 function markShared(asset) {
   if (asset) {
@@ -446,14 +446,21 @@ export const CombatMethods = {
       }
     }
 
-    // Also check nearby downed enemy bots that don't have a lootPack spawned yet
+    // Also check nearby downed/dead soldiers (both enemy AND dead friendly squadmates!) that don't have a lootPack spawned yet
     if (!best && this.botManager && Array.isArray(this.botManager.bots)) {
       for (const b of this.botManager.bots) {
-        if (!b || b.team === this.team || (!b.downed && !b.dead)) continue;
+        if (!b || (!b.downed && !b.dead)) continue;
+        // Never loot a downed friendly waiting for a medic revive — only dead friendlies or downed/dead enemies!
+        if (b.team === this.team && !b.dead) continue;
         const d = Math.hypot(b.pos.x - this.pos.x, b.pos.z - this.pos.z);
         if (d <= bestDist) {
           if (!b.lootPack && typeof this.world.spawnEnemyLootPack === 'function') {
             b.lootPack = this.world.spawnEnemyLootPack(b);
+            // Don't generate bounty cash on dead friendly squadmates — only their weapon, ammo & armor plates!
+            if (b.team === this.team && b.lootPack && Array.isArray(b.lootPack.items)) {
+              b.lootPack.items = b.lootPack.items.filter((it) => it.type !== 'bounty');
+              b.lootPack.cashAutoLooted = true;
+            }
           }
           if (b.lootPack && b.lootPack.items && b.lootPack.items.some((it) => !it.looted)) {
             bestDist = d;
@@ -697,44 +704,132 @@ export const CombatMethods = {
   },
 
   /**
-   * Automatically loots 50% of any nearby downed/fallen enemy's on-hand Match Cash (excluding Warehouse Vault)
-   * when the player walks within `maxDist` meters of their body, and also allows pressing [F] to instantly
-   * loot all remaining ammo/meds/plates/pocket-cash from the nearest fallen enemy!
+   * CoD-style instant swap of the player's primary weapon with a fallen soldier's dropped weapon,
+   * leaving the player's previous gun on the ground inside the loot pack so they can swap back anytime!
+   */
+  quickSwapDroppedWeaponFromPack(pack) {
+    if (!pack || !Array.isArray(pack.items)) return false;
+    const wepItem = pack.items.find((it) => it.type === 'weapon' && !it.looted && it.weaponId);
+    if (!wepItem) return false;
+    const prevDef = this.slots?.[0]?.def;
+    const prevId = prevDef?.id || null;
+    const prevName = prevDef?.name || prevDef?.shortName || 'PREVIOUS WEAPON';
+    const pickedName = wepItem.name || wepItem.shortName || wepItem.weaponId.toUpperCase();
+    const ok = this.swapFieldWeapon(wepItem.weaponId);
+    if (!ok) return false;
+
+    // Leave the player's previous weapon on the ground in this pack (CoD swap-back!)
+    if (prevId && prevId !== wepItem.weaponId) {
+      wepItem.weaponId = prevId;
+      wepItem.name = prevName;
+      wepItem.shortName = prevDef?.shortName || prevName;
+      wepItem.looted = false;
+    } else {
+      wepItem.looted = true;
+    }
+    this.onAwardXp?.(
+      0,
+      `🔫 PICKED UP ${pickedName} FROM FALLEN SOLDIER${prevId ? ` (DROPPED ${prevDef?.shortName || prevName})` : ''}!`
+    );
+    return true;
+  },
+
+  /**
+   * Warzone-style Spare Armor Plate insertion ([Shift+F] on foot when not swapping a dropped gun):
+   * Slots a spare ballistic plate (+45 Armor HP up to maxArmor).
+   */
+  useSpareArmorPlate() {
+    const spare = this.spareArmorPlates || 0;
+    const maxArm = this.maxArmor || 100;
+    if (spare <= 0) {
+      this.onAwardXp?.(0, '🛡️ NO SPARE ARMOR PLATES — WALK OVER FALLEN SOLDIERS OR AMMO CRATES TO RESTOCK!');
+      return false;
+    }
+    if ((this.armor || 0) >= maxArm) {
+      this.onAwardXp?.(0, `🛡️ ARMOR ALREADY FULL (${Math.round(this.armor)}/${maxArm}) — ${spare}/3 SPARE PLATES READY`);
+      return false;
+    }
+    this.spareArmorPlates = spare - 1;
+    const gained = Math.min(45, maxArm - (this.armor || 0));
+    this.armor = Math.min(maxArm, (this.armor || 0) + 45);
+    sound.playReload?.();
+    this.onAwardXp?.(
+      0,
+      `🛡️ INSERTED BALLISTIC ARMOR PLATE (+${Math.round(gained)} ARMOR • ${this.spareArmorPlates}/3 PLATES LEFT)`
+    );
+    return true;
+  },
+
+  /**
+   * Automatically loots 50% of any nearby downed/fallen enemy's on-hand Match Cash AND auto-scoops
+   * dropped Ballistic Armor Plates (Warzone-style: repairs damaged armor immediately or pockets up to 3 spare plates!)
+   * when walking within `maxDist` meters of a fallen soldier.
    */
   autoLootNearbyEnemyCash(maxDist = 4.2) {
     if (!this.world || this.dead || this.downed || this.activeVehicle) return 0;
     const packs = this.findNearbyEnemyLootPacks(maxDist);
     let totalLootedCash = 0;
     for (const pack of packs) {
-      if (!pack || pack.cashAutoLooted || !Array.isArray(pack.items)) continue;
-      const bountyItem = pack.items.find((it) => it.type === 'bounty' && !it.looted);
-      if (bountyItem) {
-        this.lootItemFromPack(pack, bountyItem.id, 'take');
-        totalLootedCash += bountyItem.cashValue || pack.halfLootCash || 0;
-      } else {
-        pack.cashAutoLooted = true;
+      if (!pack || !Array.isArray(pack.items)) continue;
+      if (!pack.cashAutoLooted) {
+        const bountyItem = pack.items.find((it) => it.type === 'bounty' && !it.looted);
+        if (bountyItem) {
+          this.lootItemFromPack(pack, bountyItem.id, 'take');
+          totalLootedCash += bountyItem.cashValue || pack.halfLootCash || 0;
+        } else {
+          pack.cashAutoLooted = true;
+        }
+      }
+      // Warzone-style automatic Ballistic Armor Plate pickup when walking over dead soldiers!
+      const armorItem = pack.items.find((it) => it.type === 'armor' && !it.looted);
+      if (armorItem) {
+        const maxArm = this.maxArmor || 100;
+        const curArm = this.armor || 0;
+        const spare = this.spareArmorPlates || 0;
+        if (curArm < maxArm) {
+          this.lootItemFromPack(pack, armorItem.id, 'take');
+        } else if (spare < 3) {
+          armorItem.looted = true;
+          this.spareArmorPlates = spare + 1;
+          sound.playRadioBeep?.(true);
+          this.onAwardXp?.(
+            0,
+            `🛡️ POCKETED SPARE ARMOR PLATE (${this.spareArmorPlates}/3) — PRESS [SHIFT+F] TO PLATE UP!`
+          );
+        }
       }
     }
     return totalLootedCash;
   },
 
   /**
-   * Loots all non-weapon gear items (plus strips the weapon for parts if not swapping) from an Enemy Loot Pack.
+   * Loots all non-weapon gear items from a Fallen Soldier's Loot Pack.
+   * CoD-style: if `swapWeaponToo` is true OR all non-weapon items are already looted (second tap [F]),
+   * immediately swaps your active primary gun with the fallen soldier's dropped weapon!
    */
   lootAllFromPack(pack, swapWeaponToo = false, keepWeaponUnlooted = false) {
     if (!pack || !Array.isArray(pack.items)) return false;
-    let count = 0;
-    for (const item of pack.items) {
-      if (item.looted) continue;
-      if (item.type === 'weapon') {
-        if (keepWeaponUnlooted && !swapWeaponToo) continue;
-        this.lootItemFromPack(pack, item.id, swapWeaponToo ? 'take' : 'scrap');
-      } else {
-        this.lootItemFromPack(pack, item.id, 'take');
-      }
-      count++;
+    if (swapWeaponToo) {
+      return this.quickSwapDroppedWeaponFromPack(pack);
     }
-    return count > 0;
+    let nonWeaponCount = 0;
+    for (const item of pack.items) {
+      if (item.looted || item.type === 'weapon') continue;
+      this.lootItemFromPack(pack, item.id, 'take');
+      nonWeaponCount++;
+    }
+    if (nonWeaponCount > 0) {
+      const hasWep = pack.items.find((it) => it.type === 'weapon' && !it.looted);
+      if (hasWep && keepWeaponUnlooted) {
+        this.onAwardXp?.(
+          0,
+          `🔫 TAP [F] AGAIN OR [SHIFT+F] TO SWAP FOR ${hasWep.shortName || hasWep.name}`
+        );
+      }
+      return true;
+    }
+    // No non-weapon gear left -> CoD-style instant weapon swap on tap [F]!
+    return this.quickSwapDroppedWeaponFromPack(pack);
   },
 
   /**
@@ -1102,6 +1197,7 @@ export const CombatMethods = {
     this.grenades =
       2 + (vestDef ? vestDef.bonusGrenades : 0) + (backpackDef ? backpackDef.bonusGrenades : 0);
     this.armor = this.maxArmor;
+    this.spareArmorPlates = 2;
     this.armFractured = false;
     this.legFractured = false;
     this.limbHealth = {

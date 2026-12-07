@@ -1,11 +1,11 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { SightlineMethods } from '../src/bots/SightlineSystem.js?v=182';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=182';
-import { createVehicleMesh } from '../src/models/vehicle-model.js?v=182';
-import { SHARED_ACCESSORY_MAT } from '../src/models/soldier-accessories.js?v=182';
-import { createSoldierMesh } from '../src/models/soldier-model.js?v=182';
+import { SightlineMethods } from '../src/bots/SightlineSystem.js?v=183';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=183';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=183';
+import { SHARED_ACCESSORY_MAT } from '../src/models/soldier-accessories.js?v=183';
+import { createSoldierMesh } from '../src/models/soldier-model.js?v=183';
 
 describe('v155: Physics Weight/Inertia & NPC Obstacle Awareness', () => {
   test('isPointBlocked detects static structures (towers/fences/hangars) and ignores non-solid props', () => {
@@ -125,7 +125,7 @@ describe('v155: Physics Weight/Inertia & NPC Obstacle Awareness', () => {
   });
 
   test('high-speed motorbike riding off a cliff launches into airborne ballistic arc', async () => {
-    const { VehicleManager } = await import('../src/vehicles.js?v=182');
+    const { VehicleManager } = await import('../src/vehicles.js?v=183');
     // Step cliff: z > -5 is at y = 4.0, z <= -5 drops to y = 0.0
     const world = {
       voxels: new Map(),
@@ -178,7 +178,7 @@ describe('v155: Physics Weight/Inertia & NPC Obstacle Awareness', () => {
   });
 
   test('granular tank damage (fuel leak, jammed turret, broken main gun) persists and Tank Crew repairs it via [Hold R]', async () => {
-    const { VehicleManager } = await import('../src/vehicles.js?v=182');
+    const { VehicleManager } = await import('../src/vehicles.js?v=183');
     const vm = Object.create(VehicleManager.prototype);
     vm.world = {
       voxels: new Map(),
@@ -265,7 +265,7 @@ describe('v155: Physics Weight/Inertia & NPC Obstacle Awareness', () => {
   });
 
   test('AI cars dynamically target contested/enemy objectives and hold tactical overwatch instead of 2-point ping-pong', async () => {
-    const { VehicleManager } = await import('../src/vehicles.js?v=182');
+    const { VehicleManager } = await import('../src/vehicles.js?v=183');
     const world = {
       voxels: new Map(),
       key: (gx, gy, gz) => `${gx},${gy},${gz}`,

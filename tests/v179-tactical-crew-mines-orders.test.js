@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=182';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=182';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=182';
-import { VehicleManager } from '../src/vehicles.js?v=182';
-import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=182';
+import { MineSystem } from '../src/world/MineSystem.js?v=183';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=183';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=183';
+import { VehicleManager } from '../src/vehicles.js?v=183';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=183';
 
 let passed = 0;
 let failed = 0;
@@ -201,6 +201,53 @@ test('8. Transport Turret Swaps (Mk19 AGL, M134 Minigun, TOW ATGM) + Tank Loader
   vm.stepVehicleAiCrewAndSpotters(1.0, botManager, tank.driver);
   assert.ok(totalDmg > 0, 'Tank with optional loader_pintle_mg should fire Loader 7.62mm Pintle MG at close enemy');
   assert.ok(lastWeaponLabel.includes('LOADER 7.62MM'), `expected Loader Pintle MG label, got ${lastWeaponLabel}`);
+});
+
+test('9. CoD-style Fallen Soldier Weapon Swap + Warzone Auto/Spare Armor Plate Pickup', () => {
+  const p = Object.create(CombatMethods);
+  p.team = 'US';
+  p.dead = false;
+  p.downed = false;
+  p.activeVehicle = null;
+  p.maxArmor = 100;
+  p.armor = 100;
+  p.spareArmorPlates = 0;
+  p.slots = [{ def: { id: 'm4a1', name: 'M4A1', shortName: 'M4A1' } }];
+  let swappedTo = null;
+  p.swapFieldWeapon = (id) => {
+    swappedTo = id;
+    p.slots[0] = { def: { id, name: id.toUpperCase(), shortName: id.toUpperCase() } };
+    return true;
+  };
+  p.onAwardXp = () => {};
+
+  const pack = {
+    ownerName: 'FallenRU',
+    cashAutoLooted: true,
+    items: [
+      { id: 'w1', type: 'weapon', weaponId: 'sv98', name: 'SV-98', shortName: 'SV-98', looted: false },
+      { id: 'a1', type: 'armor', armorAmount: 40, looted: false }
+    ]
+  };
+  p.world = { lootPacks: [pack] };
+  p.findNearbyEnemyLootPacks = () => [pack];
+
+  // Walking over fallen soldier with full armor pockets 1 spare armor plate!
+  p.autoLootNearbyEnemyCash(4.2);
+  assert.equal(p.spareArmorPlates, 1, 'walking over fallen soldier with full armor should pocket a spare plate');
+  assert.equal(pack.items[1].looted, true);
+
+  // Taking damage and pressing [Shift+F] inserts the spare armor plate (+45 Armor HP)
+  p.armor = 50;
+  assert.equal(p.useSpareArmorPlate(), true);
+  assert.equal(p.armor, 95, 'inserting spare plate should restore +45 armor HP');
+  assert.equal(p.spareArmorPlates, 0);
+
+  // CoD-style quick weapon swap picks up SV-98 and drops previous M4A1 into pack for swap-back!
+  assert.equal(p.quickSwapDroppedWeaponFromPack(pack), true);
+  assert.equal(swappedTo, 'sv98');
+  assert.equal(pack.items[0].weaponId, 'm4a1', 'previous gun must be left on the ground for swap-back');
+  assert.equal(pack.items[0].looted, false);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

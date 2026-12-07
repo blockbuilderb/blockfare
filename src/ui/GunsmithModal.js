@@ -10,18 +10,18 @@ import {
   CASE_GOLD_CHANCE,
   CASE_GUN_POOL,
   GOLD_SPECIAL_POOL
-} from '../weapons.js?v=182';
-import { CLASS_META, WEAPON_GRID_SIZES, buildWeaponSvg, buildGearSvg } from '../assets/gunsmith-svg.js?v=182';
-import { FIELD_REQUISITIONS, VEHICLE_UPGRADE_CATALOG } from '../player/GunsmithState.js?v=182';
-import { B2_COLOR_PRESETS } from '../models/vehicle-model.js?v=182';
-import { AIRCRAFT_SPEED_RESEARCH } from '../assets/vehicle-defs.js?v=182';
-import { getAllowedRoleIds, resolveRoleForEra, ECONOMY, VEHICLE_STATS } from '../config.js?v=182';
-import { sound } from '../audio.js?v=182';
+} from '../weapons.js?v=183';
+import { CLASS_META, WEAPON_GRID_SIZES, buildWeaponSvg, buildGearSvg } from '../assets/gunsmith-svg.js?v=183';
+import { FIELD_REQUISITIONS, VEHICLE_UPGRADE_CATALOG } from '../player/GunsmithState.js?v=183';
+import { B2_COLOR_PRESETS } from '../models/vehicle-model.js?v=183';
+import { AIRCRAFT_SPEED_RESEARCH } from '../assets/vehicle-defs.js?v=183';
+import { getAllowedRoleIds, resolveRoleForEra, ECONOMY, VEHICLE_STATS } from '../config.js?v=183';
+import { sound } from '../audio.js?v=183';
 import {
   ARMORY_CASE_STATES,
   ARMORY_CASE_EVENTS,
   createArmoryCaseRouletteFSM
-} from '../core/StateMachines.js?v=182';
+} from '../core/StateMachines.js?v=183';
 
 export const GunsmithModal = {
   formatCashAmount(val) {

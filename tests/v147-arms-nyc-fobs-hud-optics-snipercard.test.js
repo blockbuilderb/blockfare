@@ -8,16 +8,16 @@ import {
   createWeaponViewModel,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../src/models/weapon-model.js?v=182';
-import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=182';
-import { ATTACHMENT_CATALOG } from '../src/assets/attachment-defs.js?v=182';
-import { GunsmithMethods } from '../src/player/GunsmithState.js?v=182';
+} from '../src/models/weapon-model.js?v=183';
+import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=183';
+import { ATTACHMENT_CATALOG } from '../src/assets/attachment-defs.js?v=183';
+import { GunsmithMethods } from '../src/player/GunsmithState.js?v=183';
 import {
   computeBallisticSolution,
   evaluateMarksmanShot
-} from '../src/player/MarksmanSystem.js?v=182';
-import { FRUGIS_RIVER_MAP } from '../src/maps/frugis-river.js?v=182';
-import { VoxelWorld } from '../src/world/VoxelWorld.js?v=182';
+} from '../src/player/MarksmanSystem.js?v=183';
+import { FRUGIS_RIVER_MAP } from '../src/maps/frugis-river.js?v=183';
+import { VoxelWorld } from '../src/world/VoxelWorld.js?v=183';
 
 const ROOT = process.cwd();
 
