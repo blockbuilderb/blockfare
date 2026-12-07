@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { HudRenderer } from '../src/ui/HudRenderer.js?v=186';
+import { HudRenderer } from '../src/ui/HudRenderer.js?v=187';
 
 let passed = 0;
 let failed = 0;
@@ -42,6 +42,15 @@ test('Fixed aircraft guns (A-10 GAU-8, Fighter 20mm Vulcan, Hydra-70 Rockets) fi
   assert.ok(src.includes('const maxRwsYawSlew = 2.65 * dt;'), 'Tank Roof RWS MG must slew significantly faster than main 120mm cannon');
   assert.ok(src.includes('if (!v._rwsBoreDir) v._rwsBoreDir = new THREE.Vector3();'), 'Tank Roof RWS MG must maintain its own independent _rwsBoreDir vector');
   assert.ok(hudSrc.includes('const effTiltRad = hullRoll * Math.cos(relTurYaw) + hullPitch * Math.sin(relTurYaw);'), 'Tank 1P green cockpit HUD frame must tilt with hull terrain roll & pitch');
+  const vehSrc = fs.readFileSync(
+    path.resolve('e:/Users/shoe/ATG_Projects/blockfare/src/vehicles.js'),
+    'utf8'
+  );
+  assert.ok(
+    vehSrc.includes('(v.activeWeaponSlot || 0) !== 2 &&\n          !v._playerFiringRoofRws') ||
+      vehSrc.includes('(v.activeWeaponSlot || 0) !== 2'),
+    'AI Roof Gunner must yield roofRwsYaw immediately when player selects Slot [3] Roof MG'
+  );
 });
 
 test('Nose boresight vector is decoupled from off-axis mouse cursor yaw', () => {

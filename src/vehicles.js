@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=186';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=186';
+import { sound } from './audio.js?v=187';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=187';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=186';
+} from './assets/vehicle-defs.js?v=187';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=186';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=186';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=186';
-import { events, makeEventBridge } from './events.js?v=186';
+} from './models/vehicle-model.js?v=187';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=187';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=187';
+import { events, makeEventBridge } from './events.js?v=187';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=186';
+} from './core/StateMachines.js?v=187';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -5969,6 +5969,8 @@ export class VehicleManager {
           v.type === 'tank' &&
           v.aiPassengers.length > 0 &&
           player.vehicleSeatIndex !== 2 &&
+          (player.activeVehicleSeatIdx ?? 0) !== 2 &&
+          (v.activeWeaponSlot || 0) !== 2 &&
           !v._playerFiringRoofRws
         ) {
           v._aiRwsCooldown = Math.max(0, (v._aiRwsCooldown || 0) - dt);

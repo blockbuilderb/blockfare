@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=186';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=186';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=186';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=186';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=186';
-import { events } from '../events.js?v=186';
+import { sound } from '../audio.js?v=187';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=187';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=187';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=187';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=187';
+import { events } from '../events.js?v=187';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=186';
+} from '../core/StateMachines.js?v=187';
 
 function markShared(asset) {
   if (asset) {
@@ -3158,6 +3158,7 @@ export const VehicleControlMethods = {
           v._aiRoofGunnerActive &&
             Array.isArray(v.aiPassengers) &&
             v.aiPassengers.length > 0 &&
+            (v.activeWeaponSlot || 0) !== 2 &&
             !v._playerFiringRoofRws
         );
         if (!hasSeparateCommander && !aiRoofGunnerEngaging) {
