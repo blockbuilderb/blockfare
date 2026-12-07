@@ -2,18 +2,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=198';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=198';
-import { PlayerController } from '../src/player/PlayerController.js?v=198';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=198';
-import { VehicleManager } from '../src/vehicles.js?v=198';
-import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=198';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=198';
-import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=198';
-import { createVehicleMesh } from '../src/models/vehicle-model.js?v=198';
-import { getMapDefinition } from '../src/maps/index.js?v=198';
-import { createWeaponViewModel } from '../src/models/weapon-model.js?v=198';
-import { WEAPON_DEFS } from '../src/weapons.js?v=198';
+import { MineSystem } from '../src/world/MineSystem.js?v=199';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=199';
+import { PlayerController } from '../src/player/PlayerController.js?v=199';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=199';
+import { VehicleManager } from '../src/vehicles.js?v=199';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=199';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=199';
+import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=199';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=199';
+import { getMapDefinition } from '../src/maps/index.js?v=199';
+import { createWeaponViewModel } from '../src/models/weapon-model.js?v=199';
+import { WEAPON_DEFS } from '../src/weapons.js?v=199';
 
 let passed = 0;
 let failed = 0;
@@ -429,11 +429,11 @@ test('v196 CoD CQB Snappy Arcade Mode activates ONLY on urban_docks (0% mouse in
   conqPlayer.clearDeathCamVisuals = () => {};
   conqPlayer.resetDeathCamFov = () => {};
 
-  assert.equal(conqPlayer.isCqbArcadeMode(), false, 'Conquest map stays in tactical milsim mode');
+  assert.equal(conqPlayer.isCqbArcadeMode(), false, 'Conquest map keeps tactical medical/respawn rules');
   conqPlayer.applyLookDelta(40, 10, false, false);
-  assert.notEqual(conqPlayer._pendingLookYaw, 0, 'Conquest map preserves smooth mouse inertia');
+  assert.equal(conqPlayer._pendingLookYaw, 0, 'v199 promotes 0% hipfire mouse inertia to ALL maps');
   conqPlayer.finalizeDeath();
-  assert.equal(conqPlayer.respawnTimer, 10, 'Conquest map preserves 10s tactical respawn');
+  assert.equal(conqPlayer.respawnTimer, 10, 'Conquest map still preserves 10s tactical respawn');
 
   // Verify v197 underdamped CoD red-dot Z-zoom spring oscillates IN (+peak) then rebounds OUT (-overshoot) and settles
   cqbPlayer._cqbOpticZoom = 0;

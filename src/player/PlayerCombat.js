@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=198';
+import { sound } from '../audio.js?v=199';
 import {
   DEV_OPTIONS,
   PLAYER,
@@ -9,22 +9,22 @@ import {
   DEPLOYABLES,
   getAllowedRoleIds,
   resolveRoleForEra
-} from '../config.js?v=198';
-import { events } from '../events.js?v=198';
+} from '../config.js?v=199';
+import { events } from '../events.js?v=199';
 import {
   WEAPON_DEFS,
   ATTACHMENT_CATALOG,
   createWeaponViewModel,
   getWeaponHipOffsetX
-} from '../weapons.js?v=198';
-import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=198';
+} from '../weapons.js?v=199';
+import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=199';
 import {
   evaluateMarksmanShot,
   computeBallisticSolution,
   syncActiveMarksmanTitle,
   saveMarksmanProfile,
   loadMarksmanProfile
-} from './MarksmanSystem.js?v=198';
+} from './MarksmanSystem.js?v=199';
 
 function markShared(asset) {
   if (asset) {
@@ -1312,10 +1312,7 @@ export const CombatMethods = {
       cur.mesh.position.set(getWeaponHipOffsetX(cur.def), -0.34, -0.26);
       this.viewModelGroup.add(cur.mesh);
     }
-    const cqbFastSwap = Boolean(this.isCqbArcadeMode?.());
-    this.weaponDrawDuration = cur?.def?.slot === 'secondary'
-      ? (cqbFastSwap ? 0.11 : 0.19)
-      : (cqbFastSwap ? 0.16 : 0.26);
+    this.weaponDrawDuration = cur?.def?.slot === 'secondary' ? 0.11 : 0.16;
     this.weaponDrawTimer = this.weaponDrawDuration;
     this.sprintAnimBlend = 0;
     if (cur && cur.def && cur.def.type === 'melee_sword') {
@@ -1872,7 +1869,7 @@ export const CombatMethods = {
       def.category === 'amr' ||
       def.isScoped;
     const scopedKickMult = this.isAds && this.adsAmount > 0.45 && isRifleOrSniper ? 1.32 : 1.0;
-    const cqbGunFeel = Boolean(this.isCqbArcadeMode?.());
+    const cqbGunFeel = true;
     const viewKickScale = cqbGunFeel ? 0.82 : 1.0;
     this.recoilKickZ = PLAYER.RECOIL_KICK_Z * recoilScale * scopedKickMult;
     this.recoilOffsetPitch += (def.recoilPitch || 0.014) * recoilScale * scopedKickMult * viewKickScale;

@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=198';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=198';
-import { sound } from '../audio.js?v=198';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=199';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=199';
+import { sound } from '../audio.js?v=199';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -1682,8 +1682,8 @@ export const HudRenderer = {
         this.scopeOverlayEl.classList.toggle('full-blackout', isBlackout);
         this.scopeOverlayEl.classList.toggle('reflex-vignette', !isBlackout);
 
-        // CoD4 / MW2019 physical scope-tube recoil kick, red-dot Z-zoom spring vibration & parallax-stabilized center dot
-        const cqbVibActive = Boolean(!isBlackout && this.player.isCqbArcadeMode?.());
+        // CoD4 / MW2019 physical scope-tube recoil kick, 3D rail-bolted reflex & parallax-stabilized center dot (ALL maps)
+        const cqbVibActive = Boolean(!isBlackout);
         const isCqb3dReflex = Boolean(
           cqbVibActive &&
             !this.player.useCantedSight &&

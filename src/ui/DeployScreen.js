@@ -1,9 +1,9 @@
 import * as THREE from '../../vendor/three.module.js';
-import { SQUAD_DEFS } from '../bots.js?v=198';
+import { SQUAD_DEFS } from '../bots.js?v=199';
 import {
   createSoldierMesh,
   updateSoldierEquippedWeapon
-} from '../models/soldier-model.js?v=198';
+} from '../models/soldier-model.js?v=199';
 import {
   getClassVariationsForRole,
   SPECIAL_CHARACTERS,
@@ -11,15 +11,15 @@ import {
   SOLDIER_CAPES,
   SOLDIER_FACE_GEAR,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=198';
+} from '../assets/soldier-cosmetics.js?v=199';
 import {
   CLASS_TRAITS,
   VEHICLE_STATS,
   SQUAD_KIT_CAPS,
   getAllowedRoleIds,
   getFactionLabel
-} from '../config.js?v=198';
-import { events } from '../events.js?v=198';
+} from '../config.js?v=199';
+import { events } from '../events.js?v=199';
 import {
   WEAPON_DEFS,
   CLASS_LOADOUTS,
@@ -27,19 +27,19 @@ import {
   SECONDARY_WEAPON_CATEGORIES,
   SHOTGUN_SHELL_TYPES,
   getWeaponCategory
-} from '../weapons.js?v=198';
-import { buildWeaponSvg } from '../assets/gunsmith-svg.js?v=198';
-import { sound } from '../audio.js?v=198';
+} from '../weapons.js?v=199';
+import { buildWeaponSvg } from '../assets/gunsmith-svg.js?v=199';
+import { sound } from '../audio.js?v=199';
 import {
   DEPLOYABLE_EVENTS,
   syncSquadDeployablesFSM,
   syncBaseProtectionFSM
-} from '../core/StateMachines.js?v=198';
+} from '../core/StateMachines.js?v=199';
 import {
   isMacPlatform,
   hasAnyModifier,
   resolveGlobalCommandShortcut
-} from '../utils/KeyboardShortcuts.js?v=198';
+} from '../utils/KeyboardShortcuts.js?v=199';
 
 const escHtml = (s) =>
   String(s ?? '')

@@ -1,31 +1,31 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=198';
-import { sound } from '../audio.js?v=198';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=198';
+import { VOXEL_SIZE } from '../world.js?v=199';
+import { sound } from '../audio.js?v=199';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=199';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=198';
+} from '../utils/KeyboardShortcuts.js?v=199';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=198';
-import { events, makeEventBridge } from '../events.js?v=198';
-import { GunsmithMethods } from './GunsmithState.js?v=198';
-import { FortificationMethods } from './FortificationBuilder.js?v=198';
-import { CommanderMethods } from './CommanderAbilities.js?v=198';
-import { VehicleControlMethods } from './VehicleControl.js?v=198';
-import { CombatMethods } from './PlayerCombat.js?v=198';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=198';
+} from '../models/weapon-model.js?v=199';
+import { events, makeEventBridge } from '../events.js?v=199';
+import { GunsmithMethods } from './GunsmithState.js?v=199';
+import { FortificationMethods } from './FortificationBuilder.js?v=199';
+import { CommanderMethods } from './CommanderAbilities.js?v=199';
+import { VehicleControlMethods } from './VehicleControl.js?v=199';
+import { CombatMethods } from './PlayerCombat.js?v=199';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=199';
 import {
   loadSavedSoldierAppearance,
   saveSoldierAppearance,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=198';
+} from '../assets/soldier-cosmetics.js?v=199';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -33,7 +33,7 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=198';
+} from '../core/StateMachines.js?v=199';
 
 const _pcUpAxis = new THREE.Vector3(0, 1, 0);
 const _pcAnchorOrigin = new THREE.Vector3();
@@ -1710,7 +1710,6 @@ export class PlayerController {
         } else if (!this.activeVehicle) {
           const curHSpd = Math.hypot(this.vel?.x || 0, this.vel?.z || 0);
           if (
-            this.isCqbArcadeMode() &&
             !e.repeat &&
             !this.crouching &&
             !this.prone &&
@@ -2088,7 +2087,7 @@ export class PlayerController {
     if (!Number.isFinite(rawDx) || !Number.isFinite(rawDy)) return;
 
     const av = this.activeVehicle;
-    const cqbArcade = !av && this.isCqbArcadeMode();
+    const cqbArcade = !av;
     const baseSens = this.isAds
       ? PLAYER.SENSITIVITY_ADS * (cqbArcade ? 1.28 : 1.0)
       : PLAYER.SENSITIVITY_HIP;
@@ -2572,17 +2571,9 @@ export class PlayerController {
       }
     }
 
-    // CoD CQB Arcade Auto-Health Regen (Blocktown CQB only: fast regen 3.2s after last hit, no bleeding/fractures)
-    if (this.isCqbArcadeMode() && !this.dead && !this.downed) {
-      this.bleeding = false;
-      this.armFractured = false;
-      this.legFractured = false;
+    // CoD Snappy Gun-Feel Springs & Tactical Slide Cooldown (active across ALL maps!)
+    if (!this.dead && !this.downed) {
       this._cqbSlideCooldown = Math.max(0, (this._cqbSlideCooldown || 0) - dt);
-      if ((this._cqbRegenDelay || 0) > 0) {
-        this._cqbRegenDelay = Math.max(0, this._cqbRegenDelay - dt);
-      } else if (this.hp < this.maxHp) {
-        this.hp = Math.min(this.maxHp, this.hp + 38.0 * dt);
-      }
       this.stepCqbGunFeelSprings(dt);
     } else {
       this._cqbSlideTimer = 0;
@@ -2594,6 +2585,18 @@ export class PlayerController {
       this._cqbGunRoll = 0;
       this._cqbGunRollVel = 0;
       this._cqbVibAmp = 0;
+    }
+
+    // CoD CQB Arcade Auto-Health Regen (Blocktown CQB only: fast regen 3.2s after last hit, no bleeding/fractures)
+    if (this.isCqbArcadeMode() && !this.dead && !this.downed) {
+      this.bleeding = false;
+      this.armFractured = false;
+      this.legFractured = false;
+      if ((this._cqbRegenDelay || 0) > 0) {
+        this._cqbRegenDelay = Math.max(0, this._cqbRegenDelay - dt);
+      } else if (this.hp < this.maxHp) {
+        this.hp = Math.min(this.maxHp, this.hp + 38.0 * dt);
+      }
     }
 
     // Squad Cohesion Buff (Member within 38m of SL or Squad Objective), Recon UAV Stealth Mask & Passive Rig/Medic Regen
@@ -3174,9 +3177,9 @@ export class PlayerController {
       !isDraggingBody &&
       (this.keys['KeyW'] || isMoving) &&
       !this.isFiring;
-    const cqbArcade = this.isCqbArcadeMode();
+    const cqbArcade = true;
     const classSpdMult = this.classMoveSpeedMult || (CLASS_TRAITS[this.role]?.moveSpeedMult ?? 1.0);
-    const fractureMoveMult = !cqbArcade && this.legFractured ? 0.65 : 1.0;
+    const fractureMoveMult = !this.isCqbArcadeMode() && this.legFractured ? 0.65 : 1.0;
     const rawBaseSpeed = this.parachuting
       ? 12.5
       : isDraggingBody
@@ -3748,8 +3751,8 @@ export class PlayerController {
       }
     }
 
-    // ADS FOV & First-Person ViewModel Animation (Call of Duty snappy ADS + 45° Canted Sight + Hold-Breath!)
-    const cqbAdsArcade = this.isCqbArcadeMode();
+    // ADS FOV & First-Person ViewModel Animation (Call of Duty snappy ADS + 3D Rail-Bolted Reflex + 45° Canted Sight!)
+    const cqbAdsArcade = true;
     const targetAds = this.isAds && !this.reloading && !this.slowReloading ? 1 : 0;
     const adsSpeed = (cur?.def?.adsSpeed || 18.5) * (cqbAdsArcade ? 1.55 : 1.0);
     this.adsAmount += (targetAds - this.adsAmount) * Math.min(1, dt * adsSpeed);
