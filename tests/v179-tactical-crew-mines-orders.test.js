@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=183';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=183';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=183';
-import { VehicleManager } from '../src/vehicles.js?v=183';
-import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=183';
+import { MineSystem } from '../src/world/MineSystem.js?v=184';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=184';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=184';
+import { VehicleManager } from '../src/vehicles.js?v=184';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=184';
 
 let passed = 0;
 let failed = 0;

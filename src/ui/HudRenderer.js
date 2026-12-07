@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=183';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=183';
-import { sound } from '../audio.js?v=183';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=184';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=184';
+import { sound } from '../audio.js?v=184';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -6818,10 +6818,14 @@ export const HudRenderer = {
         !activeVeh.isHelicopter &&
         activeVeh.aircraftRole !== 'gunship'
     );
+    const isTankRoofRwsActive = Boolean(
+      activeVeh &&
+        activeVeh.type === 'tank' &&
+        ((this.player?.activeVehicleSeatIdx ?? 0) === 2 || (activeVeh.activeWeaponSlot || 0) === 2)
+    );
     const isTurretedArmor = Boolean(
       activeVeh &&
-        (activeVeh.type === 'tank' || activeVeh.type === 'apc' || activeVeh.type === 'aa') &&
-        (this.player?.activeVehicleSeatIdx ?? 0) !== 2
+        (activeVeh.type === 'tank' || activeVeh.type === 'apc' || activeVeh.type === 'aa')
     );
     const show = Boolean(
       (isFixedWingNose || isTurretedArmor) &&
@@ -6867,8 +6871,11 @@ export const HudRenderer = {
 
     const lblEl = pEl.querySelector('.nose-gun-label');
     if (lblEl) {
-      const wantTxt = isTurretedArmor ? 'GUN BORE' : 'NOSE GUN';
-      if (lblEl.textContent !== wantTxt) lblEl.textContent = wantTxt;
+      const wantTxt = isTankRoofRwsActive ? 'RWS .50 MG' : isTurretedArmor ? 'GUN BORE' : 'NOSE GUN';
+      if (lblEl.textContent !== wantTxt) {
+        lblEl.textContent = wantTxt;
+        this._nosePipperEnteredAtMs = nowMs;
+      }
       const showLbl = nowMs - (this._nosePipperEnteredAtMs || 0) < 5000;
       const targetOp = showLbl ? '0.92' : '0';
       if (lblEl.style.opacity !== targetOp) lblEl.style.opacity = targetOp;
@@ -6876,7 +6883,21 @@ export const HudRenderer = {
 
     if (!this._noseProjVec) this._noseProjVec = new THREE.Vector3();
     if (!this._noseDirTmp) this._noseDirTmp = new THREE.Vector3();
-    if (isTurretedArmor) {
+    if (isTankRoofRwsActive) {
+      if (activeVeh._rwsBoreDir) {
+        this._noseDirTmp.copy(activeVeh._rwsBoreDir).normalize();
+      } else {
+        const ry = activeVeh.roofRwsYaw ?? activeVeh.turretYaw ?? activeVeh.yaw ?? 0;
+        const rp = activeVeh.roofRwsPitch ?? 0;
+        this._noseDirTmp
+          .set(-Math.sin(ry) * Math.cos(rp), Math.sin(rp), -Math.cos(ry) * Math.cos(rp))
+          .normalize();
+      }
+      this._noseProjVec
+        .set(activeVeh.pos.x, activeVeh.pos.y + 2.95, activeVeh.pos.z)
+        .addScaledVector(this._noseDirTmp, 220)
+        .project(this.player.camera);
+    } else if (isTurretedArmor) {
       if (activeVeh._gunBoreDir) {
         this._noseDirTmp.copy(activeVeh._gunBoreDir).normalize();
       } else {

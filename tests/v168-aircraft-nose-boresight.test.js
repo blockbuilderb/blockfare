@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { HudRenderer } from '../src/ui/HudRenderer.js?v=183';
+import { HudRenderer } from '../src/ui/HudRenderer.js?v=184';
 
 let passed = 0;
 let failed = 0;
@@ -38,7 +38,9 @@ test('Fixed aircraft guns (A-10 GAU-8, Fighter 20mm Vulcan, Hydra-70 Rockets) fi
     path.resolve('e:/Users/shoe/ATG_Projects/blockfare/src/ui/HudRenderer.js'),
     'utf8'
   );
-  assert.ok(hudSrc.includes("const wantTxt = isTurretedArmor ? 'GUN BORE' : 'NOSE GUN';"), 'HudRenderer must show 3D-projected GUN BORE pipper for tanks/APCs/AA');
+  assert.ok(hudSrc.includes("const wantTxt = isTankRoofRwsActive ? 'RWS .50 MG' : isTurretedArmor ? 'GUN BORE' : 'NOSE GUN';"), 'HudRenderer must show separate faster RWS .50 MG pipper vs slow GUN BORE pipper on tanks');
+  assert.ok(src.includes('const maxRwsYawSlew = 2.65 * dt;'), 'Tank Roof RWS MG must slew significantly faster than main 120mm cannon');
+  assert.ok(src.includes('if (!v._rwsBoreDir) v._rwsBoreDir = new THREE.Vector3();'), 'Tank Roof RWS MG must maintain its own independent _rwsBoreDir vector');
 });
 
 test('Nose boresight vector is decoupled from off-axis mouse cursor yaw', () => {

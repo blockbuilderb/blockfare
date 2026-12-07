@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=183';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=183';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=183';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=183';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=183';
-import { events } from '../events.js?v=183';
+import { sound } from '../audio.js?v=184';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=184';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=184';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=184';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=184';
+import { events } from '../events.js?v=184';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=183';
+} from '../core/StateMachines.js?v=184';
 
 function markShared(asset) {
   if (asset) {
@@ -2919,7 +2919,7 @@ export const VehicleControlMethods = {
       }
       if (v.type === 'tank') {
         // Solo combined control: if no separate player occupies Seat [F3] AND no AI Roof Gunner is actively
-        // engaging a target in another direction, Roof RWS tracks player's crosshair 360°!
+        // engaging a target in another direction, Roof RWS tracks player's crosshair 360° at fast electric RWS slew!
         const hasSeparateCommander = Boolean(v.crewSeats && v.crewSeats[2] && v.crewSeats[2] !== this);
         const aiRoofGunnerEngaging = Boolean(
           v._aiRoofGunnerActive &&
@@ -2928,14 +2928,56 @@ export const VehicleControlMethods = {
             !v._playerFiringRoofRws
         );
         if (!hasSeparateCommander && !aiRoofGunnerEngaging) {
-          v.roofRwsYaw = this.yaw;
-          v.roofRwsPitch = THREE.MathUtils.clamp(this.pitch, tankRoofRwsLimits.min, tankRoofRwsLimits.max);
+          if (typeof v.roofRwsYaw !== 'number') v.roofRwsYaw = this.yaw;
+          const targetRwsPitch = THREE.MathUtils.clamp(this.pitch, tankRoofRwsLimits.min, tankRoofRwsLimits.max);
+          if (typeof v.roofRwsPitch !== 'number') v.roofRwsPitch = targetRwsPitch;
+          let rDiff = this.yaw - v.roofRwsYaw;
+          while (rDiff > Math.PI) rDiff -= Math.PI * 2;
+          while (rDiff < -Math.PI) rDiff += Math.PI * 2;
+          const maxRwsYawSlew = 2.65 * dt; // ~152°/s fast electric CROWS / Kord RWS traverse (3.4x faster than 120mm turret!)
+          const maxRwsPitchSlew = 1.95 * dt; // ~112°/s fast electric elevation
+          v.roofRwsYaw += THREE.MathUtils.clamp(rDiff, -maxRwsYawSlew, maxRwsYawSlew);
+          while (v.roofRwsYaw > Math.PI) v.roofRwsYaw -= Math.PI * 2;
+          while (v.roofRwsYaw < -Math.PI) v.roofRwsYaw += Math.PI * 2;
+          v.roofRwsPitch = THREE.MathUtils.clamp(
+            v.roofRwsPitch + THREE.MathUtils.clamp(targetRwsPitch - v.roofRwsPitch, -maxRwsPitchSlew, maxRwsPitchSlew),
+            tankRoofRwsLimits.min,
+            tankRoofRwsLimits.max
+          );
         }
+        if (!v._rwsBoreDir) v._rwsBoreDir = new THREE.Vector3();
+        const ry = v.roofRwsYaw ?? this.yaw;
+        const rp = v.roofRwsPitch ?? 0;
+        v._rwsBoreDir
+          .set(-Math.sin(ry) * Math.cos(rp), Math.sin(rp), -Math.cos(ry) * Math.cos(rp))
+          .normalize();
       }
     } else if (isTankCommanderRws) {
-      // Independent Seat [F3] Commander / Roof .50 Cal RWS: full 360° azimuth & -28°..+78° elevation independent of main turret!
-      v.roofRwsYaw = this.yaw;
-      v.roofRwsPitch = THREE.MathUtils.clamp(this.pitch, tankRoofRwsLimits.min, tankRoofRwsLimits.max);
+      // Independent Seat [F3] Commander / Roof .50 Cal RWS: full 360° azimuth & -28°..+78° elevation at fast electric RWS slew!
+      if (typeof v.roofRwsYaw !== 'number') v.roofRwsYaw = this.yaw;
+      const targetRwsPitch = THREE.MathUtils.clamp(this.pitch, tankRoofRwsLimits.min, tankRoofRwsLimits.max);
+      if (typeof v.roofRwsPitch !== 'number') v.roofRwsPitch = targetRwsPitch;
+      let rDiff = this.yaw - v.roofRwsYaw;
+      while (rDiff > Math.PI) rDiff -= Math.PI * 2;
+      while (rDiff < -Math.PI) rDiff += Math.PI * 2;
+      const maxRwsYawSlew = 2.65 * dt;
+      const maxRwsPitchSlew = 1.95 * dt;
+      v.roofRwsYaw += THREE.MathUtils.clamp(rDiff, -maxRwsYawSlew, maxRwsYawSlew);
+      while (v.roofRwsYaw > Math.PI) v.roofRwsYaw -= Math.PI * 2;
+      while (v.roofRwsYaw < -Math.PI) v.roofRwsYaw += Math.PI * 2;
+      v.roofRwsPitch = THREE.MathUtils.clamp(
+        v.roofRwsPitch + THREE.MathUtils.clamp(targetRwsPitch - v.roofRwsPitch, -maxRwsPitchSlew, maxRwsPitchSlew),
+        tankRoofRwsLimits.min,
+        tankRoofRwsLimits.max
+      );
+      if (!v._rwsBoreDir) v._rwsBoreDir = new THREE.Vector3();
+      v._rwsBoreDir
+        .set(
+          -Math.sin(v.roofRwsYaw) * Math.cos(v.roofRwsPitch),
+          Math.sin(v.roofRwsPitch),
+          -Math.cos(v.roofRwsYaw) * Math.cos(v.roofRwsPitch)
+        )
+        .normalize();
     }
     this.pos.copy(v.pos);
 
@@ -3805,7 +3847,7 @@ export const VehicleControlMethods = {
       const rwsYawNow = typeof v.roofRwsYaw === 'number' ? v.roofRwsYaw : this.yaw;
       const rwsFwd = _vehScratchB.set(-Math.sin(rwsYawNow), 0, -Math.cos(rwsYawNow)).normalize();
       const rwsOrigin = v.pos.clone().add(new THREE.Vector3(0, 2.95, 0)).addScaledVector(rwsFwd, 1.05);
-      const rwsAim = this.computeVehicleAimTarget(camOrigin, camDir, v, 360);
+      const rwsAim = this.computeVehicleAimTarget(rwsOrigin, v._rwsBoreDir || camDir, v, 360);
       const rwsBaseDir = rwsAim.point.clone().sub(rwsOrigin).normalize();
       const rwsSpread = 0.0014;
       const rwsDir = rwsBaseDir
