@@ -2,14 +2,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=189';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=189';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=189';
-import { VehicleManager } from '../src/vehicles.js?v=189';
-import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=189';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=189';
-import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=189';
-import { createVehicleMesh } from '../src/models/vehicle-model.js?v=189';
+import { MineSystem } from '../src/world/MineSystem.js?v=190';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=190';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=190';
+import { VehicleManager } from '../src/vehicles.js?v=190';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=190';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=190';
+import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=190';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=190';
+import { getMapDefinition } from '../src/maps/index.js?v=190';
+import { createWeaponViewModel } from '../src/models/weapon-model.js?v=190';
+import { WEAPON_DEFS } from '../src/weapons.js?v=190';
 
 let passed = 0;
 let failed = 0;
@@ -360,18 +363,31 @@ test('12. Optional AI Tactical Training: distinct threat drills for Tanks, Aircr
   rifleman._tacticalDrillTimer = 0;
   assert.equal(stepTacticalThreatResponse(manager, rifleman, 0.1, { vehicles: [enemyTank] }, null), null);
 
-  // 5) High-contrast 3D Faction IFF Markings on US vs RU Tanks
+  // 5) Realistic distinct US M1A2 Abrams vs RU T-90M silhouettes (ZERO arcade colored flags!)
   const usTankMesh = createVehicleMesh({ type: 'tank', team: 'US' });
   const ruTankMesh = createVehicleMesh({ type: 'tank', team: 'RU' });
-  const usRoof = usTankMesh.group.getObjectByName('factionIffRoof');
-  const ruRoof = ruTankMesh.group.getObjectByName('factionIffRoof');
-  assert.ok(usRoof && ruRoof, 'both US and RU tanks must have top aerial IFF identification panels');
-  assert.notEqual(
-    usRoof.material.color.getHex(),
-    ruRoof.material.color.getHex(),
-    'US (NATO Blue) and RU (Crimson Red) vehicle IFF markings must be visually distinct'
-  );
-  assert.ok(usTankMesh.group.getObjectByName('factionIffPennant'), 'tanks must have rear faction antenna pennant');
+  assert.equal(usTankMesh.group.getObjectByName('factionIffPennant'), undefined, 'arcade colored flags must be removed');
+  assert.ok(usTankMesh.group.getObjectByName('usAbramsCipPanel'), 'US M1A2 Abrams must have NATO CIP thermal louvers');
+  assert.ok(ruTankMesh.group.getObjectByName('ruShtoraIrEye'), 'RU T-90M must have twin red Shtora-1 IR dazzler eyes');
+  assert.ok(ruTankMesh.group.getObjectByName('ruUnditchingLog'), 'RU T-90M must have rear timber unditching log');
+
+  // 6) Live 3D Rail Attachments (40mm UGL & 4x Quad-Sun Flashlights)
+  const vmUgl = createWeaponViewModel(WEAPON_DEFS.m4a1, 'US', { grip: 'ubgl_40mm' });
+  assert.ok(vmUgl.getObjectByName('ubglTubeMesh'), '3D viewmodel with ubgl_40mm must mount 40mm launcher tube');
+  const vmSun = createWeaponViewModel(WEAPON_DEFS.m4a1, 'US', { grip: 'quad_sun_flashlights' });
+  assert.ok(vmSun.getObjectByName('quadSunClusterMesh'), '3D viewmodel with quad_sun_flashlights must mount 4-flashlight cluster');
+
+  // 7) Combined-Arms AI Engineer Field Repair on Player Tank
+  const eng = { team: 'US', role: 'ENGINEER', dead: false, downed: false, pos: new THREE.Vector3(2, 0, 0), _tacticalDrillTimer: 0 };
+  const dmgTank = { type: 'tank', team: 'US', dead: false, hp: 900, maxHp: 1600, pos: new THREE.Vector3(0, 0, 0), subsystems: { tracks: 'BROKEN', engine: 'OK', turret: 'OK' } };
+  assert.equal(stepTacticalThreatResponse({ tacticalTrainingEnabled: true, bots: [eng] }, eng, 0.1, { vehicles: [dmgTank] }, null), 'AI_ENG_REPAIR_TANK');
+  assert.equal(dmgTank.subsystems.tracks, 'OK', 'AI Engineer should repair broken tracks on friendly tank');
+
+  // 8) Third Modern Theater: Harbor Industrial Docks (urban_docks)
+  const docksMap = getMapDefinition('urban_docks');
+  assert.equal(docksMap.id, 'urban_docks');
+  assert.equal(docksMap.era, 'modern');
+  assert.ok(docksMap.buildings.length > 10, 'urban_docks should include dense CQB industrial warehouses');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

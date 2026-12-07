@@ -18,7 +18,7 @@
 // ============================================================================
 
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../assets/textures.js?v=189';
+import { TEXTURES } from '../assets/textures.js?v=190';
 
 // Cached shared BLOCKY geometries & flat-shaded materials for 1st-person Operator Arms, Watch & Tactical Gloves
 // Matches 3rd-person blocky voxel-operator limb aesthetic (`soldier-model.js` BoxGeometry limbs, zero round noodle cylinders!)
@@ -2294,6 +2294,48 @@ export function createWeaponViewModel(def, team = 'US', custom = {}) {
         hLegR.position.x = 0.036;
         hLegR.rotation.z = 0.28;
         group.add(podGrip, hLegL, hLegR);
+      } else if (gripId === 'ubgl_40mm') {
+        // M203 / GP-25 40mm Underbarrel Grenade Launcher Tube
+        const uglTube = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.025, 0.025, 0.24, 10),
+          darkSteelMat
+        );
+        uglTube.rotation.x = Math.PI / 2;
+        uglTube.position.set(0, -0.052, gripZ - 0.02);
+        uglTube.name = 'ubglTubeMesh';
+        const uglMuzzleRing = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.027, 0.027, 0.024, 10),
+          accentMat
+        );
+        uglMuzzleRing.rotation.x = Math.PI / 2;
+        uglMuzzleRing.position.set(0, -0.052, gripZ - 0.14);
+        const uglGrip = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.055, 0.036), darkSteelMat);
+        uglGrip.position.set(0, -0.088, gripZ + 0.07);
+        group.add(uglTube, uglMuzzleRing, uglGrip);
+      } else if (gripId === 'tactical_flashlight' || gripId === 'quad_sun_flashlights') {
+        // SureFire M600DF (1x) OR Tarkov 4x Quad-Rail "Portable Sun" Flashlight Array!
+        const lensMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
+        const offsets =
+          gripId === 'quad_sun_flashlights'
+            ? [
+                [0.034, 0.012],
+                [-0.034, 0.012],
+                [0.034, -0.026],
+                [-0.034, -0.026]
+              ]
+            : [[0.034, -0.008]];
+        const flCluster = new THREE.Group();
+        flCluster.name = gripId === 'quad_sun_flashlights' ? 'quadSunClusterMesh' : 'flashlightMesh';
+        for (const [ox, oy] of offsets) {
+          const body = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.015, 0.11, 8), darkSteelMat);
+          body.rotation.x = Math.PI / 2;
+          body.position.set(ox, oy, gripZ - 0.04);
+          const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.008, 8), lensMat);
+          lens.rotation.x = Math.PI / 2;
+          lens.position.set(ox, oy, gripZ - 0.098);
+          flCluster.add(body, lens);
+        }
+        group.add(flCluster);
       } else if (gripId === 'vert_foregrip' || (!isSniper && wId !== 'aug_a3')) {
         const foregrip = new THREE.Mesh(
           new THREE.CylinderGeometry(0.015, 0.017, gripId === 'vert_foregrip' ? 0.096 : 0.086, 8),

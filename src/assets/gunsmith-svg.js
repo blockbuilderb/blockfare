@@ -4,8 +4,8 @@
 // attachment overlay graphics, and gear/grid size metadata.
 // ============================================================================
 
-import { WEAPON_DEFS } from './weapon-defs.js?v=189';
-import { ATTACHMENT_CATALOG } from './attachment-defs.js?v=189';
+import { WEAPON_DEFS } from './weapon-defs.js?v=190';
+import { ATTACHMENT_CATALOG } from './attachment-defs.js?v=190';
 
 export const CLASS_META = [
   { id: 'engineer', label: 'ENGINEER', short: 'ENG', icon: '🛠️', gadgetId: 'rpg7', gadget: 'RPG-7 HEAT + HAMMER' },
@@ -603,12 +603,38 @@ export function buildWeaponSvg(weaponId, attMap = {}, opts = {}) {
       </g>
     `;
   } else if (gripId === 'match_laser' || gripId === 'mawl_c1') {
-    const beamCol = gripId === 'mawl_c1' ? '#00ff88' : '#2ecc71';
+    const beamCol = gripId === 'mawl_c1' ? '#39ff88' : '#ff3b30';
     underbarrelSvg = `
-      <g class="svg-part-grip">
+      <g class="svg-part-grip" data-grip="${gripId}">
         <rect x="178" y="53" width="11" height="17" rx="2" fill="#243447" stroke="${beamCol}" stroke-width="1.4"/>
         <rect x="188" y="34" width="22" height="6.5" rx="1" fill="#2c3e50" stroke="${beamCol}" stroke-width="1.3"/>
         <line x1="210" y1="37" x2="298" y2="37" stroke="${beamCol}" stroke-width="1.5" stroke-dasharray="4,3" opacity="0.95"/>
+      </g>
+    `;
+  } else if (gripId === 'tactical_flashlight') {
+    underbarrelSvg = `
+      <g class="svg-part-grip" data-grip="tactical_flashlight">
+        <rect x="186" y="49" width="26" height="8" rx="2" fill="#1e272e" stroke="#ffd32a" stroke-width="1.3"/>
+        <rect x="210" y="48" width="5" height="10" rx="1" fill="#fff8d6" stroke="#f39c12" stroke-width="1"/>
+        <polygon points="215,49 285,36 285,68 215,57" fill="#fff8d6" opacity="0.22"/>
+      </g>
+    `;
+  } else if (gripId === 'quad_sun_flashlights') {
+    underbarrelSvg = `
+      <g class="svg-part-grip" data-grip="quad_sun_flashlights">
+        <rect x="184" y="32" width="25" height="7" rx="1.5" fill="#1e272e" stroke="#ffd32a" stroke-width="1.2"/>
+        <rect x="184" y="40" width="26" height="7" rx="1.5" fill="#1e272e" stroke="#ffd32a" stroke-width="1.2"/>
+        <rect x="184" y="51" width="26" height="7" rx="1.5" fill="#1e272e" stroke="#ffd32a" stroke-width="1.2"/>
+        <rect x="184" y="59" width="25" height="7" rx="1.5" fill="#1e272e" stroke="#ffd32a" stroke-width="1.2"/>
+        <polygon points="210,33 300,14 300,82 210,65" fill="#fffbe6" opacity="0.34"/>
+      </g>
+    `;
+  } else if (gripId === 'ubgl_40mm') {
+    underbarrelSvg = `
+      <g class="svg-part-grip" data-grip="ubgl_40mm">
+        <rect x="158" y="53" width="58" height="13" rx="3" fill="#2d3436" stroke="#d4af37" stroke-width="1.4"/>
+        <rect x="164" y="65" width="12" height="11" rx="2" fill="#1e272e" stroke="#95a5a6" stroke-width="1.1"/>
+        <rect x="214" y="54" width="5" height="11" rx="1" fill="#d4af37"/>
       </g>
     `;
   } else if (isSniper || isLmg) {

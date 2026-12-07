@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=189';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=189';
-import { sound } from '../audio.js?v=189';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=190';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=190';
+import { sound } from '../audio.js?v=190';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -3079,6 +3079,9 @@ export const HudRenderer = {
     // Enemy 4x Quad-Rail "Portable Sun" Flashlight Blinding Glare Overlay
     this.updateEnemyFlashlightGlareOverlay();
 
+    // Compact Tactical Gear Status Pills (Spare Armor Plates, 40mm UGL, Laser/Flashlight, Tank Tow)
+    this.updateTacticalGearStrip();
+
     // Kill streak HUD badge + War Crimes (Medics Killed) HUD badge + Forward Base Defender Buff badge
     this.updateKillStreakBadge();
     this.updateWarCrimeBadge();
@@ -3118,6 +3121,60 @@ export const HudRenderer = {
     const washAlpha = (glare * 0.55).toFixed(3);
     this._enemyFlashlightGlareEl.style.opacity = Math.min(1, glare * 1.15).toFixed(3);
     this._enemyFlashlightGlareEl.style.background = `radial-gradient(circle at ${sx.toFixed(1)}% ${sy.toFixed(1)}%, rgba(255,255,255,1) 0%, rgba(255,252,232,0.96) ${coreRad}%, rgba(255,244,205,0.62) ${haloRad}%, rgba(255,250,235,${washAlpha}) 100%)`;
+  },
+
+  updateTacticalGearStrip() {
+    if (typeof document === 'undefined' || !this.hudEl) return;
+    let stripEl = this.el('tactical-gear-strip');
+    if (!stripEl) {
+      stripEl = document.createElement('div');
+      stripEl.id = 'tactical-gear-strip';
+      stripEl.style.cssText =
+        "position:fixed;right:18px;bottom:146px;z-index:45;display:flex;gap:6px;pointer-events:none;font-family:'Rajdhani','Segoe UI',sans-serif;";
+      this.hudEl.appendChild(stripEl);
+      if (this._domCache) this._domCache.set('tactical-gear-strip', stripEl);
+    }
+    const p = this.player;
+    if (!p || p.dead) {
+      this._setDisplay(stripEl, 'none');
+      return;
+    }
+    const pills = [];
+    const activeVeh = p.activeVehicle;
+    if (activeVeh && !activeVeh.isAircraft && !activeVeh.isEmplacement) {
+      if (activeVeh._towedVehicle) {
+        pills.push(`<span style="background:rgba(15,23,34,0.85);border:1px solid #ffd32a;color:#ffd32a;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:800;">🔗 TOWING [T] RELEASE</span>`);
+      } else {
+        pills.push(`<span style="background:rgba(15,23,34,0.72);border:1px solid rgba(255,255,255,0.22);color:#cbd5e1;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:700;">🔗 TOW [T] • 🔧 REPAIR [R]</span>`);
+      }
+    } else if (!activeVeh) {
+      const sparePlates = p.spareArmorPlates || 0;
+      pills.push(
+        `<span style="background:rgba(15,23,34,0.82);border:1px solid ${sparePlates > 0 ? '#48dbfb' : 'rgba(255,255,255,0.18)'};color:${sparePlates > 0 ? '#48dbfb' : '#94a3b8'};padding:2px 7px;border-radius:4px;font-size:11px;font-weight:800;">🛡️ PLATES ${sparePlates}/3 [⇧F]</span>`
+      );
+      const cur = p.currentWeapon?.();
+      const def = cur?.def;
+      if (def?.hasUgLauncher) {
+        const maxU = def.uglMaxRounds || 3;
+        const leftU = cur.uglRounds !== undefined ? cur.uglRounds : maxU;
+        pills.push(
+          `<span style="background:rgba(15,23,34,0.82);border:1px solid #ff9f43;color:#ff9f43;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:800;">💥 40MM ${leftU}/${maxU} [⇧G]</span>`
+        );
+      }
+      if (def?.hasLaser || def?.hasFlashlight) {
+        const on = p.tacticalRailEnabled !== false;
+        const icon = def.hasFlashlight ? ((def.flashlightCount || 1) >= 4 ? '☀️ 4×SUN' : '🔦 LIGHT') : '🔴 LASER';
+        pills.push(
+          `<span style="background:rgba(15,23,34,0.82);border:1px solid ${on ? '#39ff88' : 'rgba(255,255,255,0.2)'};color:${on ? '#39ff88' : '#94a3b8'};padding:2px 7px;border-radius:4px;font-size:11px;font-weight:800;">${icon} ${on ? 'ON' : 'OFF'} [⇧L]</span>`
+        );
+      }
+    }
+    const html = pills.join('');
+    if (this._lastTacticalStripHtml !== html) {
+      this._lastTacticalStripHtml = html;
+      stripEl.innerHTML = html;
+    }
+    this._setDisplay(stripEl, pills.length ? 'flex' : 'none');
   },
 
   /**

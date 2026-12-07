@@ -1,9 +1,9 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=189';
-import { BOT } from '../config.js?v=189';
-import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=189';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=189';
-import { events } from '../events.js?v=189';
+import { sound } from '../audio.js?v=190';
+import { BOT } from '../config.js?v=190';
+import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=190';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=190';
+import { events } from '../events.js?v=190';
 
 const BACKBLAST_COLOR = new THREE.Color(0x95a5a6);
 
@@ -503,14 +503,26 @@ export function stepTacticalThreatResponse(manager, bot, dt, vehicleManager, pla
     return 'TAKE_COVER_AIR';
   }
 
-  // 3. Wounded or Heavily Suppressed -> Take cover & call for Medic / Support!
+  // 3. Wounded or Heavily Suppressed -> Take cover, pop M18 tactical smoke when crossing open ground, & call for Medic!
   const isWounded = (bot.hp || 100) < (bot.maxHp || 100) * 0.48;
   const isPinned = (bot.suppressionLevel || 0) >= 0.62;
   if (isWounded || isPinned) {
     bot.isProne = isPinned;
     bot.isCrouching = !isPinned;
+    // Smoke-Before-Crossing / Suppression Smoke Screen (18s cooldown per soldier)
+    const nowMs = Date.now();
+    if (isPinned && (!bot._lastTacticalSmokeMs || nowMs - bot._lastTacticalSmokeMs > 18000)) {
+      bot._lastTacticalSmokeMs = nowMs;
+      if (manager?.world?.spawnDebris) {
+        manager.world.spawnDebris(
+          tmpVec3(bot.pos.x, (bot.pos.y || 0) + 0.8, bot.pos.z),
+          0xe2e8f0,
+          9
+        );
+      }
+    }
     if ((bot.speechBubbleTimer || 0) <= 0) {
-      bot.speechBubbleText = isWounded ? '🆘 WOUNDED — NEED MEDIC!' : '🎯 SNIPER / HEAVY FIRE — TAKING COVER!';
+      bot.speechBubbleText = isWounded ? '🆘 WOUNDED — NEED MEDIC!' : '💨 POPPING SMOKE — TAKING COVER!';
       bot.speechBubbleTimer = 3.2;
     }
     // Rally nearest allied Medic within 60m if wounded
@@ -526,6 +538,50 @@ export function stepTacticalThreatResponse(manager, bot, dt, vehicleManager, pla
       }
     }
     return isWounded ? 'CALL_MEDIC_COVER' : 'SNIPER_TAKE_COVER';
+  }
+
+  // 4. Combined-Arms AI Engineer Field Repair: actively rushes to tracked/damaged friendly tanks (including Player's!) within 36m
+  if (bot.role === 'ENGINEER') {
+    let bestAllyTank = null;
+    let bestTankDist = 36;
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      if (!v || v.dead || v.isAircraft || v.isEmplacement || v.team !== bot.team || !v.pos) continue;
+      if (v.type !== 'tank' && v.type !== 'apc' && v.type !== 'aa') continue;
+      const needsFix =
+        v.hp < (v.maxHp || 1000) * 0.85 ||
+        (v.subsystems && (v.subsystems.tracks !== 'OK' || v.subsystems.engine !== 'OK' || v.subsystems.turret !== 'OK'));
+      if (!needsFix) continue;
+      const d = Math.hypot(v.pos.x - bot.pos.x, v.pos.z - bot.pos.z);
+      if (d < bestTankDist) {
+        bestTankDist = d;
+        bestAllyTank = v;
+      }
+    }
+    if (bestAllyTank) {
+      if (bestTankDist <= 7.5) {
+        bestAllyTank.hp = Math.min(bestAllyTank.maxHp, (bestAllyTank.hp || 0) + 55);
+        if (bestAllyTank.subsystems) {
+          if (bestAllyTank.subsystems.tracks !== 'OK') bestAllyTank.subsystems.tracks = 'OK';
+          else if (bestAllyTank.subsystems.engine !== 'OK') bestAllyTank.subsystems.engine = 'OK';
+        }
+        if ((bot.speechBubbleTimer || 0) <= 0) {
+          bot.speechBubbleText = '🔧 WELDING FRIENDLY ARMOR!';
+          bot.speechBubbleTimer = 3.0;
+        }
+        if (player && bestAllyTank.driver === player) {
+          player.onAwardXp?.(0, '🔧 ALLIED ENGINEER WELDED YOUR TANK HULL & TRACKS!');
+        }
+        return 'AI_ENG_REPAIR_TANK';
+      } else {
+        const toX = bestAllyTank.pos.x - bot.pos.x;
+        const toZ = bestAllyTank.pos.z - bot.pos.z;
+        const inv = 1 / Math.max(0.5, bestTankDist);
+        bot.velX = toX * inv * 6.2;
+        bot.velZ = toZ * inv * 6.2;
+        return 'AI_ENG_APPROACH_TANK';
+      }
+    }
   }
 
   return null;

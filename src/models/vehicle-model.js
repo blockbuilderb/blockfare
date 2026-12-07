@@ -10,18 +10,18 @@ import {
   buildHumveeModel,
   buildApcModel,
   buildSpaagModel
-} from './armor-models.js?v=189';
+} from './armor-models.js?v=190';
 import {
   buildCasAircraftWingAndTail,
   buildBomberAircraftWingAndTail,
   buildEmplacementModel,
   buildDinoMountModel
-} from './air-emplacement-models.js?v=189';
+} from './air-emplacement-models.js?v=190';
 import {
   buildHelicopterModel,
   buildTroopTruckModel,
   syncVehicleOccupantMeshes
-} from './heli-truck-models.js?v=189';
+} from './heli-truck-models.js?v=190';
 
 export { syncVehicleOccupantMeshes };
 
@@ -637,13 +637,14 @@ export function createDetailedVehicleRider(opts = {}) {
 export function createVehicleMesh(cfg) {
   const group = new THREE.Group();
   const isUS = cfg.team === 'US';
-  // High-contrast faction paint palettes so US (NATO Desert Tan) vs RU (Dark Russian Pine-Olive)
-  // vehicles are instantly distinguishable at 300m+ even in dust or dusk!
+  // Authentic high-contrast military paint palettes:
+  // US = NATO Desert Sand / Tan (M1A2 Abrams, LAV/Bradley, Humvee);
+  // RU = Dark Russian Pine-Olive Green (T-90M Proryv, BTR/BMP, GAZ Tigr).
   const hullColor = isUS
     ? cfg.type === 'tank'
-      ? 0xc2ae7d
+      ? 0xc6b384
       : cfg.type === 'apc'
-      ? 0xb5a272
+      ? 0xb8a576
       : 0xcab88a
     : cfg.type === 'tank'
     ? 0x2b4230
@@ -3477,68 +3478,6 @@ export function createVehicleMesh(cfg) {
     if (ud.mainRotorHub) dynamicNodes.add(ud.mainRotorHub);
     if (ud.coaxUpperRotorHub) dynamicNodes.add(ud.coaxUpperRotorHub);
     if (ud.tailRotorHub) dynamicNodes.add(ud.tailRotorHub);
-  }
-
-  // High-Visibility 3D Faction IFF Markings (US = NATO Cobalt Blue + White; RU = Crimson Red + White)
-  // Makes Tanks, APCs, Cars, Trucks, Helicopters & Jets immediately recognizable from ground or air!
-  const isModernVeh =
-    cfg.type !== 'warhorse' &&
-    cfg.type !== 'trebuchet' &&
-    cfg.type !== 'trex_mount' &&
-    cfg.type !== 'raptor_mount' &&
-    !cfg.isEmplacement;
-  if (isModernVeh) {
-    const iffPrimaryMat = new THREE.MeshStandardMaterial({
-      color: isUS ? 0x2e86de : 0xe84118,
-      emissive: isUS ? 0x0a2d54 : 0x4a0e06,
-      emissiveIntensity: 0.45,
-      roughness: 0.45,
-      flatShading: true
-    });
-    const iffWhiteMat = new THREE.MeshStandardMaterial({
-      color: 0xf1f5f9,
-      roughness: 0.5,
-      flatShading: true
-    });
-    if (cfg.isAircraft) {
-      // Wingtip / tailfin high-visibility faction IFF stripes
-      const spanX = cfg.isHelicopter ? 1.15 : 5.2;
-      const stripeY = cfg.isHelicopter ? 1.65 : 0.45;
-      for (const side of [-1, 1]) {
-        const wingBand = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 1.35), iffPrimaryMat);
-        wingBand.position.set(side * spanX, stripeY, 0.2);
-        wingBand.name = 'factionIffBand';
-        group.add(wingBand);
-      }
-      const tailBand = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.95, 1.1), iffPrimaryMat);
-      tailBand.position.set(0, cfg.isHelicopter ? 2.4 : 2.1, cfg.isHelicopter ? 5.6 : 4.6);
-      tailBand.name = 'factionIffTail';
-      group.add(tailBand);
-    } else if (cfg.type !== 'bike' && cfg.type !== 'atv') {
-      const halfW = cfg.type === 'tank' ? 1.88 : cfg.type === 'apc' || cfg.type === 'aa' ? 1.56 : 1.18;
-      const stripeY = cfg.type === 'tank' ? 1.28 : cfg.type === 'apc' || cfg.type === 'aa' ? 1.55 : 1.35;
-      // Left & right flank IFF stripes (primary faction color + crisp white trim)
-      for (const side of [-1, 1]) {
-        const flankStripe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 2.35), iffPrimaryMat);
-        flankStripe.position.set(side * halfW, stripeY, 0.1);
-        flankStripe.name = 'factionIffFlank';
-        const whiteTrim = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.12, 2.35), iffWhiteMat);
-        whiteTrim.position.set(side * halfW, stripeY - 0.22, 0.1);
-        group.add(flankStripe, whiteTrim);
-      }
-      // Top roof/turret IFF identification panel for aircraft & rooftop visibility
-      const roofPanel = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.1, 1.15), iffPrimaryMat);
-      roofPanel.position.set(0, cfg.type === 'tank' ? 2.52 : cfg.type === 'apc' ? 2.48 : 2.18, 0.25);
-      roofPanel.name = 'factionIffRoof';
-      group.add(roofPanel);
-      // Tall rear whip antenna with high-contrast faction pennant flag
-      const antMast = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.1, 0.05), darkMat);
-      antMast.position.set(isUS ? -halfW * 0.7 : halfW * 0.7, stripeY + 1.55, 2.1);
-      const pennant = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.42, 0.72), iffPrimaryMat);
-      pennant.position.set(isUS ? -halfW * 0.7 : halfW * 0.7, stripeY + 2.38, 2.46);
-      pennant.name = 'factionIffPennant';
-      group.add(antMast, pennant);
-    }
   }
 
   group.traverse((child) => {

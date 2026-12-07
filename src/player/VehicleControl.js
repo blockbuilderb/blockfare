@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=189';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=189';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=189';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=189';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=189';
-import { events } from '../events.js?v=189';
+import { sound } from '../audio.js?v=190';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=190';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=190';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=190';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=190';
+import { events } from '../events.js?v=190';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=189';
+} from '../core/StateMachines.js?v=190';
 
 function markShared(asset) {
   if (asset) {
@@ -3807,7 +3807,8 @@ export const VehicleControlMethods = {
           owner: this
         });
 
-        // 120mm / 125mm Cannon Suspension Recoil Rocking + Nearby Infantry Muzzle-Blast Flinch Reaction!
+        // 120mm / 125mm Cannon Suspension Recoil Rocking + Breech Clank + Nearby Infantry Muzzle-Blast Flinch Reaction!
+        sound.playCannonBreechClank?.();
         const relTurYaw = (v.turretYaw ?? v.yaw ?? 0) - (v.yaw ?? 0);
         v._recoilPitchVel = (v._recoilPitchVel || 0) + Math.cos(relTurYaw) * 0.46;
         v._recoilRollVel = (v._recoilRollVel || 0) + Math.sin(relTurYaw) * 0.44;

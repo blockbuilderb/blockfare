@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=189';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=189';
+import { sound } from './audio.js?v=190';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=190';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=189';
+} from './assets/vehicle-defs.js?v=190';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=189';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=189';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=189';
-import { events, makeEventBridge } from './events.js?v=189';
+} from './models/vehicle-model.js?v=190';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=190';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=190';
+import { events, makeEventBridge } from './events.js?v=190';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=189';
+} from './core/StateMachines.js?v=190';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -3943,6 +3943,7 @@ export class VehicleManager {
               vehicle.lastHitDesc = '🛡️ TITANIUM ARMOR TUB DEFLECTED SMALL ARMS (0 DMG)';
             }
             vehicle.lastArmorRicochet = true;
+      sound.playArmorRicochet?.(0);
             if (vehicle.driver && typeof vehicle.driver.notifyVehicleHit === 'function') {
               vehicle.driver.notifyVehicleHit(0, attackerName, vehicle.lastHitDesc, attackerPos);
             }
@@ -3954,6 +3955,7 @@ export class VehicleManager {
             // High-volume 1,500 RPM API stream penetrates aluminum tailbooms, turboshaft intakes, hydraulic lines & rotor links!
             if (distToAttacker > 620) {
               vehicle.lastArmorRicochet = true;
+      sound.playArmorRicochet?.(0);
               vehicle.lastHitDesc = '🛡️ OUT OF 7.62MM MINIGUN EFFECTIVE RANGE (>620M)';
               return false;
             }
@@ -3975,6 +3977,7 @@ export class VehicleManager {
                 vehicle.lastHitDesc = '🛡️ AIRFRAME SKIN DEFLECTED SMALL ARMS (0 DMG)';
               }
               vehicle.lastArmorRicochet = true;
+      sound.playArmorRicochet?.(0);
               return false;
             }
 
@@ -3991,6 +3994,7 @@ export class VehicleManager {
               const minHpFloor = Math.ceil((vehicle.maxHp || 600) * 0.25);
               if (vehicle.hp <= minHpFloor) {
                 vehicle.lastArmorRicochet = true;
+      sound.playArmorRicochet?.(0);
                 vehicle.lastHitDesc = '🛡️ SMALL ARMS CANNOT DOWN JET AIRFRAME — USE .50 HMG / AA / STINGER!';
                 return false;
               }
@@ -4005,6 +4009,7 @@ export class VehicleManager {
           );
           if (distToAttacker > 2200) {
             vehicle.lastArmorRicochet = true;
+      sound.playArmorRicochet?.(0);
             return false;
           }
           if (critRng < (ballistics.is20mmAmr ? 0.55 : 0.38)) {
@@ -4022,6 +4027,7 @@ export class VehicleManager {
         } else if (ballistics.isHeavyMg50) {
           if (distToAttacker > 680) {
             vehicle.lastArmorRicochet = true;
+      sound.playArmorRicochet?.(0);
             return false;
           }
           if (critRng < 0.055) {
@@ -4160,6 +4166,7 @@ export class VehicleManager {
           if (onAwardXp) onAwardXp(30, vehicle.lastHitDesc);
         } else {
           vehicle.lastArmorRicochet = true;
+      sound.playArmorRicochet?.(0);
           vehicle.lastHitDesc =
             amrCritMsg || '🛡️ MBT COMPOSITE ARMOR STOPPED AMR ROUND (AIM AT TRACKS, TURRET, GUN OR REAR!)';
           if (amrCritMsg && onAwardXp) {
@@ -4178,6 +4185,7 @@ export class VehicleManager {
         }
         if (frontDotAmr >= 0.55 && !ballistics.is20mmAmr) {
           vehicle.lastArmorRicochet = true;
+      sound.playArmorRicochet?.(0);
           vehicle.lastHitDesc =
             vehicle.lastSubsystemCrit === 'OPTICS'
               ? '🔭 .50 AMR SHATTERED IFV FRONT OPTICS (0 HULL DMG)!'
@@ -4191,6 +4199,33 @@ export class VehicleManager {
         if (ballistics.is20mmAmr && Math.abs(frontDotAmr) < 0.55) {
           vehicle.subsystems.tracks = 'DAMAGED';
         }
+      }
+    }
+
+    if (isArmoredHull && ballistics.isHeavyAntiArmor && vehicle.type === 'tank' && attackerPos) {
+      const hFwdX = -Math.sin(vehicle.yaw || 0);
+      const hFwdZ = -Math.cos(vehicle.yaw || 0);
+      const toAttX = attackerPos.x - vehicle.pos.x;
+      const toAttZ = attackerPos.z - vehicle.pos.z;
+      const toAttLen = Math.hypot(toAttX, toAttZ) || 1;
+      const frontDotHeavy = (toAttX * hFwdX + toAttZ * hFwdZ) / toAttLen;
+      const wUpper = String(weaponName || '').toUpperCase();
+      const isTopOrMine = wUpper.includes('MINE') || wUpper.includes('BOMB') || wUpper.includes('JDAM') || wUpper.includes('GBU') || wUpper.includes('MORTAR');
+      if (!isTopOrMine && frontDotHeavy >= 0.72 && critRng < 0.28) {
+        amount = Math.max(25, Math.round(amount * 0.24));
+        vehicle.lastArmorRicochet = true;
+        vehicle.lastHitDesc = '⚡ FRONTAL COMPOSITE GLACIS RICOCHET (-76% DMG)!';
+        sound.playArmorRicochet?.(0);
+        if (this.world?.spawnDebris) {
+          this.world.spawnDebris(
+            tmpVec3(vehicle.pos.x + hFwdX * 2.2, (vehicle.pos.y || 0) + 1.45, vehicle.pos.z + hFwdZ * 2.2),
+            COLOR_SPARK_ORANGE,
+            8
+          );
+        }
+      } else if (!isTopOrMine && frontDotHeavy <= -0.55) {
+        amount = Math.round(amount * 1.32);
+        vehicle.lastHitDesc = '🔥 REAR ENGINE-DECK PENETRATION (+32% DMG)!';
       }
     }
 
@@ -4213,6 +4248,7 @@ export class VehicleManager {
         vehicle.lastHitDesc = '🛡️ NON-PENETRATION: SMALL ARMS BOUNCED OFF HEAVY ARMOR (0 DMG)';
       }
       vehicle.lastArmorRicochet = true;
+      sound.playArmorRicochet?.(0);
       if (vehicle.driver && typeof vehicle.driver.notifyVehicleHit === 'function') {
         vehicle.driver.notifyVehicleHit(
           0,
@@ -4298,6 +4334,7 @@ export class VehicleManager {
                   );
                 }
                 vehicle.lastArmorRicochet = true;
+      sound.playArmorRicochet?.(0);
                 amount = Math.max(8, Math.round(amount * 0.14));
                 armorNote =
                   '🛡️ MBT FRONT COMPOSITE DEFEATED RPG-7 HEAT — FLANK SIDES OR REAR ENGINE DECK!';
@@ -4405,6 +4442,7 @@ export class VehicleManager {
         }
         if (hitZone === 'FRONT') {
           vehicle.lastArmorRicochet = true;
+      sound.playArmorRicochet?.(0);
           vehicle.lastHitDesc =
             vehicle.lastSubsystemCrit === 'OPTICS'
               ? '🔭 .50 BMG CRACKED FRONT OPTIC (0 HULL DMG — REPAIR [F]/[T])!'
@@ -4441,6 +4479,7 @@ export class VehicleManager {
       } else if (isAc13025mm) {
         amount = Math.max(1, Math.round(amount * 0.06));
         vehicle.lastArmorRicochet = true;
+      sound.playArmorRicochet?.(0);
         if (critRng < 0.25 && vehicle.subsystems) {
           vehicle.subsystems.optics = 'DAMAGED';
           vehicle.opticsGlitchTimer = 12.0;
@@ -4493,6 +4532,7 @@ export class VehicleManager {
         } else if (hitZone === 'FRONT') {
           amount = Math.max(1, Math.round(amount * 0.08));
           vehicle.lastArmorRicochet = true;
+      sound.playArmorRicochet?.(0);
           armorNote = 'RICOCHET: 30MM BOUNCED OFF MBT FRONT GLACIS — DIVE >=20° ON TOP/REAR OR FIRE [3] AGM-65 MAVERICK!';
         } else {
           amount = Math.max(6, Math.round(amount * 0.38));
@@ -4507,6 +4547,7 @@ export class VehicleManager {
         // - Rear Engine Louver Deck (~30–40mm): True armor-piercing penetration + Engine Smoking/Critical!
         if (hitZone === 'FRONT') {
           vehicle.lastArmorRicochet = true;
+      sound.playArmorRicochet?.(0);
           if (critRng < 0.22 && vehicle.subsystems) {
             vehicle.subsystems.optics = 'DAMAGED';
             vehicle.opticsGlitchTimer = 10.0;

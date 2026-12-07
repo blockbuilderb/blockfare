@@ -6,8 +6,8 @@
 //  3. jurassic_island  — JURASSIC ERA (Prehistoric Jungle Island — Humans vs Dinosaurs)
 // ============================================================================
 
-import { TERRAIN } from '../config.js?v=189';
-import { FRUGIS_RIVER_MAP } from './frugis-river.js?v=189';
+import { TERRAIN } from '../config.js?v=190';
+import { FRUGIS_RIVER_MAP } from './frugis-river.js?v=190';
 
 export const MEDIEVAL_CITADEL_MAP = {
   id: 'medieval_citadel',
@@ -326,9 +326,47 @@ export const DESERT_CANYON_MAP = {
   treeCoords: FRUGIS_RIVER_MAP.treeCoords.filter((_, idx) => idx % 3 === 0)
 };
 
+export const URBAN_DOCKS_MAP = {
+  ...FRUGIS_RIVER_MAP,
+  id: 'urban_docks',
+  era: 'modern',
+  biome: 'urban_industrial',
+  eraLabel: 'MODERN ERA • URBAN CQB THEATER',
+  name: 'HARBOR INDUSTRIAL DOCKS & WAREHOUSES',
+  subtitle: 'URBAN CQB CONTAINER YARD & NIGHT WAREHOUSES • 7,600M × 5,200M THEATER',
+  flags: FRUGIS_RIVER_MAP.flags.map((f) => ({
+    ...f,
+    name:
+      f.id === 'A'
+        ? 'OBJ ALPHA — WEST CARGO PIER'
+        : f.id === 'B'
+        ? 'OBJ BRAVO — CONTAINER TERMINAL'
+        : f.id === 'C'
+        ? 'OBJ CHARLIE — CENTRAL DRYDOCK & WAREHOUSE'
+        : f.id === 'D'
+        ? 'OBJ DELTA — EAST RAIL DEPOT'
+        : f.id === 'E'
+        ? 'OBJ ECHO — HARBOR FUEL QUAY'
+        : f.name
+  })),
+  // Extra dense CQB industrial warehouses & container blocks around every lane
+  buildings: [
+    ...(FRUGIS_RIVER_MAP.buildings || []),
+    [-110, -48, 12, 9, 2, 'darkConcrete'],
+    [-85, 52, 11, 8, 2, 'concrete'],
+    [95, -52, 12, 9, 2, 'darkConcrete'],
+    [115, 48, 11, 8, 2, 'concrete'],
+    [-260, -25, 10, 8, 2, 'darkConcrete'],
+    [260, 25, 10, 8, 2, 'darkConcrete']
+  ],
+  // Minimal trees — industrial steel & concrete harbor feel
+  treeCoords: FRUGIS_RIVER_MAP.treeCoords.filter((_, idx) => idx % 5 === 0)
+};
+
 export const MAPS = {
   frugis_river: FRUGIS_RIVER_MAP,
   desert_canyon: DESERT_CANYON_MAP,
+  urban_docks: URBAN_DOCKS_MAP,
   medieval_citadel: MEDIEVAL_CITADEL_MAP,
   jurassic_island: JURASSIC_ISLAND_MAP
 };
@@ -336,6 +374,7 @@ export const MAPS = {
 export const ERA_TO_MAP_ID = {
   modern: 'frugis_river',
   desert_canyon: 'desert_canyon',
+  urban_docks: 'urban_docks',
   medieval: 'medieval_citadel',
   jurassic: 'jurassic_island'
 };

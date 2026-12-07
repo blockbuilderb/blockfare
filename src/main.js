@@ -1,12 +1,12 @@
 import * as THREE from '../vendor/three.module.js';
-import { VoxelWorld } from './world.js?v=189';
-import { VehicleManager } from './vehicles.js?v=189';
-import { BotManager } from './bots.js?v=189';
-import { PlayerController } from './player.js?v=189';
-import { NetworkManager } from './network.js?v=189';
-import { UIManager } from './ui.js?v=189';
-import { TelemetryLogger } from './telemetry.js?v=189';
-import { sound } from './audio.js?v=189';
+import { VoxelWorld } from './world.js?v=190';
+import { VehicleManager } from './vehicles.js?v=190';
+import { BotManager } from './bots.js?v=190';
+import { PlayerController } from './player.js?v=190';
+import { NetworkManager } from './network.js?v=190';
+import { UIManager } from './ui.js?v=190';
+import { TelemetryLogger } from './telemetry.js?v=190';
+import { sound } from './audio.js?v=190';
 import {
   CAMERA,
   LIGHTING,
@@ -15,11 +15,11 @@ import {
   WEATHER,
   SKY_FOG_COLOR,
   getFactionLabel
-} from './config.js?v=189';
-import { events, makeEventBridge } from './events.js?v=189';
-import { GameStateMachineRegistry } from './core/StateMachines.js?v=189';
-import { SideMissionSystem } from './world/SideMissionSystem.js?v=189';
-import { MineSystem } from './world/MineSystem.js?v=189';
+} from './config.js?v=190';
+import { events, makeEventBridge } from './events.js?v=190';
+import { GameStateMachineRegistry } from './core/StateMachines.js?v=190';
+import { SideMissionSystem } from './world/SideMissionSystem.js?v=190';
+import { MineSystem } from './world/MineSystem.js?v=190';
 
 const WATCHDOG_STAGES = ['world', 'vehicles', 'player', 'bots', 'network', 'audio', 'ui', 'render'];
 const _tmpCommsPos = new THREE.Vector3();
@@ -351,16 +351,19 @@ class BattleBitGame {
 
     const normalized = String(eraId || 'modern').toLowerCase();
     const isDesertCanyon = normalized === 'desert_canyon' || normalized.includes('desert');
+    const isUrbanDocks = normalized === 'urban_docks' || normalized.includes('dock') || normalized.includes('harbor');
     const targetEra =
       normalized.includes('medieval')
         ? 'medieval'
         : normalized.includes('jurassic') || normalized.includes('dino')
         ? 'jurassic'
         : 'modern';
-    const targetMapId = isDesertCanyon ? 'desert_canyon' : targetEra;
+    const targetMapId = isDesertCanyon ? 'desert_canyon' : isUrbanDocks ? 'urban_docks' : targetEra;
     const expectedWorldMapId =
       isDesertCanyon
         ? 'desert_canyon'
+        : isUrbanDocks
+        ? 'urban_docks'
         : targetEra === 'medieval'
         ? 'medieval_citadel'
         : targetEra === 'jurassic'

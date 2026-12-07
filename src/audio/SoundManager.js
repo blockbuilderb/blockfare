@@ -10,9 +10,9 @@
 // - Adaptive General MIDI Combat Soundtrack & Orchestral Stingers (MidiSynthEngine)
 // ============================================================================
 
-import { AUDIO_PACK, FLAT_AUDIO_PROFILES } from './audio-pack.js?v=189';
-import { AUDIO } from '../config.js?v=189';
-import { MidiSynthEngine } from './MidiSynthEngine.js?v=189';
+import { AUDIO_PACK, FLAT_AUDIO_PROFILES } from './audio-pack.js?v=190';
+import { AUDIO } from '../config.js?v=190';
+import { MidiSynthEngine } from './MidiSynthEngine.js?v=190';
 
 const AUDIO_STORAGE_KEY = 'bb_audio_settings_v1';
 const SPEED_OF_SOUND = AUDIO.SPEED_OF_SOUND_MPS || 343;
@@ -1966,6 +1966,67 @@ export class SoundManager {
       try { oGain.disconnect(); } catch (_) {}
     };
     osc.start(now + 0.03);
+    osc.stop(now + 0.12);
+  }
+
+  /**
+   * Metallic War Thunder-style armor ricochet CLANG + glancing whine when an RPG/shell bounces off composite armor!
+   */
+  playArmorRicochet(dist = 0) {
+    this.init();
+    if (!this.ctx || !this.masterBus) return;
+    const catMult = this.getCategoryMult('weapons');
+    if (catMult <= 0.001) return;
+    const distAtt = Math.max(0.08, 1 - Math.min(1, (dist || 0) / 140));
+    const now = this.ctx.currentTime;
+
+    // 1. Metallic steel impact clang
+    const clang = this.ctx.createOscillator();
+    const cGain = this.ctx.createGain();
+    clang.type = 'triangle';
+    clang.frequency.setValueAtTime(1180 + Math.random() * 240, now);
+    clang.frequency.exponentialRampToValueAtTime(340, now + 0.22);
+    cGain.gain.setValueAtTime(0.16 * catMult * distAtt, now);
+    cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    clang.connect(cGain);
+    cGain.connect(this.masterBus);
+    clang.start(now);
+    clang.stop(now + 0.25);
+
+    // 2. Glancing supersonic ricochet zing
+    const zing = this.ctx.createOscillator();
+    const zGain = this.ctx.createGain();
+    zing.type = 'sine';
+    zing.frequency.setValueAtTime(2450 + Math.random() * 450, now + 0.02);
+    zing.frequency.exponentialRampToValueAtTime(620, now + 0.36);
+    zGain.gain.setValueAtTime(0.09 * catMult * distAtt, now + 0.02);
+    zGain.gain.exponentialRampToValueAtTime(0.001, now + 0.37);
+    zing.connect(zGain);
+    zGain.connect(this.masterBus);
+    zing.start(now + 0.02);
+    zing.stop(now + 0.38);
+  }
+
+  /**
+   * Heavy 120mm/125mm tank cannon steel breech & brass casing ejection clank inside the turret!
+   */
+  playCannonBreechClank() {
+    this.init();
+    if (!this.ctx || !this.masterBus) return;
+    const catMult = this.getCategoryMult('weapons');
+    if (catMult <= 0.001) return;
+    const now = this.ctx.currentTime + 0.34;
+
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(165, now + 0.09);
+    g.gain.setValueAtTime(0.065 * catMult, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(g);
+    g.connect(this.masterBus);
+    osc.start(now);
     osc.stop(now + 0.12);
   }
 

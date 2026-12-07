@@ -277,6 +277,38 @@ export function buildTankModel(ctx) {
     true
   );
 
+  // Authentic real-world faction hardware signatures (ZERO arcade flags!):
+  // - RU T-90M: twin red-eyed Shtora-1 IR dazzlers flanking the 125mm mantlet + rear timber unditching log
+  // - US M1A2 Abrams: NATO Desert Tan CIP thermal identification louvers on turret flanks
+  if (!isUS) {
+    const shtoraMat = new THREE.MeshStandardMaterial({
+      color: 0x3b0a0a,
+      emissive: 0xc0392b,
+      emissiveIntensity: 0.75,
+      roughness: 0.35
+    });
+    for (const s of [-1, 1]) {
+      const shtoraEye = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.22), shtoraMat);
+      shtoraEye.position.set(s * 0.78, 0.46, -1.68);
+      shtoraEye.name = 'ruShtoraIrEye';
+      turretPivot.add(shtoraEye);
+    }
+    const logMat = new THREE.MeshStandardMaterial({ color: 0x6f4e37, roughness: 0.9, flatShading: true });
+    const unditchLog = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 2.45, 8), logMat);
+    unditchLog.rotation.z = Math.PI / 2;
+    unditchLog.position.set(0, 1.02, -3.45);
+    unditchLog.name = 'ruUnditchingLog';
+    hullRoot.add(unditchLog);
+  } else {
+    const cipMat = new THREE.MeshStandardMaterial({ color: 0xdfd3b2, roughness: 0.75, flatShading: true });
+    for (const s of [-1, 1]) {
+      const cipPanel = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.46, 0.85), cipMat);
+      cipPanel.position.set(s * 1.48, 0.48, 0.45);
+      cipPanel.name = 'usAbramsCipPanel';
+      turretPivot.add(cipPanel);
+    }
+  }
+
   // ── D. Hull ERA Side Skirts, Glacis Applique & T-90M External Rear Fuel Drums (eraMat) ──
   _addMerged(
     hullRoot,
