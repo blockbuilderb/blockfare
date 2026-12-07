@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { VoxelWorld } from '../src/world/VoxelWorld.js?v=191';
-import { VehicleManager } from '../src/vehicles.js?v=191';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=191';
+import { VoxelWorld } from '../src/world/VoxelWorld.js?v=192';
+import { VehicleManager } from '../src/vehicles.js?v=192';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=192';
 
 test('v153 #1: checkAircraftStructureCollision detects hybrid Downtown skyscraper hulls (including stairwell core) & swept midpoints', () => {
   const scene = new THREE.Scene();

@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=191';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=191';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=191';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=191';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=191';
-import { events } from '../events.js?v=191';
+import { sound } from '../audio.js?v=192';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=192';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=192';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=192';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=192';
+import { events } from '../events.js?v=192';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=191';
+} from '../core/StateMachines.js?v=192';
 
 function markShared(asset) {
   if (asset) {
@@ -900,10 +900,19 @@ export const VehicleControlMethods = {
     );
     nearVehicle.claimedByPlayer = false;
     nearVehicle.claimedByPlayerTimer = 0;
-    // Always apply the player's own Vehicle Bay loadout (e.g., stock .50 Cal HMG vs purchased Mk19/M134/TOW)
-    // so boarding a vehicle never accidentally inherits a random AI turret roll!
+    // Apply player Vehicle Bay upgrades while preserving any special field-spawned Humvee turret
+    // (Mk19 40mm AGL / M134 Minigun / TOW ATGM) if the player hasn't selected a custom turret override!
     if (nearVehicle.team === this.team && typeof this.applyVehicleUpgradesToVehicle === 'function') {
+      const prevFieldTurretId = nearVehicle.transportTurretId;
+      const prevFieldTurretLabel = nearVehicle.transportTurretLabel;
       this.applyVehicleUpgradesToVehicle(nearVehicle);
+      const playerPickedStock =
+        !this.equippedVehicleUpgrades?.transportTurret ||
+        this.equippedVehicleUpgrades.transportTurret === 'std_hmg_50';
+      if (playerPickedStock && prevFieldTurretId && prevFieldTurretId !== 'hmg') {
+        nearVehicle.transportTurretId = prevFieldTurretId;
+        nearVehicle.transportTurretLabel = prevFieldTurretLabel || prevFieldTurretId.toUpperCase();
+      }
     }
     // Automatically embark available nearby friendly AI crew/gunners/observers when boarding a vehicle!
     if (nearVehicle.team === this.team && this.vehicleManager?.populateVehicleAiCrew) {

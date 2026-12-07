@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=191';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=191';
-import { sound } from '../audio.js?v=191';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=192';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=192';
+import { sound } from '../audio.js?v=192';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -2826,9 +2826,34 @@ export const HudRenderer = {
         }
       } else {
         const hmgRds = activeVeh.ordnancePools?.slot0 ?? 400;
-        this._setText(this.ammoClipEl, `${hmgRds}`);
-        this._setText(this.ammoReserveEl, '.50 AP-I');
-        this._setText(this.fireModeEl, 'ROOF .50 CAL M2HB RWS (720 RPM AP-I • +60° ELEVATION)');
+        const tMode = !activeVeh.isEmplacement ? activeVeh.transportTurretId || 'hmg' : 'hmg';
+        if (tMode === 'mk19_agl') {
+          this._setText(this.ammoClipEl, `${Math.floor(hmgRds / 2)}`);
+          this._setText(this.ammoReserveEl, '40MM HE');
+          this._setText(
+            this.fireModeEl,
+            activeVeh.team === 'RU'
+              ? '💥 ROOF AGS-17 30MM AUTOMATIC GRENADE LAUNCHER [LMB]'
+              : '💥 ROOF MK19 40MM AUTOMATIC GRENADE LAUNCHER [LMB]'
+          );
+        } else if (tMode === 'tow_atgm') {
+          this._setText(this.ammoClipEl, `${Math.floor(hmgRds / 12)}`);
+          this._setText(this.ammoReserveEl, 'ATGM');
+          this._setText(
+            this.fireModeEl,
+            activeVeh.team === 'RU'
+              ? '🚀 ROOF 9M133 KORNET ANTI-TANK MISSILE LAUNCHER [LMB]'
+              : '🚀 ROOF BGM-71 TOW-2B ANTI-TANK MISSILE LAUNCHER [LMB]'
+          );
+        } else if (tMode === 'm134_minigun') {
+          this._setText(this.ammoClipEl, `${hmgRds}`);
+          this._setText(this.ammoReserveEl, '7.62 MINI');
+          this._setText(this.fireModeEl, '🔥 ROOF M134 7.62MM ROTARY MINIGUN (1,450 RPM) [LMB]');
+        } else {
+          this._setText(this.ammoClipEl, `${hmgRds}`);
+          this._setText(this.ammoReserveEl, '.50 AP-I');
+          this._setText(this.fireModeEl, 'ROOF .50 CAL M2HB RWS (550 RPM AP-I • +60° ELEVATION)');
+        }
       }
       if (this.magBarsRowEl) this.magBarsRowEl.innerHTML = '';
     } else if (cur) {
@@ -3142,6 +3167,20 @@ export const HudRenderer = {
     const pills = [];
     const activeVeh = p.activeVehicle;
     if (activeVeh && !activeVeh.isAircraft && !activeVeh.isEmplacement) {
+      if (activeVeh.type === 'humvee' || activeVeh.type === 'car') {
+        const tMode = activeVeh.transportTurretId || 'hmg';
+        const tBadge =
+          tMode === 'mk19_agl'
+            ? '💥 MK19 40MM AGL'
+            : tMode === 'tow_atgm'
+            ? '🚀 TOW ATGM'
+            : tMode === 'm134_minigun'
+            ? '🔥 M134 MINIGUN'
+            : '🔫 .50 CAL HMG';
+        pills.push(
+          `<span style="background:rgba(15,23,34,0.85);border:1px solid #ff9f43;color:#ff9f43;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:800;">${tBadge}</span>`
+        );
+      }
       if (activeVeh._towedVehicle) {
         pills.push(`<span style="background:rgba(15,23,34,0.85);border:1px solid #ffd32a;color:#ffd32a;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:800;">🔗 TOWING [T] RELEASE</span>`);
       } else {
