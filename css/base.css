@@ -284,6 +284,14 @@ body, html {
   box-shadow: none;
 }
 
+/* CQB True 3D Reflex Sight: hide the 2D floating frame bezel so the real 3D Picatinny-mounted
+   optic housing vibrates & zooms with the gun while the crisp holographic reticle projects inside! */
+#optic-frame.cqb-3d-reflex .optic-lens {
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
 #optic-label {
   position: absolute;
   bottom: calc(100% + 10px);

@@ -1,12 +1,12 @@
 import * as THREE from '../vendor/three.module.js';
-import { VoxelWorld } from './world.js?v=197';
-import { VehicleManager } from './vehicles.js?v=197';
-import { BotManager } from './bots.js?v=197';
-import { PlayerController } from './player.js?v=197';
-import { NetworkManager } from './network.js?v=197';
-import { UIManager } from './ui.js?v=197';
-import { TelemetryLogger } from './telemetry.js?v=197';
-import { sound } from './audio.js?v=197';
+import { VoxelWorld } from './world.js?v=198';
+import { VehicleManager } from './vehicles.js?v=198';
+import { BotManager } from './bots.js?v=198';
+import { PlayerController } from './player.js?v=198';
+import { NetworkManager } from './network.js?v=198';
+import { UIManager } from './ui.js?v=198';
+import { TelemetryLogger } from './telemetry.js?v=198';
+import { sound } from './audio.js?v=198';
 import {
   CAMERA,
   LIGHTING,
@@ -15,11 +15,11 @@ import {
   WEATHER,
   SKY_FOG_COLOR,
   getFactionLabel
-} from './config.js?v=197';
-import { events, makeEventBridge } from './events.js?v=197';
-import { GameStateMachineRegistry } from './core/StateMachines.js?v=197';
-import { SideMissionSystem } from './world/SideMissionSystem.js?v=197';
-import { MineSystem } from './world/MineSystem.js?v=197';
+} from './config.js?v=198';
+import { events, makeEventBridge } from './events.js?v=198';
+import { GameStateMachineRegistry } from './core/StateMachines.js?v=198';
+import { SideMissionSystem } from './world/SideMissionSystem.js?v=198';
+import { MineSystem } from './world/MineSystem.js?v=198';
 
 const WATCHDOG_STAGES = ['world', 'vehicles', 'player', 'bots', 'network', 'audio', 'ui', 'render'];
 const _tmpCommsPos = new THREE.Vector3();
