@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=190';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=190';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=190';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=190';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=190';
-import { events } from '../events.js?v=190';
+import { sound } from '../audio.js?v=191';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=191';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=191';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=191';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=191';
+import { events } from '../events.js?v=191';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=190';
+} from '../core/StateMachines.js?v=191';
 
 function markShared(asset) {
   if (asset) {
@@ -900,6 +900,11 @@ export const VehicleControlMethods = {
     );
     nearVehicle.claimedByPlayer = false;
     nearVehicle.claimedByPlayerTimer = 0;
+    // Always apply the player's own Vehicle Bay loadout (e.g., stock .50 Cal HMG vs purchased Mk19/M134/TOW)
+    // so boarding a vehicle never accidentally inherits a random AI turret roll!
+    if (nearVehicle.team === this.team && typeof this.applyVehicleUpgradesToVehicle === 'function') {
+      this.applyVehicleUpgradesToVehicle(nearVehicle);
+    }
     // Automatically embark available nearby friendly AI crew/gunners/observers when boarding a vehicle!
     if (nearVehicle.team === this.team && this.vehicleManager?.populateVehicleAiCrew) {
       const addedCrew = this.vehicleManager.populateVehicleAiCrew(nearVehicle, this.botManager, this);

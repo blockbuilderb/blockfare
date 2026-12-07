@@ -6,8 +6,8 @@
 //  3. jurassic_island  — JURASSIC ERA (Prehistoric Jungle Island — Humans vs Dinosaurs)
 // ============================================================================
 
-import { TERRAIN } from '../config.js?v=190';
-import { FRUGIS_RIVER_MAP } from './frugis-river.js?v=190';
+import { TERRAIN } from '../config.js?v=191';
+import { FRUGIS_RIVER_MAP } from './frugis-river.js?v=191';
 
 export const MEDIEVAL_CITADEL_MAP = {
   id: 'medieval_citadel',
@@ -349,18 +349,32 @@ export const URBAN_DOCKS_MAP = {
         ? 'OBJ ECHO — HARBOR FUEL QUAY'
         : f.name
   })),
-  // Extra dense CQB industrial warehouses & container blocks around every lane
+  // Dense CQB industrial warehouses, cargo depots & dockside concrete blocks packed along every avenue
   buildings: [
     ...(FRUGIS_RIVER_MAP.buildings || []),
     [-110, -48, 12, 9, 2, 'darkConcrete'],
     [-85, 52, 11, 8, 2, 'concrete'],
+    [-42, -36, 10, 8, 2, 'darkConcrete'],
+    [-38, 36, 10, 8, 2, 'brick'],
+    [42, -36, 10, 8, 2, 'darkConcrete'],
+    [38, 36, 10, 8, 2, 'brick'],
     [95, -52, 12, 9, 2, 'darkConcrete'],
     [115, 48, 11, 8, 2, 'concrete'],
-    [-260, -25, 10, 8, 2, 'darkConcrete'],
-    [260, 25, 10, 8, 2, 'darkConcrete']
+    [-260, -25, 11, 8, 2, 'darkConcrete'],
+    [-260, 28, 10, 8, 2, 'concrete'],
+    [-340, 285, 11, 8, 2, 'darkConcrete'],
+    [-295, 345, 10, 8, 2, 'brick'],
+    [260, 25, 11, 8, 2, 'darkConcrete'],
+    [260, -28, 10, 8, 2, 'concrete'],
+    [310, -290, 11, 8, 2, 'darkConcrete'],
+    [355, -345, 10, 8, 2, 'brick'],
+    [-635, -245, 12, 9, 2, 'darkConcrete'],
+    [-685, -310, 10, 8, 2, 'concrete'],
+    [635, 245, 12, 9, 2, 'darkConcrete'],
+    [685, 310, 10, 8, 2, 'concrete']
   ],
   // Minimal trees — industrial steel & concrete harbor feel
-  treeCoords: FRUGIS_RIVER_MAP.treeCoords.filter((_, idx) => idx % 5 === 0)
+  treeCoords: FRUGIS_RIVER_MAP.treeCoords.filter((_, idx) => idx % 8 === 0)
 };
 
 export const MAPS = {
