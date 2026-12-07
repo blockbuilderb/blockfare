@@ -4,8 +4,8 @@
 // attachment overlay graphics, and gear/grid size metadata.
 // ============================================================================
 
-import { WEAPON_DEFS } from './weapon-defs.js?v=180';
-import { ATTACHMENT_CATALOG } from './attachment-defs.js?v=180';
+import { WEAPON_DEFS } from './weapon-defs.js?v=181';
+import { ATTACHMENT_CATALOG } from './attachment-defs.js?v=181';
 
 export const CLASS_META = [
   { id: 'engineer', label: 'ENGINEER', short: 'ENG', icon: '🛠️', gadgetId: 'rpg7', gadget: 'RPG-7 HEAT + HAMMER' },

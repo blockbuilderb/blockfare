@@ -8,11 +8,11 @@ import {
   CASE_GUN_POOL,
   GOLD_SPECIAL_POOL,
   createWeaponViewModel
-} from '../weapons.js?v=180';
-import { sound } from '../audio.js?v=180';
-import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=180';
-import { events } from '../events.js?v=180';
-import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=180';
+} from '../weapons.js?v=181';
+import { sound } from '../audio.js?v=181';
+import { PLAYER, ECONOMY, CLASS_TRAITS, resolveRoleForEra } from '../config.js?v=181';
+import { events } from '../events.js?v=181';
+import { B2_COLOR_PRESETS, applyB2SpiritColorToMesh } from '../models/vehicle-model.js?v=181';
 
 const DEFAULT_WEAPON_ATTACHMENTS = {
   muzzle: 'stock',
@@ -143,6 +143,18 @@ export const VEHICLE_UPGRADE_CATALOG = {
       rpmMult: 1.35,
       coaxHeatMult: 0.45,
       desc: '+35% faster firing cadence, -55% Coaxial MG heat buildup & +12% weapon damage!'
+    },
+    {
+      id: 'loader_pintle_mg',
+      name: 'TUSK LOADER\'S SHIELDED 7.62MM M240 / PKT PINTLE MG',
+      shortName: 'LOADER 2ND ROOF MG',
+      icon: '🛡️',
+      price: 600,
+      damageMult: 1.06,
+      rpmMult: 1.08,
+      coaxHeatMult: 0.78,
+      hasLoaderPintleMg: true,
+      desc: 'Mounts an optional 2nd shielded 7.62mm roof pintle MG for your 2nd AI tank crewman to shred swarming flank infantry!'
     }
   ],
   armorChassis: [
@@ -1641,6 +1653,7 @@ export const GunsmithMethods = {
       v.hasTrophyAps = Boolean(def.hasTrophyAps || isArmorRole);
       v.hasDozerBlade = Boolean(chas.hasDozerBlade);
       v.hasMinePlow = Boolean(chas.hasMinePlow || chas.hasDozerBlade);
+      v.hasLoaderPintleMg = Boolean(wep.hasLoaderPintleMg);
       const tTurret = mods.transportTurret || {};
       v.transportTurretId = tTurret.turretMode || 'hmg';
       v.transportTurretLabel = tTurret.shortName || '.50 CAL HMG';

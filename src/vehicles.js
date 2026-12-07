@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=180';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=180';
+import { sound } from './audio.js?v=181';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=181';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=180';
+} from './assets/vehicle-defs.js?v=181';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=180';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=180';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=180';
-import { events, makeEventBridge } from './events.js?v=180';
+} from './models/vehicle-model.js?v=181';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=181';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=181';
+import { events, makeEventBridge } from './events.js?v=181';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=180';
+} from './core/StateMachines.js?v=181';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -797,7 +797,11 @@ export class VehicleManager {
         !closestEnemyBot.dead &&
         typeof botManager.damageBot === 'function'
       ) {
-        const isTankLoaderActive = v.type === 'tank' && v.aiPassengers.length >= 2 && closestEnemyDist <= 75;
+        const isTankLoaderActive =
+          v.type === 'tank' &&
+          Boolean(v.hasLoaderPintleMg) &&
+          v.aiPassengers.length >= 2 &&
+          closestEnemyDist <= 75;
         const isLightGunnerActive =
           (v.type === 'humvee' || v.type === 'car' || v.type === 'apc') &&
           v.aiPassengers.length >= 1 &&
@@ -1349,6 +1353,34 @@ export class VehicleManager {
     vehicle.seatNames = seatNames;
     vehicle.crewSeats = new Array(seatNames.length).fill(null);
     vehicle.aiPassengers = [];
+    // Optional AI vehicle attachment rolls (modern ground armor & light tactical cars):
+    // Players override these with their own purchased Vehicle Bay attachments when boarding!
+    if (!isPlane && !cfg.isEmplacement && (!this.world?.era || this.world.era === 'modern')) {
+      if (cfg.type === 'tank') {
+        if (Math.random() < 0.25) {
+          vehicle.hasMinePlow = true;
+          vehicle.hasDozerBlade = true;
+        }
+        if (Math.random() < 0.30) {
+          vehicle.hasLoaderPintleMg = true;
+        }
+      } else if (cfg.type === 'humvee' || cfg.type === 'car') {
+        const roll = Math.random();
+        if (roll < 0.15) {
+          vehicle.transportTurretId = 'mk19_agl';
+          vehicle.transportTurretLabel = 'MK19 40MM AGL';
+        } else if (roll < 0.27) {
+          vehicle.transportTurretId = 'm134_minigun';
+          vehicle.transportTurretLabel = 'M134 MINIGUN';
+        } else if (roll < 0.35) {
+          vehicle.transportTurretId = 'tow_atgm';
+          vehicle.transportTurretLabel = 'TOW / KORNET ATGM';
+        } else {
+          vehicle.transportTurretId = 'hmg';
+          vehicle.transportTurretLabel = '.50 CAL HMG';
+        }
+      }
+    }
     initVehicleOrdnance(vehicle);
 
     const vehHitMeshes = [];

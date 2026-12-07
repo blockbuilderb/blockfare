@@ -1,16 +1,16 @@
-import { UI } from '../config.js?v=180';
-import { events, makeEventBridge } from '../events.js?v=180';
-import { DeployScreen } from './DeployScreen.js?v=180';
-import { HudRenderer } from './HudRenderer.js?v=180';
-import { Scoreboard } from './Scoreboard.js?v=180';
-import { MinimapRenderer } from './MinimapRenderer.js?v=180';
-import { CommandPanel } from './CommandPanel.js?v=180';
-import { WorldMarkers } from './WorldMarkers.js?v=180';
-import { GunsmithModal } from './GunsmithModal.js?v=180';
-import { SettingsModal } from './SettingsModal.js?v=180';
-import { VictoryScreen } from './VictoryScreen.js?v=180';
-import { DamageIndicators } from './DamageIndicators.js?v=180';
-import { MobileTouchControls } from './MobileTouchControls.js?v=180';
+import { UI } from '../config.js?v=181';
+import { events, makeEventBridge } from '../events.js?v=181';
+import { DeployScreen } from './DeployScreen.js?v=181';
+import { HudRenderer } from './HudRenderer.js?v=181';
+import { Scoreboard } from './Scoreboard.js?v=181';
+import { MinimapRenderer } from './MinimapRenderer.js?v=181';
+import { CommandPanel } from './CommandPanel.js?v=181';
+import { WorldMarkers } from './WorldMarkers.js?v=181';
+import { GunsmithModal } from './GunsmithModal.js?v=181';
+import { SettingsModal } from './SettingsModal.js?v=181';
+import { VictoryScreen } from './VictoryScreen.js?v=181';
+import { DamageIndicators } from './DamageIndicators.js?v=181';
+import { MobileTouchControls } from './MobileTouchControls.js?v=181';
 
 export class UIManager {
   constructor(world, player, botManager, vehicleManager, network) {

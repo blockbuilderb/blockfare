@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=180';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=180';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=180';
-import { VehicleManager } from '../src/vehicles.js?v=180';
-import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=180';
+import { MineSystem } from '../src/world/MineSystem.js?v=181';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=181';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=181';
+import { VehicleManager } from '../src/vehicles.js?v=181';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=181';
 
 let passed = 0;
 let failed = 0;
@@ -170,6 +170,7 @@ test('8. Transport Turret Swaps (Mk19 AGL, M134 Minigun, TOW ATGM) + Tank Loader
     type: 'tank',
     team: 'US',
     dead: false,
+    hasLoaderPintleMg: false,
     pos: new THREE.Vector3(0, 0, 0),
     driver: { name: 'P1' },
     aiPassengers: [{ name: 'Cmdr', dead: false, ridingVehicle: null }, { name: 'Loader', dead: false, ridingVehicle: null }]
@@ -187,8 +188,18 @@ test('8. Transport Turret Swaps (Mk19 AGL, M134 Minigun, TOW ATGM) + Tank Loader
     }
   };
   vm.vehicles = [tank];
+  // Stock tank without optional Loader Pintle MG attachment should NOT fire the 2nd MG
   vm.stepVehicleAiCrewAndSpotters(1.0, botManager, tank.driver);
-  assert.ok(totalDmg > 0, 'Tank 2nd AI crewman should fire Loader 7.62mm Pintle MG at close enemy');
+  assert.equal(totalDmg, 0, 'Stock tank without optional loader_pintle_mg must not fire Loader 2nd MG');
+
+  // With optional loader_pintle_mg equipped, 2nd AI crewman fires Loader 7.62mm Pintle MG
+  assert.ok(
+    VEHICLE_UPGRADE_CATALOG.armorWeaponMod.some((m) => m.id === 'loader_pintle_mg' && m.hasLoaderPintleMg),
+    'loader_pintle_mg must be an optional purchasable attachment in armorWeaponMod'
+  );
+  tank.hasLoaderPintleMg = true;
+  vm.stepVehicleAiCrewAndSpotters(1.0, botManager, tank.driver);
+  assert.ok(totalDmg > 0, 'Tank with optional loader_pintle_mg should fire Loader 7.62mm Pintle MG at close enemy');
   assert.ok(lastWeaponLabel.includes('LOADER 7.62MM'), `expected Loader Pintle MG label, got ${lastWeaponLabel}`);
 });
 

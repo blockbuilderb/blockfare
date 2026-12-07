@@ -1,16 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { BOT } from '../src/config.js?v=180';
-import { sound } from '../src/audio.js?v=180';
-import { BotManager } from '../src/bots/BotManager.js?v=180';
-import { BotAIMethods } from '../src/bots/BotAI.js?v=180';
-import { MedicAIMethods } from '../src/bots/MedicAI.js?v=180';
+import { BOT } from '../src/config.js?v=181';
+import { sound } from '../src/audio.js?v=181';
+import { BotManager } from '../src/bots/BotManager.js?v=181';
+import { BotAIMethods } from '../src/bots/BotAI.js?v=181';
+import { MedicAIMethods } from '../src/bots/MedicAI.js?v=181';
 import {
   MEDIC_RESCUE_EVENTS,
   MEDIC_RESCUE_STATES,
   createMedicRescueFSM
-} from '../src/core/StateMachines.js?v=180';
+} from '../src/core/StateMachines.js?v=181';
 
 function createMockWorld(overrides = {}) {
   const voxels = new Map();
