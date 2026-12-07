@@ -6,8 +6,8 @@
 //  3. jurassic_island  — JURASSIC ERA (Prehistoric Jungle Island — Humans vs Dinosaurs)
 // ============================================================================
 
-import { TERRAIN } from '../config.js?v=193';
-import { FRUGIS_RIVER_MAP } from './frugis-river.js?v=193';
+import { TERRAIN } from '../config.js?v=194';
+import { FRUGIS_RIVER_MAP } from './frugis-river.js?v=194';
 
 export const MEDIEVAL_CITADEL_MAP = {
   id: 'medieval_citadel',
@@ -331,124 +331,69 @@ export const URBAN_DOCKS_MAP = {
   id: 'urban_docks',
   era: 'modern',
   biome: 'urban_industrial',
-  eraLabel: 'MODERN ERA • URBAN CQB THEATER',
-  name: 'HARBOR INDUSTRIAL DOCKS & CONTAINER YARD',
-  subtitle: 'TIGHT CQB CONTAINER MAZE & WAREHOUSE DISTRICT • NOSHAHR-STYLE HARBOR',
-  // Tighter CQB spawns & compact 520m x 340m 5-flag industrial dockyard!
+  isInfantryCqb: true,
+  maxBotsPerTeam: 18,
+  eraLabel: 'MODERN ERA • NUKETOWN-STYLE CQB ARENA',
+  name: 'BLOCKTOWN CQB — NUKETOWN CUL-DE-SAC',
+  subtitle: '18v18 INFANTRY-ONLY CQB • TWO OPPOSING HOUSES, CENTER BUSES & 3-LANE GUNFIGHTS',
   gradedPads: [
-    { x: 0, z: 0, rx: 340, rz: 240, h: 1.5 },       // Flat Concrete Harbor Container Yard (A–E)
-    { x: -720, z: 0, rx: 95, rz: 75, h: 1.5 },      // US West Port Terminal HQ
-    { x: 720, z: 0, rx: 95, rz: 75, h: 1.5 }        // RU East Port Terminal HQ
+    { x: 0, z: 0, rx: 140, rz: 100, h: 1.5 }
   ],
   spawns: {
-    US_BASE: { x: -720, z: 0 },
-    RU_BASE: { x: 720, z: 0 }
+    US_BASE: { x: -56, z: 0 },
+    RU_BASE: { x: 56, z: 0 }
   },
+  // NO spread-out FOBs! Single central street hill (Nuketown Center Buses) for instant non-stop CQB!
   flags: [
     {
-      id: 'A',
-      name: 'OBJ ALPHA — WEST CARGO PIER',
-      x: -230, z: -115,
-      owner: 'NEUTRAL',
-      captureProgress: 0,
-      radius: TERRAIN.FLAG_RADIUS_DEFAULT,
-      useGroundHeight: true
-    },
-    {
-      id: 'B',
-      name: 'OBJ BRAVO — CONTAINER TERMINAL',
-      x: -105, z: 105,
-      owner: 'NEUTRAL',
-      captureProgress: 0,
-      radius: TERRAIN.FLAG_RADIUS_DEFAULT,
-      useGroundHeight: true
-    },
-    {
       id: 'C',
-      name: 'OBJ CHARLIE — CENTRAL DRYDOCK MAZE',
-      x: 0, z: 0,
+      name: 'CENTER STREET — BUSES & MANNEQUIN YARD',
+      x: 0,
+      z: 0,
       owner: 'NEUTRAL',
       captureProgress: 0,
-      radius: TERRAIN.FLAG_RADIUS_CHARLIE,
-      useGroundHeight: true
-    },
-    {
-      id: 'D',
-      name: 'OBJ DELTA — EAST RAIL DEPOT',
-      x: 105, z: -105,
-      owner: 'NEUTRAL',
-      captureProgress: 0,
-      radius: TERRAIN.FLAG_RADIUS_DEFAULT,
-      useGroundHeight: true
-    },
-    {
-      id: 'E',
-      name: 'OBJ ECHO — HARBOR FUEL QUAY',
-      x: 230, z: 115,
-      owner: 'NEUTRAL',
-      captureProgress: 0,
-      radius: TERRAIN.FLAG_RADIUS_DEFAULT,
+      radius: 16,
       useGroundHeight: true
     }
   ],
-  // Industrial CQB Warehouses (in voxel grid coords gx, gz) tightly framing every objective!
+  // Two iconic opposing 2-story Nuketown houses facing each other across the center street (gx, gz in 1.6m voxels)
   buildings: [
-    [-165, -88, 12, 9, 2, 'darkConcrete'],
-    [-125, -52, 10, 8, 2, 'concrete'],
-    [-90, 52, 12, 9, 2, 'darkConcrete'],
-    [-55, 82, 10, 8, 2, 'brick'],
-    [-42, -32, 11, 8, 2, 'darkConcrete'],
-    [-42, 24, 11, 8, 2, 'concrete'],
-    [32, -32, 11, 8, 2, 'darkConcrete'],
-    [32, 24, 11, 8, 2, 'concrete'],
-    [55, -82, 10, 8, 2, 'brick'],
-    [90, -52, 12, 9, 2, 'darkConcrete'],
-    [125, 52, 10, 8, 2, 'concrete'],
-    [165, 88, 12, 9, 2, 'darkConcrete'],
-    [-210, 12, 12, 9, 2, 'darkConcrete'],
-    [200, -18, 12, 9, 2, 'darkConcrete']
+    [-25, -7, 10, 14, 2, 'concrete'],    // West US 2-Story House (overlooks center buses)
+    [15, -7, 10, 14, 2, 'brick'],        // East RU 2-Story House (overlooks center buses)
+    [-23, 14, 7, 5, 1, 'darkConcrete'],  // West Garage / Side Shed
+    [16, -19, 7, 5, 1, 'darkConcrete']   // East Garage / Side Shed
   ],
-  // Dense Noshahr Canals / Shipment-style stacked shipping container CQB maze across the entire harbor!
+  // Center street Buses / Moving Truck barricades + side-lane cover creating classic 3-lane Nuketown sightlines!
   shippingContainers: [
-    // Central Drydock Container Maze (Obj C)
-    [-18, -14, true, 'containerRed', 0],
-    [-18, -14, true, 'containerBlue', 3],
-    [-18, 10, true, 'containerBlue', 0],
-    [12, -14, true, 'containerRust', 0],
-    [12, 10, true, 'containerRed', 0],
-    [12, 10, true, 'containerRust', 3],
-    [-6, -24, false, 'containerBlue', 0],
-    [6, 18, false, 'containerRed', 0],
-    [-28, -4, false, 'containerRust', 0],
-    [-28, -4, false, 'containerRed', 3],
-    [26, -4, false, 'containerBlue', 0],
-    [26, -4, false, 'containerRust', 3],
-    // West Pier & Container Terminal Lanes (Obj A & B)
-    [-75, -18, true, 'containerRed', 0],
-    [-75, -18, true, 'containerBlue', 3],
-    [-75, 16, true, 'containerRust', 0],
-    [-60, 42, false, 'containerBlue', 0],
-    [-60, 42, false, 'containerRed', 3],
-    [-82, 66, true, 'containerRed', 0],
-    [-48, 66, true, 'containerRust', 0],
-    [-135, -72, true, 'containerBlue', 0],
-    [-135, -72, true, 'containerRed', 3],
-    [-150, -52, false, 'containerRust', 0],
-    [-115, -82, true, 'containerRed', 0],
-    // East Rail Depot & Fuel Quay Lanes (Obj D & E)
-    [72, 18, true, 'containerBlue', 0],
-    [72, 18, true, 'containerRed', 3],
-    [72, -16, true, 'containerRust', 0],
-    [58, -44, false, 'containerRed', 0],
-    [58, -44, false, 'containerBlue', 3],
-    [80, -68, true, 'containerBlue', 0],
-    [46, -68, true, 'containerRust', 0],
-    [135, 70, true, 'containerRed', 0],
-    [135, 70, true, 'containerBlue', 3],
-    [150, 50, false, 'containerRust', 0],
-    [115, 80, true, 'containerBlue', 0]
+    [-5, -7, false, 'containerBlue', 0],   // Center School Bus (North-South across mid)
+    [3, 1, false, 'containerRed', 0],      // Center Moving Truck (offset across mid)
+    [-9, 13, true, 'containerRust', 0],    // South-West Lane Jeep/Truck cover
+    [4, -15, true, 'containerBlue', 0],    // North-East Lane Jeep/Truck cover
+    [-34, -13, false, 'containerRust', 0], // West Backyard Cover
+    [32, 8, false, 'containerRed', 0]      // East Backyard Cover
   ],
-  // Zero forest trees — pure concrete harbor, steel containers & industrial CQB!
+  // Backyard privacy walls & perimeter arena walls enclosing the tight ~140m x 84m cul-de-sac!
+  hescoBastions: [
+    [-44, -26, 88, true],   // North Perimeter Wall
+    [-44, 26, 88, true],    // South Perimeter Wall
+    [-45, -26, 52, false],  // West Backyard Fence
+    [45, -26, 52, false]    // East Backyard Fence
+  ],
+  sandbagBunkers: [
+    [-12, 0],
+    [12, 0],
+    [0, -16],
+    [0, 16]
+  ],
+  watchtowers: [],
+  ammoCrates: [
+    [-52, -8],
+    [-52, 8],
+    [52, -8],
+    [52, 8],
+    [0, -12],
+    [0, 12]
+  ],
   treeCoords: []
 };
 

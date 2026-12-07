@@ -1,14 +1,14 @@
 import test, { describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { sound } from '../src/audio.js?v=193';
-import { createAircraftFlightFSM, createVehicleSubsystemsFSM } from '../src/core/StateMachines.js?v=193';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=193';
-import { VehicleManager } from '../src/vehicles.js?v=193';
-import { ProjectileManager as ProjectileManagerMethods } from '../src/world/ProjectileManager.js?v=193';
-import { createVehicleMesh } from '../src/models/vehicle-model.js?v=193';
-import { BotManager, SQUAD_DEFS } from '../src/bots/BotManager.js?v=193';
-import { SQUAD_KIT_CAPS } from '../src/config.js?v=193';
+import { sound } from '../src/audio.js?v=194';
+import { createAircraftFlightFSM, createVehicleSubsystemsFSM } from '../src/core/StateMachines.js?v=194';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=194';
+import { VehicleManager } from '../src/vehicles.js?v=194';
+import { ProjectileManager as ProjectileManagerMethods } from '../src/world/ProjectileManager.js?v=194';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=194';
+import { BotManager, SQUAD_DEFS } from '../src/bots/BotManager.js?v=194';
+import { SQUAD_KIT_CAPS } from '../src/config.js?v=194';
 
 let createdWindowShim = false;
 let prevMuted = false;
@@ -1540,7 +1540,7 @@ test('v125.1 Real-World Doctrine: AC-130 105mm HE immobilizes MBT (~4-5 hits) & 
 //       Fast-Rope Insertions & Downtown FOB C High-Rise Skyline
 // ============================================================================
 test('v127.1 Helicopters (UH-60M/Mi-8 Transport & AH-64E/Ka-52 Attack) + 6x6 Troop Trucks: models, seats, Recon access, AI convoys & 2-hit Hellfire/Vikhr ATGM', async () => {
-  const { FRUGIS_RIVER_MAP } = await import('../src/maps/frugis-river.js?v=193');
+  const { FRUGIS_RIVER_MAP } = await import('../src/maps/frugis-river.js?v=194');
   const scene = new THREE.Scene();
   const contestedFlagC = {
     id: 'C',

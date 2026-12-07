@@ -1,14 +1,14 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../assets/textures.js?v=193';
-import { VOXEL_SIZE, MAT_DEFS } from '../assets/voxel-materials.js?v=193';
-import { getMapDefinition } from '../maps/index.js?v=193';
-import { WEATHER, TERRAIN, MAT_HP, DISTANCES } from '../config.js?v=193';
-import { events, makeEventBridge } from '../events.js?v=193';
-import { TerrainGenerator } from './TerrainGenerator.js?v=193';
-import { BuildingFactory } from './BuildingFactory.js?v=193';
-import { ConquestSystem } from './ConquestSystem.js?v=193';
-import { ProjectileManager } from './ProjectileManager.js?v=193';
-import { WeatherSystem } from './WeatherSystem.js?v=193';
+import { TEXTURES } from '../assets/textures.js?v=194';
+import { VOXEL_SIZE, MAT_DEFS } from '../assets/voxel-materials.js?v=194';
+import { getMapDefinition } from '../maps/index.js?v=194';
+import { WEATHER, TERRAIN, MAT_HP, DISTANCES } from '../config.js?v=194';
+import { events, makeEventBridge } from '../events.js?v=194';
+import { TerrainGenerator } from './TerrainGenerator.js?v=194';
+import { BuildingFactory } from './BuildingFactory.js?v=194';
+import { ConquestSystem } from './ConquestSystem.js?v=194';
+import { ProjectileManager } from './ProjectileManager.js?v=194';
+import { WeatherSystem } from './WeatherSystem.js?v=194';
 
 export { VOXEL_SIZE, MAT_DEFS };
 
@@ -1416,7 +1416,8 @@ export class VoxelWorld {
     this._buildingWorld = true;
     const isMedieval = this.era === 'medieval';
     const isJurassic = this.era === 'jurassic';
-    if (!isJurassic) {
+    const isInfantryCqb = Boolean(this.mapDef?.isInfantryCqb);
+    if (!isJurassic && !isInfantryCqb) {
       const bridgeZs = [-400, 0, 400];
       for (const bz of bridgeZs) {
         const halfSpanZ = bz === 0 ? 17.4 : 7.4;

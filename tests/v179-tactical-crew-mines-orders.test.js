@@ -2,17 +2,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=193';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=193';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=193';
-import { VehicleManager } from '../src/vehicles.js?v=193';
-import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=193';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=193';
-import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=193';
-import { createVehicleMesh } from '../src/models/vehicle-model.js?v=193';
-import { getMapDefinition } from '../src/maps/index.js?v=193';
-import { createWeaponViewModel } from '../src/models/weapon-model.js?v=193';
-import { WEAPON_DEFS } from '../src/weapons.js?v=193';
+import { MineSystem } from '../src/world/MineSystem.js?v=194';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=194';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=194';
+import { VehicleManager } from '../src/vehicles.js?v=194';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=194';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=194';
+import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=194';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=194';
+import { getMapDefinition } from '../src/maps/index.js?v=194';
+import { createWeaponViewModel } from '../src/models/weapon-model.js?v=194';
+import { WEAPON_DEFS } from '../src/weapons.js?v=194';
 
 let passed = 0;
 let failed = 0;
@@ -383,11 +383,14 @@ test('12. Optional AI Tactical Training: distinct threat drills for Tanks, Aircr
   assert.equal(stepTacticalThreatResponse({ tacticalTrainingEnabled: true, bots: [eng] }, eng, 0.1, { vehicles: [dmgTank] }, null), 'AI_ENG_REPAIR_TANK');
   assert.equal(dmgTank.subsystems.tracks, 'OK', 'AI Engineer should repair broken tracks on friendly tank');
 
-  // 8) Third Modern Theater: Harbor Industrial Docks (urban_docks)
+  // 8) Nuketown-Style Blocktown CQB Arena (urban_docks): infantry-only, 1 center hill, 18v18, no 5 FOBs!
   const docksMap = getMapDefinition('urban_docks');
   assert.equal(docksMap.id, 'urban_docks');
   assert.equal(docksMap.era, 'modern');
-  assert.ok(docksMap.buildings.length > 10, 'urban_docks should include dense CQB industrial warehouses');
+  assert.equal(docksMap.isInfantryCqb, true, 'Blocktown CQB must be infantry-only');
+  assert.equal(docksMap.flags.length, 1, 'Blocktown CQB should have 1 center point instead of 5 spread-out FOBs');
+  assert.equal(docksMap.maxBotsPerTeam, 18, 'Blocktown CQB should cap bots to 18v18 for tight arena gunfights');
+  assert.ok(docksMap.buildings.length >= 4 && docksMap.shippingContainers.length >= 6, 'Blocktown CQB must have opposing 2-story houses and center buses');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

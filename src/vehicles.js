@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=193';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=193';
+import { sound } from './audio.js?v=194';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=194';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=193';
+} from './assets/vehicle-defs.js?v=194';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=193';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=193';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=193';
-import { events, makeEventBridge } from './events.js?v=193';
+} from './models/vehicle-model.js?v=194';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=194';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=194';
+import { events, makeEventBridge } from './events.js?v=194';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=193';
+} from './core/StateMachines.js?v=194';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -971,6 +971,10 @@ export class VehicleManager {
   }
 
   initVehicles() {
+    // Pure Infantry-Only CQB Arena (Blocktown / Nuketown): zero tanks, jets, or helicopters!
+    if (this.world?.mapDef?.isInfantryCqb) {
+      return;
+    }
     const era = this.world?.era || this.world?.mapDef?.era || 'modern';
     const defsToSpawn =
       era === 'medieval'

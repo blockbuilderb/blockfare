@@ -1,22 +1,22 @@
 import * as THREE from '../../vendor/three.module.js';
-import { BOT, FORMATION, SQUAD_KIT_CAPS } from '../config.js?v=193';
-import { sound } from '../audio.js?v=193';
-import { tmpVec3 } from '../utils/VectorPool.js?v=193';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=193';
-import { events, makeEventBridge } from '../events.js?v=193';
+import { BOT, FORMATION, SQUAD_KIT_CAPS } from '../config.js?v=194';
+import { sound } from '../audio.js?v=194';
+import { tmpVec3 } from '../utils/VectorPool.js?v=194';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=194';
+import { events, makeEventBridge } from '../events.js?v=194';
 import {
   createSoldierMesh,
   updateSoldierEquippedWeapon,
   getDefaultWeaponIdForRole
-} from './SoldierMeshFactory.js?v=193';
-import { pickAiSoldierAppearance } from '../assets/soldier-cosmetics.js?v=193';
-import { SightlineMethods } from './SightlineSystem.js?v=193';
-import { MedicAIMethods } from './MedicAI.js?v=193';
-import { BotAIMethods } from './BotAI.js?v=193';
+} from './SoldierMeshFactory.js?v=194';
+import { pickAiSoldierAppearance } from '../assets/soldier-cosmetics.js?v=194';
+import { SightlineMethods } from './SightlineSystem.js?v=194';
+import { MedicAIMethods } from './MedicAI.js?v=194';
+import { BotAIMethods } from './BotAI.js?v=194';
 import {
   createBaseProtectionFSM,
   syncBaseProtectionFSM
-} from '../core/StateMachines.js?v=193';
+} from '../core/StateMachines.js?v=194';
 
 // Shared 3D geometry & additive materials for AI Tarkov "4x Portable Sun" flashlight sweatlords!
 const _botQuadSunOrbGeo = new THREE.SphereGeometry(0.18, 8, 8);
@@ -982,6 +982,10 @@ export class BotManager {
   }
 
   initBots(countPerTeam = 125, playerSlotTeam = null) {
+    const cqbCap = this.world?.mapDef?.maxBotsPerTeam;
+    if (typeof cqbCap === 'number' && cqbCap > 0) {
+      countPerTeam = Math.min(countPerTeam, cqbCap);
+    }
     this.currentBotsPerTeam = countPerTeam;
     this.playerSlotTeam =
       playerSlotTeam === 'US' || playerSlotTeam === 'RU' ? playerSlotTeam : null;
@@ -2012,6 +2016,18 @@ export class BotManager {
    */
   pickSpawnPosition(team, squad = 'ALPHA', returnMeta = false, subFaction = null) {
     const era = this.world?.era || this.world?.mapDef?.era || 'modern';
+
+    // Tight Nuketown-style CQB Arena: spawn directly inside team's backyard (-56 / +56) for instant 2-second action!
+    if (this.world?.mapDef?.isInfantryCqb) {
+      const cqbBase =
+        team === 'RU'
+          ? this.world.spawns?.RU_BASE || { x: 56, z: 0 }
+          : this.world.spawns?.US_BASE || { x: -56, z: 0 };
+      const sx = cqbBase.x + (Math.random() - 0.5) * 10;
+      const sz = cqbBase.z + (Math.random() - 0.5) * 32;
+      const pos = this.world.findSafeSpawnPoint(sx, sz);
+      return returnMeta ? { pos, source: 'CQB_BACKYARD_SPAWN' } : pos;
+    }
 
     // In Jurassic Era, Dinosaurs (team === 'RU') are NOT on the Russia side and do NOT spawn at RU_BASE!
     // Instead, Dinosaurs emerge from 5 Prehistoric Jungle Nests & Volcanic Craters all around the island
