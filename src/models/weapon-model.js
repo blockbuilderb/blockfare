@@ -18,7 +18,7 @@
 // ============================================================================
 
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../assets/textures.js?v=181';
+import { TEXTURES } from '../assets/textures.js?v=182';
 
 // Cached shared BLOCKY geometries & flat-shaded materials for 1st-person Operator Arms, Watch & Tactical Gloves
 // Matches 3rd-person blocky voxel-operator limb aesthetic (`soldier-model.js` BoxGeometry limbs, zero round noodle cylinders!)
@@ -1960,7 +1960,36 @@ export function createWeaponViewModel(def, team = 'US', custom = {}) {
       group.add(chargingHandle);
 
       if (!isBullpup) {
-        if (isAsVal || isMp7 || isVector) {
+        const buttstockId = (custom && custom.buttstock) || 'std_buttstock';
+        if (buttstockId === 'no_stock') {
+          // Physically remove buttstock: compact rear receiver buffer end-cap only!
+          const endCap = new THREE.Mesh(
+            new THREE.BoxGeometry(0.044, 0.068, 0.026),
+            darkSteelMat
+          );
+          endCap.position.set(0, -0.008, 0.058);
+          endCap.name = 'noStockEndCap';
+          group.add(endCap);
+        } else if (buttstockId === 'folding_stock') {
+          // Compact side-folded Law Tactical / AKS-74U hinge + folded skeletal strut along left receiver
+          const hinge = new THREE.Mesh(
+            new THREE.BoxGeometry(0.052, 0.072, 0.032),
+            darkSteelMat
+          );
+          hinge.position.set(-0.006, -0.01, 0.055);
+          const foldedStrut = new THREE.Mesh(
+            new THREE.BoxGeometry(0.018, 0.032, 0.21),
+            accentMat
+          );
+          foldedStrut.position.set(-0.042, -0.012, -0.055);
+          foldedStrut.name = 'foldingStockMesh';
+          const foldedPad = new THREE.Mesh(
+            new THREE.BoxGeometry(0.026, 0.082, 0.024),
+            darkSteelMat
+          );
+          foldedPad.position.set(-0.044, -0.016, -0.16);
+          group.add(hinge, foldedStrut, foldedPad);
+        } else if (isAsVal || isMp7 || isVector || buttstockId === 'skeleton_stock') {
           // Tubular / Folding Skeleton Stock
           const topStrut = new THREE.Mesh(
             new THREE.CylinderGeometry(0.008, 0.008, 0.2, 6),

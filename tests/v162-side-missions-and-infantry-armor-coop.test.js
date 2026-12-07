@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { SideMissionSystem } from '../src/world/SideMissionSystem.js?v=181';
-import { stepInfantryArmorCooperation } from '../src/bots/BotAI.js?v=181';
+import { SideMissionSystem } from '../src/world/SideMissionSystem.js?v=182';
+import { stepInfantryArmorCooperation } from '../src/bots/BotAI.js?v=182';
 
 let passed = 0;
 let failed = 0;

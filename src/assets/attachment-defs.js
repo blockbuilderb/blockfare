@@ -579,12 +579,26 @@ export const ATTACHMENT_CATALOG = {
       name: 'COLLAPSED / NO STOCK (CQB)',
       shortName: 'NO STOCK',
       price: 650,
+      isCompactCrewStock: true,
       recoilMult: 1.28,
       spreadMult: 1.16,
       adsSpeedMult: 1.24,
       moveSpeedMult: 1.08,
       swayMult: 1.22,
-      desc: 'CQB rush build: +24% ADS speed & +8% mobility, but +28% recoil kick & +22% aim sway!'
+      desc: 'Removes buttstock completely (updated 2D/3D visual!): +24% ADS speed & +8% mobility, ideal for CQB or cramped cockpits, but +28% recoil kick!'
+    },
+    {
+      id: 'folding_stock',
+      name: 'LAW TACTICAL / AKS-74U SIDE-FOLDING STOCK',
+      shortName: 'FOLDING STOCK',
+      price: 750,
+      isCompactCrewStock: true,
+      recoilMult: 0.96,
+      spreadMult: 0.94,
+      adsSpeedMult: 1.18,
+      moveSpeedMult: 1.07,
+      swayMult: 0.95,
+      desc: 'Compact side-folding carbine stock built for Tank Crews & Pilots in cramped cockpits/turrets: +18% ADS speed, +7% mobility & -4% recoil!'
     },
     {
       id: 'skeleton_stock',

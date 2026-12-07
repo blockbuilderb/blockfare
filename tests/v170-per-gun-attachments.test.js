@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { GunsmithMethods } from '../src/player/GunsmithState.js?v=181';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=181';
-import { ATTACHMENT_CATALOG, WEAPON_DEFS } from '../src/weapons.js?v=181';
+import { GunsmithMethods } from '../src/player/GunsmithState.js?v=182';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=182';
+import { ATTACHMENT_CATALOG, WEAPON_DEFS } from '../src/weapons.js?v=182';
+import { buildWeaponSvg } from '../src/assets/gunsmith-svg.js?v=182';
+import { createWeaponViewModel } from '../src/models/weapon-model.js?v=182';
 
 let passed = 0;
 let failed = 0;
@@ -87,6 +89,18 @@ test('Customizable Buttstock attachments provide authentic Tarkov/CoD/Delta Forc
   assert.equal(buyRes.ok, true);
   assert.equal(p.isAttachmentOwnedForWeapon('m4a1', 'buttstock', 'zenit_pt3'), true);
   assert.equal(p.isAttachmentOwnedForWeapon('ak15', 'buttstock', 'zenit_pt3'), false);
+
+  // Verify Folding Stock exists and 2D Workshop SVG + 3D Viewmodel visibly reflect no_stock & folding_stock!
+  const folding = stocks.find((s) => s.id === 'folding_stock');
+  assert.ok(folding && folding.isCompactCrewStock, 'folding_stock must exist for Tank Crew / Pilots');
+  const svgNoStock = buildWeaponSvg('m4a1', { buttstock: 'no_stock' });
+  assert.ok(svgNoStock.includes('data-stock="no_stock"'), 'Workshop SVG must render no-stock rear end-cap');
+  const svgFold = buildWeaponSvg('m4a1', { buttstock: 'folding_stock' });
+  assert.ok(svgFold.includes('data-stock="folding_stock"'), 'Workshop SVG must render side-folded stock');
+  const vmNoStock = createWeaponViewModel(WEAPON_DEFS.m4a1, 'US', { buttstock: 'no_stock' });
+  assert.ok(vmNoStock.getObjectByName('noStockEndCap'), '3D viewmodel with no_stock must omit buttstock and render end-cap');
+  const vmFold = createWeaponViewModel(WEAPON_DEFS.m4a1, 'US', { buttstock: 'folding_stock' });
+  assert.ok(vmFold.getObjectByName('foldingStockMesh'), '3D viewmodel with folding_stock must render side-folded stock');
 });
 
 test('Tactical Laser, Weapon Flashlight, and 40mm UGL propagate through buildCustomizedWeaponDef & fire 40mm grenades', () => {

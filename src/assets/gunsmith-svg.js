@@ -4,8 +4,8 @@
 // attachment overlay graphics, and gear/grid size metadata.
 // ============================================================================
 
-import { WEAPON_DEFS } from './weapon-defs.js?v=181';
-import { ATTACHMENT_CATALOG } from './attachment-defs.js?v=181';
+import { WEAPON_DEFS } from './weapon-defs.js?v=182';
+import { ATTACHMENT_CATALOG } from './attachment-defs.js?v=182';
 
 export const CLASS_META = [
   { id: 'engineer', label: 'ENGINEER', short: 'ENG', icon: '🛠️', gadgetId: 'rpg7', gadget: 'RPG-7 HEAT + HAMMER' },
@@ -153,6 +153,7 @@ export function buildWeaponSvg(weaponId, attMap = {}, opts = {}) {
   const opticId = attMap.optic || 'factory';
   const magId = attMap.magazine || 'std_mag';
   const gripId = attMap.grip || 'std_grip';
+  const buttstockId = attMap.buttstock || 'std_buttstock';
   const ammoId = attMap.ammoType || 'fmj';
 
   const opticItem = (ATTACHMENT_CATALOG.optic || []).find((o) => o.id === opticId);
@@ -345,10 +346,42 @@ export function buildWeaponSvg(weaponId, attMap = {}, opts = {}) {
   const isAsh12 = weaponId === 'ash12';
 
   let stockSvg = '';
-  if (weaponId === 'sv98' || weaponId === 'awm') {
+  const isBullpupSvg = isP90 || isAug || isAsh12;
+  if (!isBullpupSvg && buttstockId === 'no_stock') {
+    // Visually omit the buttstock completely — compact rear receiver buffer end-cap + QD sling loop!
+    stockSvg = `<g data-stock="no_stock">
+                  <rect x="78" y="42" width="10" height="16" rx="2" fill="#1e242b" stroke="${strokeCol}" stroke-width="1.3"/>
+                  <circle cx="76" cy="50" r="3" fill="none" stroke="#95a5a6" stroke-width="1.3"/>
+                </g>`;
+  } else if (!isBullpupSvg && buttstockId === 'folding_stock') {
+    // Side-folding compact tank-crew / pilot carbine hinge + folded skeleton strut along receiver!
+    stockSvg = `<g data-stock="folding_stock">
+                  <rect x="78" y="41" width="10" height="18" rx="2" fill="#2c3e50" stroke="${strokeCol}" stroke-width="1.3"/>
+                  <circle cx="83" cy="50" r="2.2" fill="#95a5a6"/>
+                  <path d="M84,44 L132,46 L132,51 L84,50 Z" fill="${accentCol}" stroke="${strokeCol}" stroke-width="1.1" opacity="0.92"/>
+                  <rect x="128" y="43" width="6" height="13" rx="1" fill="#1a1f26" stroke="${strokeCol}" stroke-width="1"/>
+                </g>`;
+  } else if (!isBullpupSvg && buttstockId === 'skeleton_stock') {
+    stockSvg = `<g data-stock="skeleton_stock">
+                  <path d="M24,44 L86,44 L86,49 L32,49 L32,67 L24,67 Z" fill="${accentCol}" stroke="${strokeCol}" stroke-width="1.3"/>
+                  <line x1="32" y1="63" x2="84" y2="53" stroke="${strokeCol}" stroke-width="2.4"/>
+                </g>`;
+  } else if (!isBullpupSvg && buttstockId === 'prs_precision') {
+    stockSvg = `<g data-stock="prs_precision">
+                  <path d="M16,42 L86,42 L86,64 L52,64 L42,56 L26,58 L26,72 L16,72 Z" fill="${bodyCol}" stroke="${strokeCol}" stroke-width="1.3"/>
+                  <rect x="36" y="36" width="32" height="6" rx="2" fill="#15191d" stroke="${strokeCol}" stroke-width="1"/>
+                  <rect x="26" y="65" width="8" height="7" rx="1" fill="#7f8c8d"/>
+                </g>`;
+  } else if (!isBullpupSvg && buttstockId === 'zenit_pt3') {
+    stockSvg = `<g data-stock="zenit_pt3">
+                  <rect x="24" y="44" width="62" height="7" rx="1" fill="#2c3e50" stroke="${strokeCol}" stroke-width="1.2"/>
+                  <rect x="18" y="40" width="9" height="29" rx="2" fill="#15191d" stroke="${strokeCol}" stroke-width="1.2"/>
+                  <rect x="38" y="38" width="24" height="5" rx="1" fill="${accentCol}"/>
+                </g>`;
+  } else if (weaponId === 'sv98' || weaponId === 'awm') {
     stockSvg = `<path d="M16,44 L86,44 L86,66 L54,66 L44,56 L28,58 L28,72 L16,72 Z" fill="${bodyCol}" stroke="${strokeCol}" stroke-width="1.3"/>
                 <rect x="38" y="39" width="28" height="5" rx="2" fill="#15191d"/>`;
-  } else if (isP90 || isAug || isAsh12) {
+  } else if (isBullpupSvg) {
     stockSvg = `<path d="M24,38 L88,38 L88,68 L24,68 Z" fill="${bodyCol}" stroke="${strokeCol}" stroke-width="1.4"/>`;
   } else if (isScar || weaponId === 'sr25' || weaponId === 'hk416') {
     stockSvg = `<path d="M20,40 L86,42 L86,62 L38,65 L20,70 Z" fill="${weaponId === 'mcx_spear' ? accentCol : bodyCol}" stroke="${strokeCol}" stroke-width="1.3"/>

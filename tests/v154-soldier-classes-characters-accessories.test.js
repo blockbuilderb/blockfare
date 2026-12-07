@@ -9,9 +9,9 @@ import {
   SOLDIER_FACE_GEAR,
   sanitizeSoldierAppearance,
   pickAiSoldierAppearance
-} from '../src/assets/soldier-cosmetics.js?v=181';
-import { createSoldierMesh, applySoldierAccessories } from '../src/models/soldier-model.js?v=181';
-import { NetworkManager } from '../src/network.js?v=181';
+} from '../src/assets/soldier-cosmetics.js?v=182';
+import { createSoldierMesh, applySoldierAccessories } from '../src/models/soldier-model.js?v=182';
+import { NetworkManager } from '../src/network.js?v=182';
 
 test('v154 #1: All Modern classes have multiple 1-draw-call baked 3D variations with shared geometries & fair hitboxes', () => {
   for (const [role, vars] of Object.entries(CLASS_VARIATIONS)) {
