@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=187';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=187';
+import { sound } from './audio.js?v=188';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=188';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=187';
+} from './assets/vehicle-defs.js?v=188';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=187';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=187';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=187';
-import { events, makeEventBridge } from './events.js?v=187';
+} from './models/vehicle-model.js?v=188';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=188';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=188';
+import { events, makeEventBridge } from './events.js?v=188';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=187';
+} from './core/StateMachines.js?v=188';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -7713,8 +7713,29 @@ export class VehicleManager {
           v.pitch = THREE.MathUtils.lerp(v.pitch || 0, targetPitch, Math.min(1, dt * 8.5));
           v.roll = THREE.MathUtils.lerp(v.roll || 0, targetRoll, Math.min(1, dt * 8.5));
         }
+        // Damped 120mm cannon suspension recoil rocking (pitch/roll spring along turret firing axis)
+        if (v._recoilPitch || v._recoilPitchVel || v._recoilRoll || v._recoilRollVel) {
+          const rDt = Math.min(0.05, dt || 0.016);
+          v._recoilPitchVel = (v._recoilPitchVel || 0) + (-34 * (v._recoilPitch || 0) - 6.4 * (v._recoilPitchVel || 0)) * rDt;
+          v._recoilPitch = THREE.MathUtils.clamp((v._recoilPitch || 0) + v._recoilPitchVel * rDt, -0.18, 0.18);
+          v._recoilRollVel = (v._recoilRollVel || 0) + (-34 * (v._recoilRoll || 0) - 6.4 * (v._recoilRollVel || 0)) * rDt;
+          v._recoilRoll = THREE.MathUtils.clamp((v._recoilRoll || 0) + v._recoilRollVel * rDt, -0.18, 0.18);
+          if (Math.abs(v._recoilPitch) < 0.0005 && Math.abs(v._recoilPitchVel) < 0.002) {
+            v._recoilPitch = 0;
+            v._recoilPitchVel = 0;
+          }
+          if (Math.abs(v._recoilRoll) < 0.0005 && Math.abs(v._recoilRollVel) < 0.002) {
+            v._recoilRoll = 0;
+            v._recoilRollVel = 0;
+          }
+        }
         v.mesh.position.copy(v.pos);
-        v.mesh.rotation.set(v.pitch || 0, v.yaw || 0, v.roll || 0, 'YXZ');
+        v.mesh.rotation.set(
+          (v.pitch || 0) + (v._recoilPitch || 0),
+          v.yaw || 0,
+          (v.roll || 0) + (v._recoilRoll || 0),
+          'YXZ'
+        );
       } else {
         v.mesh.position.copy(v.pos);
         v.mesh.rotation.y = v.yaw;

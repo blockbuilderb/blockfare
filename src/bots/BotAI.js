@@ -1,9 +1,9 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=187';
-import { BOT } from '../config.js?v=187';
-import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=187';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=187';
-import { events } from '../events.js?v=187';
+import { sound } from '../audio.js?v=188';
+import { BOT } from '../config.js?v=188';
+import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=188';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=188';
+import { events } from '../events.js?v=188';
 
 const BACKBLAST_COLOR = new THREE.Color(0x95a5a6);
 
@@ -332,6 +332,73 @@ export function updateSquadSections(dt) {
  * 2. Friendly infantry within 7–34m of an advancing friendly Tank use its flanks/rear as moving armored cover.
  * 3. Heavily suppressed squads pop tactical M18 smoke screens (`spawnRescueSmoke`) to conceal flanks & maneuvers.
  */
+/**
+ * Proactive Moving-Vehicle & Tank Avoidance for Infantry Bots:
+ * Detects any moving ground vehicle (friendly OR enemy tank/APC/truck/car) within a speed-scaled
+ * look-ahead corridor and makes the soldier stand up & sprint laterally out of the vehicle's path!
+ */
+export function applyMovingVehicleAvoidance(bot, vehicleManager, dt) {
+  if (!bot || bot.dead || bot.downed || bot.drivingVehicle || bot.ridingVehicle || bot.parachuting) {
+    return false;
+  }
+  const vehicles = vehicleManager && Array.isArray(vehicleManager.vehicles) ? vehicleManager.vehicles : null;
+  if (!vehicles || vehicles.length === 0 || !bot.pos) return false;
+
+  let avoidX = 0;
+  let avoidZ = 0;
+  let urgent = false;
+
+  for (let i = 0; i < vehicles.length; i++) {
+    const v = vehicles[i];
+    if (!v || v.dead || v.isAircraft || v.isEmplacement || !v.pos) continue;
+    const spd = v.forwardSpeed || 0;
+    const absSpd = Math.abs(spd);
+    if (absSpd < 1.2) continue;
+
+    const rx = bot.pos.x - v.pos.x;
+    const rz = bot.pos.z - v.pos.z;
+    const dSq = rx * rx + rz * rz;
+    const lookAhead = Math.min(20.0, 5.5 + absSpd * 1.15);
+    const maxCheck = lookAhead + 4.0;
+    if (dSq > maxCheck * maxCheck) continue;
+    if (Math.abs((bot.pos.y || 0) - (v.pos.y || 0)) > 3.2) continue;
+
+    const dirSign = spd >= 0 ? 1 : -1;
+    const fwdX = -Math.sin(v.yaw || 0) * dirSign;
+    const fwdZ = -Math.cos(v.yaw || 0) * dirSign;
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
+
+    const along = rx * fwdX + rz * fwdZ;
+    const side = rx * rightX + rz * rightZ;
+    const halfWidth = v.type === 'tank' || v.type === 'apc' || v.type === 'truck_transport' || v.type === 'aa' ? 2.8 : 1.9;
+    const laneHalfWidth = halfWidth + 3.1;
+
+    if (along >= -2.5 && along <= lookAhead && Math.abs(side) <= laneHalfWidth) {
+      const sideSign = side >= 0 ? 1 : -1;
+      const urgency = Math.max(0.35, 1.0 - Math.max(0, along) / Math.max(1, lookAhead));
+      const latWeight = 1.0 - Math.abs(side) / (laneHalfWidth + 0.5);
+      const strength = (1.1 + urgency * 1.5) * (0.65 + latWeight);
+      avoidX += (rightX * sideSign * 0.92 + fwdX * 0.25) * strength;
+      avoidZ += (rightZ * sideSign * 0.92 + fwdZ * 0.25) * strength;
+      urgent = true;
+    }
+  }
+
+  if (!urgent) return false;
+  const mag = Math.hypot(avoidX, avoidZ);
+  if (mag < 0.001) return false;
+  const evadeSpeed = 7.4;
+  const ex = (avoidX / mag) * evadeSpeed;
+  const ez = (avoidZ / mag) * evadeSpeed;
+  bot.isProne = false;
+  bot.isCrouching = false;
+  const blend = Math.min(1, Math.max(0.45, (dt || 0.016) * 14));
+  bot.velX = (bot.velX || 0) + (ex - (bot.velX || 0)) * blend;
+  bot.velZ = (bot.velZ || 0) + (ez - (bot.velZ || 0)) * blend;
+  return true;
+}
+
 export function stepInfantryArmorCooperation(manager, bot, dt, vehicleManager, secRef, player) {
   if (!bot || bot.dead || bot.downed || bot.drivingVehicle || bot.ridingVehicle) return;
 
@@ -3310,6 +3377,11 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
           );
         }
       }
+    }
+
+    // Proactive self-preservation: jump/sprint laterally out of the path of any oncoming tank, truck, or car!
+    if (vehicleManager && applyMovingVehicleAvoidance(bot, vehicleManager, dt)) {
+      actualSpeed = Math.hypot(bot.velX, bot.velZ);
     }
 
     // Apply horizontal movement & safe low-cover vault (continues smoothly down to 0.02 m/s for natural braking inertia!)

@@ -461,41 +461,41 @@ test('Module Integrity #6: import/ref extractors ignore comments and capture mul
     'import {',
     '  AIRCRAFT_FLIGHT_EVENTS,',
     '  syncAircraftFlightFSM',
-    "} from '../core/StateMachines.js?v=187';",
-    "export * from './bots/BotAI.js?v=187';",
-    "export { BotManager } from './bots/BotManager.js?v=187';",
-    "import './side-effect.js?v=187';",
-    "const lazy = () => import('./lazy-chunk.js?v=187');"
+    "} from '../core/StateMachines.js?v=188';",
+    "export * from './bots/BotAI.js?v=188';",
+    "export { BotManager } from './bots/BotManager.js?v=188';",
+    "import './side-effect.js?v=188';",
+    "const lazy = () => import('./lazy-chunk.js?v=188');"
   ].join('\n');
 
   const jsExtracted = extractJsRelativeImports(sampleJs, 'src/sample.js').map((r) => r.specifier);
   assert.deepEqual(jsExtracted, [
     '../../vendor/three.module.js',
-    '../core/StateMachines.js?v=187',
-    './bots/BotAI.js?v=187',
-    './bots/BotManager.js?v=187',
-    './side-effect.js?v=187',
-    './lazy-chunk.js?v=187'
+    '../core/StateMachines.js?v=188',
+    './bots/BotAI.js?v=188',
+    './bots/BotManager.js?v=188',
+    './side-effect.js?v=188',
+    './lazy-chunk.js?v=188'
   ]);
 
   const sampleHtml = [
     '<!-- <script type="module" src="./commented-out.js"></script> -->',
-    '<link rel="stylesheet" href="./style.css?v=187" />',
+    '<link rel="stylesheet" href="./style.css?v=188" />',
     '<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>',
-    '<script type="module" src="./src/main.js?v=187"></script>'
+    '<script type="module" src="./src/main.js?v=188"></script>'
   ].join('\n');
   const htmlExtracted = extractHtmlRelativeRefs(sampleHtml, 'index.html').map((r) => r.specifier);
   assert.deepEqual(htmlExtracted, [
-    './style.css?v=187',
+    './style.css?v=188',
     './vendor/three.module.js',
-    './src/main.js?v=187'
+    './src/main.js?v=188'
   ]);
 
   const sampleCss = [
-    "/* @import './css/old.css?v=187'; */",
-    "@import './css/base.css?v=187';",
-    '@import url("./css/hud.css?v=187");'
+    "/* @import './css/old.css?v=188'; */",
+    "@import './css/base.css?v=188';",
+    '@import url("./css/hud.css?v=188");'
   ].join('\n');
   const cssExtracted = extractCssRelativeRefs(sampleCss, 'style.css').map((r) => r.specifier);
-  assert.deepEqual(cssExtracted, ['./css/base.css?v=187', './css/hud.css?v=187']);
+  assert.deepEqual(cssExtracted, ['./css/base.css?v=188', './css/hud.css?v=188']);
 });

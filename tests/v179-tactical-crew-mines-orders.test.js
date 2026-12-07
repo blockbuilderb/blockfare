@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=187';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=187';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=187';
-import { VehicleManager } from '../src/vehicles.js?v=187';
-import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=187';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=187';
+import { MineSystem } from '../src/world/MineSystem.js?v=188';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=188';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=188';
+import { VehicleManager } from '../src/vehicles.js?v=188';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=188';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=188';
+import { applyMovingVehicleAvoidance } from '../src/bots/BotAI.js?v=188';
 
 let passed = 0;
 let failed = 0;
@@ -299,6 +300,34 @@ test('10. Tank-to-Tank Tow Cable pulls disabled ally, Outside/Buddy Repair fixes
   p.repairNearestFriendlyVehicle(2.5, 10.0, null);
   assert.ok(allyTank.hp > 900, 'allied tank HP should increase during buddy/outside repair');
   assert.equal(allyTank.subsystems.tracks, 'OK', 'broken tracks on allied tank should be repaired');
+});
+
+test('11. Infantry bots proactively sprint laterally out of the path of oncoming tanks/vehicles', () => {
+  const tank = {
+    type: 'tank',
+    team: 'US',
+    dead: false,
+    pos: new THREE.Vector3(0, 0, 0),
+    yaw: 0, // driving toward -Z
+    forwardSpeed: 12.0
+  };
+  const botInPath = {
+    team: 'US',
+    dead: false,
+    downed: false,
+    isProne: true,
+    pos: new THREE.Vector3(0.6, 0, -9.0),
+    velX: 0,
+    velZ: 0
+  };
+  const evaded = applyMovingVehicleAvoidance(botInPath, { vehicles: [tank] }, 0.05);
+  assert.equal(evaded, true, 'bot standing in oncoming tank corridor must trigger avoidance');
+  assert.equal(botInPath.isProne, false, 'bot must stand up from prone to dodge tank');
+  assert.ok(botInPath.velX > 3.0, `bot should sprint laterally (+X) out of tank path (got velX=${botInPath.velX})`);
+
+  const vcSrc = fs.readFileSync(path.resolve('e:/Users/shoe/ATG_Projects/blockfare/src/player/VehicleControl.js'), 'utf8');
+  assert.ok(vcSrc.includes('v._recoilPitchVel = (v._recoilPitchVel || 0) + Math.cos(relTurYaw) * 0.46;'), 'Tank 120mm firing must kick hull suspension recoil spring');
+  assert.ok(vcSrc.includes('b.flinchTimer = Math.max(b.flinchTimer || 0, 0.55);'), 'Nearby infantry must flinch/duck from 120mm muzzle blast');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

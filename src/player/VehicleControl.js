@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=187';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=187';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=187';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=187';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=187';
-import { events } from '../events.js?v=187';
+import { sound } from '../audio.js?v=188';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=188';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=188';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=188';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=188';
+import { events } from '../events.js?v=188';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=187';
+} from '../core/StateMachines.js?v=188';
 
 function markShared(asset) {
   if (asset) {
@@ -3806,6 +3806,24 @@ export const VehicleControlMethods = {
           life: PROJECTILES.TANK_SHELL.life,
           owner: this
         });
+
+        // 120mm / 125mm Cannon Suspension Recoil Rocking + Nearby Infantry Muzzle-Blast Flinch Reaction!
+        const relTurYaw = (v.turretYaw ?? v.yaw ?? 0) - (v.yaw ?? 0);
+        v._recoilPitchVel = (v._recoilPitchVel || 0) + Math.cos(relTurYaw) * 0.46;
+        v._recoilRollVel = (v._recoilRollVel || 0) + Math.sin(relTurYaw) * 0.44;
+        if (this.botManager?.bots) {
+          for (let bi = 0; bi < this.botManager.bots.length; bi++) {
+            const b = this.botManager.bots[bi];
+            if (!b || b.dead || b.downed || b.ridingVehicle || b.drivingVehicle || !b.pos) continue;
+            const bdx = b.pos.x - muzzleOrigin.x;
+            const bdz = b.pos.z - muzzleOrigin.z;
+            if (bdx * bdx + bdz * bdz <= 18 * 18) {
+              b.flinchTimer = Math.max(b.flinchTimer || 0, 0.55);
+              b.suppressionLevel = Math.min(1.0, (b.suppressionLevel || 0) + 0.45);
+              b.isCrouching = true;
+            }
+          }
+        }
       } else if (v.weaponType === 'autocannon') {
         const acLabel =
           v.team === 'RU' ? '30MM 2A72 APDS-T AUTOCANNON' : '25MM M242 BUSHMASTER APDS-T';

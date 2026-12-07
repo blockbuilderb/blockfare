@@ -1,8 +1,8 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=187';
-import { sound } from '../audio.js?v=187';
-import { DISTANCES } from '../config.js?v=187';
-import { events } from '../events.js?v=187';
+import { VOXEL_SIZE } from '../world.js?v=188';
+import { sound } from '../audio.js?v=188';
+import { DISTANCES } from '../config.js?v=188';
+import { events } from '../events.js?v=188';
 
 export const FortificationMethods = {
   getBlueprintName() {
