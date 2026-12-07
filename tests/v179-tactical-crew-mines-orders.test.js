@@ -2,18 +2,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=199';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=199';
-import { PlayerController } from '../src/player/PlayerController.js?v=199';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=199';
-import { VehicleManager } from '../src/vehicles.js?v=199';
-import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=199';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=199';
-import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=199';
-import { createVehicleMesh } from '../src/models/vehicle-model.js?v=199';
-import { getMapDefinition } from '../src/maps/index.js?v=199';
-import { createWeaponViewModel } from '../src/models/weapon-model.js?v=199';
-import { WEAPON_DEFS } from '../src/weapons.js?v=199';
+import { MineSystem } from '../src/world/MineSystem.js?v=200';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=200';
+import { PlayerController } from '../src/player/PlayerController.js?v=200';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=200';
+import { VehicleManager } from '../src/vehicles.js?v=200';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=200';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=200';
+import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=200';
+import { evaluateRescueScoreUtility } from '../src/bots/MedicAI.js?v=200';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=200';
+import { getMapDefinition } from '../src/maps/index.js?v=200';
+import { createWeaponViewModel } from '../src/models/weapon-model.js?v=200';
+import { WEAPON_DEFS } from '../src/weapons.js?v=200';
 
 let passed = 0;
 let failed = 0;
@@ -454,6 +455,40 @@ test('v196 CoD CQB Snappy Arcade Mode activates ONLY on urban_docks (0% mouse in
   assert.ok(minZoomOut < -0.005, `red-dot Z-zoom spring should rebound OUT for vibrating feel (got ${minZoomOut.toFixed(4)})`);
   assert.ok(maxFovPunch > 0.5, `micro FOV punch should pulse outward on shot (got ${maxFovPunch.toFixed(3)})`);
   assert.ok(Math.abs(cqbPlayer._cqbOpticZoom) < 0.01, 'spring should settle cleanly after burst');
+});
+
+test('v200 AI Score-Optimized Revive Utility & Upgraded 3D Weapon Models/Grip Poses', () => {
+  const mockCtx = {
+    world: { mapId: 'frugis_river', mapDef: { isInfantryCqb: false }, flags: [{ x: 0, z: 0, radius: 16, owner: 'NEUTRAL' }] },
+    findImmediateRescueThreat: () => null
+  };
+  const ally = { team: 'US', downed: true, dead: false, pos: new THREE.Vector3(18, 0, 0) };
+
+  // 1) Assault bot actively in a gunfight should prioritize scoring the kill over a 18m revive
+  const busyAssault = {
+    role: 'ASSAULT',
+    team: 'US',
+    pos: new THREE.Vector3(0, 0, 0),
+    combatTarget: { dead: false, downed: false, pos: new THREE.Vector3(20, 0, 10) }
+  };
+  const busyRes = evaluateRescueScoreUtility.call(mockCtx, busyAssault, ally, 18, null);
+  assert.equal(busyRes.shouldRescue, false, 'Assault in active gunfight must not abandon combat for a 18m revive');
+
+  // 2) Dedicated Medic with clear sightline should rescue a nearby downed teammate
+  const safeMedic = { role: 'MEDIC', team: 'US', pos: new THREE.Vector3(5, 0, 0), combatTarget: null };
+  const medRes = evaluateRescueScoreUtility.call(mockCtx, safeMedic, ally, 13, null);
+  assert.equal(medRes.shouldRescue, true, 'Safe nearby Medic should rescue downed comrade');
+
+  // 3) Grip-aware 3D weapon viewmodel: vertical foregrip lowers support hand vs bare C-clamp, & 3D star flash has material
+  const m4Def = WEAPON_DEFS.m4a1 || Object.values(WEAPON_DEFS).find((w) => w.category === 'rifle');
+  const bareMesh = createWeaponViewModel(m4Def, 'US', { optic: 'reddot' });
+  const vgripMesh = createWeaponViewModel(m4Def, 'US', { optic: 'reddot', grip: 'vertical_grip' });
+  const bareL = bareMesh.getObjectByName('leftArmGroup');
+  const vgripL = vgripMesh.getObjectByName('leftArmGroup');
+  assert.ok(bareL && vgripL, 'viewmodels should include leftArmGroup');
+  assert.ok(vgripL.position.y < bareL.position.y - 0.02, 'vertical grip pose should place support hand lower than C-clamp');
+  const flash = bareMesh.getObjectByName('muzzleFlash');
+  assert.ok(flash && flash.material && flash.children.length >= 3, '3D star muzzle flash should be multi-plane group with material');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

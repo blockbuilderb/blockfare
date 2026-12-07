@@ -1,11 +1,11 @@
 import * as THREE from '../../vendor/three.module.js';
-import { BOT } from '../config.js?v=199';
-import { tmpVec3 } from '../utils/VectorPool.js?v=199';
-import { events } from '../events.js?v=199';
+import { BOT } from '../config.js?v=200';
+import { tmpVec3 } from '../utils/VectorPool.js?v=200';
+import { events } from '../events.js?v=200';
 import {
   MEDIC_RESCUE_EVENTS,
   createMedicRescueFSM
-} from '../core/StateMachines.js?v=199';
+} from '../core/StateMachines.js?v=200';
 
 const REVIVE_PARTICLE_COLOR = new THREE.Color(0x2ecc71);
 const SHARED_SMOKE_PUFF_GEO = new THREE.BoxGeometry(1.5, 1.3, 1.5);
@@ -573,6 +573,89 @@ export function findNearestDownedFriendly(pos, team, maxDist = 3.8) {
  * 3. DRAG (Pull wounded soldier behind solid voxel cover)
  * 4. REVIVE (Kneel & bandage to 80 HP)
  *
+/**
+ * Score-Optimizing Utility Evaluator for AI Revives vs. Killing Enemies & Capturing Objectives.
+ * Prevents non-Medics from abandoning active gunfights or flag captures to chase low-value revives,
+ * while keeping dedicated Medics & nearby squadmates responsive when a rescue is actually high-EV!
+ */
+export function evaluateRescueScoreUtility(bot, target, dist, player) {
+  const isMedic = bot.role === 'MEDIC';
+  const isPlayerTarget = target === 'PLAYER';
+  const isCqbMap = Boolean(this.world?.mapDef?.isInfantryCqb || this.world?.mapId === 'urban_docks');
+  const isSniperOrRecon = bot.role === 'SNIPER' || bot.role === 'RECON';
+
+  // 1. Expected score value of completing this revive (scaled by role & travel time)
+  let reviveScore = isPlayerTarget
+    ? isMedic
+      ? 195
+      : 145
+    : isMedic
+    ? 128
+    : 74;
+  reviveScore -= isMedic ? dist * 1.45 : dist * 3.8;
+  if (isSniperOrRecon && !isPlayerTarget) reviveScore -= 45;
+  if (isCqbMap) {
+    reviveScore -= isMedic ? 32 : 110;
+  }
+
+  // 2. Competing expected score from killing enemies or capturing/contesting objectives
+  let competingScore = 0;
+
+  // 2a. Active Gunfight / Kill Opportunity (+100..150 pts)
+  const targetPos = isPlayerTarget ? player?.pos : target?.pos;
+  const hasActiveEnemyTarget = Boolean(
+    bot.combatTarget &&
+      !bot.combatTarget.dead &&
+      !bot.combatTarget.downed &&
+      bot.combatTarget.pos &&
+      bot.pos.distanceToSquared(bot.combatTarget.pos) <= 55 * 55
+  );
+  const underFireNow = Boolean(
+    (bot._underFireTimer || 0) > 0 || (bot.suppressionLevel || 0) > 0.28
+  );
+  const immediateThreat =
+    targetPos && typeof this.findImmediateRescueThreat === 'function'
+      ? this.findImmediateRescueThreat(bot, targetPos, player, isMedic ? 22 : 34, isMedic ? 18 : 28)
+      : null;
+
+  if (hasActiveEnemyTarget || immediateThreat || underFireNow) {
+    if (isMedic) {
+      competingScore += immediateThreat ? 68 : 28;
+    } else {
+      competingScore += 128;
+    }
+  }
+
+  // 2b. Active Objective Capture / Contest (+250 pts)
+  const flags = this.world?.flags;
+  if (Array.isArray(flags)) {
+    for (let fi = 0; fi < flags.length; fi++) {
+      const f = flags[fi];
+      if (!f || f.owner === bot.team) continue;
+      const rad = (f.radius || 16) + 4;
+      const fx = f.x ?? f.pos?.x ?? 0;
+      const fz = f.z ?? f.pos?.z ?? 0;
+      const dBotFlagSq = (bot.pos.x - fx) * (bot.pos.x - fx) + (bot.pos.z - fz) * (bot.pos.z - fz);
+      if (dBotFlagSq <= rad * rad) {
+        // Stay on the objective to finish capping unless the downed ally is right on the flag with us!
+        competingScore += dist <= 11 ? 22 : isMedic ? 62 : 112;
+        break;
+      }
+    }
+  }
+
+  const netScore = reviveScore - competingScore;
+  return {
+    reviveScore,
+    competingScore,
+    netScore,
+    shouldRescue: netScore > 0 && reviveScore > 15
+  };
+}
+
+/**
+ * Updates Medic Rescue state machine for a bot.
+ *
  * Returns `true` if the bot's frame movement/animation was completely handled by the rescue state
  * (`APPROACH`, `DRAG`, or `REVIVE`), or `false` if the bot should proceed to combat/movement AI.
  */
@@ -630,8 +713,9 @@ export function updateMedicRescue(bot, dt, player, onKillFn) {
     bot._rescueScanTimer = 0.35 + Math.random() * 0.25;
     const isMedic = bot.role === 'MEDIC';
     const maxRescueRange = isMedic ? BOT.RESCUE_RANGE_MEDIC : BOT.RESCUE_RANGE_OTHER;
+    const maxRescueRangeSq = maxRescueRange * maxRescueRange;
     let bestTarget = null;
-    let bestDistSq = maxRescueRange * maxRescueRange;
+    let bestNetScore = 0;
 
     if (
       player &&
@@ -644,9 +728,12 @@ export function updateMedicRescue(bot, dt, player, onKillFn) {
       (isMedic || bot.inPlayerSquad)
     ) {
       const dpSq = bot.pos.distanceToSquared(player.pos);
-      if (dpSq < bestDistSq) {
-        bestDistSq = dpSq;
-        bestTarget = 'PLAYER';
+      if (dpSq < maxRescueRangeSq) {
+        const evalRes = evaluateRescueScoreUtility.call(this, bot, 'PLAYER', Math.sqrt(dpSq), player);
+        if (evalRes.shouldRescue && evalRes.netScore > bestNetScore) {
+          bestNetScore = evalRes.netScore;
+          bestTarget = 'PLAYER';
+        }
       }
     }
 
@@ -668,9 +755,12 @@ export function updateMedicRescue(bot, dt, player, onKillFn) {
       }
       if (player && player.reviveTargetBot === ally) continue;
       const dSq = bot.pos.distanceToSquared(ally.pos);
-      if (dSq < bestDistSq) {
-        bestDistSq = dSq;
-        bestTarget = ally;
+      if (dSq < maxRescueRangeSq) {
+        const evalRes = evaluateRescueScoreUtility.call(this, bot, ally, Math.sqrt(dSq), player);
+        if (evalRes.shouldRescue && evalRes.netScore > bestNetScore) {
+          bestNetScore = evalRes.netScore;
+          bestTarget = ally;
+        }
       }
     }
 
@@ -706,6 +796,11 @@ export function updateMedicRescue(bot, dt, player, onKillFn) {
       BOT.RESCUE_THREAT_AMBUSH_CASUALTY
     );
     if (closeAmbush) {
+      if (bot.role !== 'MEDIC') {
+        // Non-Medics abort rescue on close enemy contact to fight and score the kill!
+        this.clearBotRescueLinks(bot);
+        return false;
+      }
       bot.medicRescueFSM.send(MEDIC_RESCUE_EVENTS.AMBUSH_REASSESS);
       bot.assessTimer = 1.15;
       bot.smokePoppedForRescue = true; // Prevent infinite re-assess loop

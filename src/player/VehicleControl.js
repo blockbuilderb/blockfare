@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=199';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=199';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=199';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=199';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=199';
-import { events } from '../events.js?v=199';
+import { sound } from '../audio.js?v=200';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=200';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=200';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=200';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=200';
+import { events } from '../events.js?v=200';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=199';
+} from '../core/StateMachines.js?v=200';
 
 function markShared(asset) {
   if (asset) {

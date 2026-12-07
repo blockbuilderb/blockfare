@@ -10,9 +10,9 @@
 // - Adaptive General MIDI Combat Soundtrack & Orchestral Stingers (MidiSynthEngine)
 // ============================================================================
 
-import { AUDIO_PACK, FLAT_AUDIO_PROFILES } from './audio-pack.js?v=199';
-import { AUDIO } from '../config.js?v=199';
-import { MidiSynthEngine } from './MidiSynthEngine.js?v=199';
+import { AUDIO_PACK, FLAT_AUDIO_PROFILES } from './audio-pack.js?v=200';
+import { AUDIO } from '../config.js?v=200';
+import { MidiSynthEngine } from './MidiSynthEngine.js?v=200';
 
 const AUDIO_STORAGE_KEY = 'bb_audio_settings_v1';
 const SPEED_OF_SOUND = AUDIO.SPEED_OF_SOUND_MPS || 343;
@@ -1375,6 +1375,9 @@ export class SoundManager {
       } catch (_) {
         cleanup();
       }
+      if (distance === 0) {
+        this.playWeaponMechanicalLayer(type || 'rifle', true, catMult);
+      }
       return;
     }
 
@@ -1433,6 +1436,8 @@ export class SoundManager {
 
     if (played) {
       if (distance === 0) {
+        // CoD MW2019-style close-mic mechanical bolt-carrier clack + supersonic muzzle crack + urban slapback!
+        this.playWeaponMechanicalLayer(resolvedKey, false, catMult);
         // Bolt cycling on bolt-action snipers + subtle brass/hull casing bounce on semi/bolt/shotgun!
         if ((type === 'sniper' || resolvedKey === 'sniper_heavy' || resolvedKey === 'amr') && (!wepDef || wepDef.isBoltSniper)) {
           this.playProfile('reload_sniper', 0, 0, 0.32, catMult * 0.85);
@@ -1443,6 +1448,85 @@ export class SoundManager {
       }
     } else {
       this.playFallbackDryShot(0.35, distance);
+    }
+  }
+
+  /**
+   * Close-mic CoD Modern Warfare mechanical weapon firing layers (player's own gun, distance === 0):
+   * 1) Steel bolt-carrier / pistol-slide metallic clack at +12ms (audible even on suppressed guns!)
+   * 2) Crisp frame-0 supersonic muzzle crack transient (unsuppressed)
+   * 3) Subtle 28ms early-reflection slapback for punchy urban/CQB acoustics
+   */
+  playWeaponMechanicalLayer(profileKey = 'rifle', isSilenced = false, catMult = 1.0) {
+    if (!this.ctx || !this.masterBus || catMult <= 0.001) return;
+    const now = this.ctx.currentTime;
+    const isLight = profileKey === 'smg' || profileKey === 'pistol';
+    const isHeavy = profileKey === 'shotgun' || profileKey === 'sniper' || profileKey === 'sniper_heavy' || profileKey === 'amr';
+
+    // 1. Metallic Bolt-Carrier / Slide Clack (+12ms after ignition)
+    try {
+      const boltOsc = this.ctx.createOscillator();
+      const boltFilter = this.ctx.createBiquadFilter();
+      const boltGain = this.ctx.createGain();
+      boltOsc.type = 'triangle';
+      const baseHz = isLight ? 3100 : isHeavy ? 1550 : 2350;
+      const jit = 0.94 + Math.random() * 0.12;
+      boltOsc.frequency.setValueAtTime(baseHz * jit, now + 0.011);
+      boltOsc.frequency.exponentialRampToValueAtTime(baseHz * 0.42 * jit, now + 0.036);
+      boltFilter.type = 'bandpass';
+      boltFilter.frequency.setValueAtTime(baseHz * 0.9, now + 0.011);
+      boltFilter.Q.setValueAtTime(2.6, now + 0.011);
+      const clackVol = Math.max(0.001, (isSilenced ? 0.095 : 0.075) * catMult);
+      boltGain.gain.setValueAtTime(0.0001, now);
+      boltGain.gain.setValueAtTime(clackVol, now + 0.011);
+      boltGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.040);
+      boltOsc.connect(boltFilter);
+      boltFilter.connect(boltGain);
+      boltGain.connect(this.masterBus);
+      this._bindOneShotCleanup(boltOsc, boltGain, false);
+      boltOsc.start(now + 0.010);
+      boltOsc.stop(now + 0.044);
+    } catch (_) {
+      // Ignore audio scheduling edge cases
+    }
+
+    // 2. Frame-0 Crisp Muzzle Air-Snap Crack + 28ms Urban Early-Reflection Slapback (unsuppressed only)
+    if (!isSilenced && this.noiseBuffer) {
+      try {
+        const crackSrc = this.ctx.createBufferSource();
+        crackSrc.buffer = this.noiseBuffer;
+        const crackFilter = this.ctx.createBiquadFilter();
+        crackFilter.type = 'bandpass';
+        crackFilter.frequency.setValueAtTime(isLight ? 3800 : isHeavy ? 2200 : 3000, now);
+        crackFilter.Q.setValueAtTime(1.1, now);
+        const crackGain = this.ctx.createGain();
+        const crackVol = Math.max(0.001, (isHeavy ? 0.16 : isLight ? 0.095 : 0.125) * catMult);
+        crackGain.gain.setValueAtTime(crackVol, now);
+        crackGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.026);
+        crackSrc.connect(crackFilter);
+        crackFilter.connect(crackGain);
+        crackGain.connect(this.masterBus);
+        this._bindOneShotCleanup(crackSrc, crackGain, false);
+        crackSrc.start(now, Math.random() * 0.2, 0.032);
+
+        // Tight 28ms slapback reflection for punchy CQB / courtyard presence
+        const slapSrc = this.ctx.createBufferSource();
+        slapSrc.buffer = this.noiseBuffer;
+        const slapFilter = this.ctx.createBiquadFilter();
+        slapFilter.type = 'lowpass';
+        slapFilter.frequency.setValueAtTime(isHeavy ? 1150 : 1450, now + 0.028);
+        const slapGain = this.ctx.createGain();
+        slapGain.gain.setValueAtTime(0.0001, now);
+        slapGain.gain.setValueAtTime(Math.max(0.001, (isHeavy ? 0.085 : 0.052) * catMult), now + 0.028);
+        slapGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.105);
+        slapSrc.connect(slapFilter);
+        slapFilter.connect(slapGain);
+        slapGain.connect(this.masterBus);
+        this._bindOneShotCleanup(slapSrc, slapGain, false);
+        slapSrc.start(now + 0.028, Math.random() * 0.2, 0.085);
+      } catch (_) {
+        // Ignore audio scheduling edge cases
+      }
     }
   }
 

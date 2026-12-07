@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=199';
+import { sound } from '../audio.js?v=200';
 import {
   DEV_OPTIONS,
   PLAYER,
@@ -9,22 +9,22 @@ import {
   DEPLOYABLES,
   getAllowedRoleIds,
   resolveRoleForEra
-} from '../config.js?v=199';
-import { events } from '../events.js?v=199';
+} from '../config.js?v=200';
+import { events } from '../events.js?v=200';
 import {
   WEAPON_DEFS,
   ATTACHMENT_CATALOG,
   createWeaponViewModel,
   getWeaponHipOffsetX
-} from '../weapons.js?v=199';
-import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=199';
+} from '../weapons.js?v=200';
+import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=200';
 import {
   evaluateMarksmanShot,
   computeBallisticSolution,
   syncActiveMarksmanTitle,
   saveMarksmanProfile,
   loadMarksmanProfile
-} from './MarksmanSystem.js?v=199';
+} from './MarksmanSystem.js?v=200';
 
 function markShared(asset) {
   if (asset) {
@@ -1892,20 +1892,35 @@ export const CombatMethods = {
       0.12
     );
 
-    // CoD MW2019-style Frame-Zero Spring-Mass Gun-Kick, Red-Dot Z-Zoom Vibration & Micro FOV Punch (Blocktown CQB only)
+    // CoD MW2019-style Frame-Zero Spring-Mass Gun-Kick, Per-Weapon Vibration Profile & Micro FOV Punch (ALL maps)
     if (cqbGunFeel) {
       const cat = def.category || '';
-      const caliberKick =
-        cat === 'shotgun' || cat === 'sniper' || cat === 'amr'
-          ? 1.55
-          : cat === 'dmr' || cat === 'lmg'
-          ? 1.22
-          : cat === 'smg' || def.slot === 'secondary'
-          ? 0.82
-          : 1.0;
+      const isHeavySingle = cat === 'shotgun' || cat === 'sniper' || cat === 'amr';
+      const isLmg = cat === 'lmg';
+      const isDmr = cat === 'dmr';
+      const isSmg = cat === 'smg';
+      const isPistol = def.slot === 'secondary';
+      const caliberKick = isHeavySingle
+        ? 1.55
+        : isLmg || isDmr
+        ? 1.24
+        : isSmg || isPistol
+        ? 0.84
+        : 1.0;
       const kScale = caliberKick * Math.max(0.65, recoilScale);
+      // Per-weapon mechanical spring & harmonic frequency signature:
+      // SMGs = 48Hz tight buzz | Pistols = 44Hz slide snap | ARs = 38Hz bolt clack | LMGs = 28Hz rumble | Shotguns/Snipers = 22Hz heavy thump
+      this._cqbVibProfile = isSmg
+        ? { k: 680, c: 23, freqRad: 301.6, decay: 22.0 }
+        : isPistol
+        ? { k: 620, c: 22, freqRad: 276.5, decay: 21.0 }
+        : isLmg
+        ? { k: 410, c: 15, freqRad: 175.9, decay: 14.5 }
+        : isHeavySingle || isDmr
+        ? { k: 360, c: 16, freqRad: 138.2, decay: 13.0 }
+        : { k: 540, c: 19, freqRad: 238.8, decay: 18.5 };
       // 1) Underdamped Z-axis optic zoom impulse (frame snaps closer to eye, then springs back out -> vibrating feel!)
-      this._cqbOpticZoomVel = Math.min(9.5, (this._cqbOpticZoomVel || 0) + 4.9 * kScale);
+      this._cqbOpticZoomVel = Math.min(9.8, (this._cqbOpticZoomVel || 0) + 4.9 * kScale);
       // 2) Micro camera FOV punch (brief outward pulse that recovers in ~60ms)
       this._cqbFovPunchVel = Math.min(48.0, (this._cqbFovPunchVel || 0) + 28.0 * kScale);
       // 3) Alternating bolt-cycle micro-roll spring impulse
@@ -1915,8 +1930,8 @@ export const CombatMethods = {
         -2.8,
         2.8
       );
-      // 4) High-frequency 38 Hz mechanical bolt vibration envelope
-      this._cqbVibAmp = Math.min(1.6, Math.max(this._cqbVibAmp || 0, 0.95 * kScale));
+      // 4) High-frequency mechanical bolt vibration envelope
+      this._cqbVibAmp = Math.min(1.65, Math.max(this._cqbVibAmp || 0, 0.95 * kScale));
     }
     this.boltCycleTimer = 0.09;
     this.triggerPullTimer = 0.085;

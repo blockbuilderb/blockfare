@@ -1,31 +1,31 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=199';
-import { sound } from '../audio.js?v=199';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=199';
+import { VOXEL_SIZE } from '../world.js?v=200';
+import { sound } from '../audio.js?v=200';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=200';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=199';
+} from '../utils/KeyboardShortcuts.js?v=200';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=199';
-import { events, makeEventBridge } from '../events.js?v=199';
-import { GunsmithMethods } from './GunsmithState.js?v=199';
-import { FortificationMethods } from './FortificationBuilder.js?v=199';
-import { CommanderMethods } from './CommanderAbilities.js?v=199';
-import { VehicleControlMethods } from './VehicleControl.js?v=199';
-import { CombatMethods } from './PlayerCombat.js?v=199';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=199';
+} from '../models/weapon-model.js?v=200';
+import { events, makeEventBridge } from '../events.js?v=200';
+import { GunsmithMethods } from './GunsmithState.js?v=200';
+import { FortificationMethods } from './FortificationBuilder.js?v=200';
+import { CommanderMethods } from './CommanderAbilities.js?v=200';
+import { VehicleControlMethods } from './VehicleControl.js?v=200';
+import { CombatMethods } from './PlayerCombat.js?v=200';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=200';
 import {
   loadSavedSoldierAppearance,
   saveSoldierAppearance,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=199';
+} from '../assets/soldier-cosmetics.js?v=200';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -33,7 +33,7 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=199';
+} from '../core/StateMachines.js?v=200';
 
 const _pcUpAxis = new THREE.Vector3(0, 1, 0);
 const _pcAnchorOrigin = new THREE.Vector3();
@@ -2045,9 +2045,10 @@ export class PlayerController {
     let rPos = this._cqbGunRoll || 0;
     let rVel = this._cqbGunRollVel || 0;
 
+    const prof = this._cqbVibProfile || { k: 540, c: 19, freqRad: 238.76, decay: 18.5 };
     for (let i = 0; i < subSteps; i++) {
-      // Underdamped optic zoom spring (k=540, c=19 -> snaps IN quickly and rebounds OUT cleanly!)
-      const zAcc = -540 * zPos - 19 * zVel;
+      // Underdamped optic zoom spring (per-weapon stiffness & damping -> snaps IN quickly and rebounds OUT cleanly!)
+      const zAcc = -prof.k * zPos - prof.c * zVel;
       zVel += zAcc * h;
       zPos = THREE.MathUtils.clamp(zPos + zVel * h, -0.055, 0.21);
 
@@ -2069,9 +2070,9 @@ export class PlayerController {
     this._cqbGunRoll = Math.abs(rPos) < 1e-4 && Math.abs(rVel) < 1e-3 ? 0 : rPos;
     this._cqbGunRollVel = Math.abs(rVel) < 1e-3 ? 0 : rVel;
 
-    // 38 Hz harmonic bolt-cycle vibration phase & exponential decay (~90ms)
-    this._cqbVibPhase = ((this._cqbVibPhase || 0) + clampedDt * 238.76) % (Math.PI * 2);
-    this._cqbVibAmp = Math.max(0, (this._cqbVibAmp || 0) * Math.exp(-clampedDt * 18.5));
+    // Per-weapon harmonic bolt-cycle vibration phase & exponential decay
+    this._cqbVibPhase = ((this._cqbVibPhase || 0) + clampedDt * prof.freqRad) % (Math.PI * 2);
+    this._cqbVibAmp = Math.max(0, (this._cqbVibAmp || 0) * Math.exp(-clampedDt * prof.decay));
     if (this._cqbVibAmp < 0.004) this._cqbVibAmp = 0;
   }
 

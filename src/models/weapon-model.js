@@ -18,7 +18,7 @@
 // ============================================================================
 
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../assets/textures.js?v=199';
+import { TEXTURES } from '../assets/textures.js?v=200';
 
 // Cached shared BLOCKY geometries & flat-shaded materials for 1st-person Operator Arms, Watch & Tactical Gloves
 // Matches 3rd-person blocky voxel-operator limb aesthetic (`soldier-model.js` BoxGeometry limbs, zero round noodle cylinders!)
@@ -2805,18 +2805,30 @@ export function createWeaponViewModel(def, team = 'US', custom = {}) {
 
         const baseBar = new THREE.Mesh(new THREE.BoxGeometry(frameW, wallT, hoodLen), hoodMat);
         baseBar.position.set(0, -frameH / 2, holoZ);
-        const topBar = new THREE.Mesh(new THREE.BoxGeometry(frameW, wallT, hoodLen), hoodMat);
+        const topBar = new THREE.Mesh(new THREE.BoxGeometry(frameW, wallT * 0.9, hoodLen), hoodMat);
         topBar.position.set(0, frameH / 2, holoZ);
-        const leftW = new THREE.Mesh(new THREE.BoxGeometry(wallT, frameH, hoodLen), hoodMat);
+        const leftW = new THREE.Mesh(new THREE.BoxGeometry(wallT * 0.9, frameH, hoodLen), hoodMat);
         leftW.position.set(-frameW / 2, 0, holoZ);
-        const rightW = new THREE.Mesh(new THREE.BoxGeometry(wallT, frameH, hoodLen), hoodMat);
+        const rightW = new THREE.Mesh(new THREE.BoxGeometry(wallT * 0.9, frameH, hoodLen), hoodMat);
         rightW.position.set(frameW / 2, 0, holoZ);
+        // Side windage/brightness adjustment turret & EOTech outer protective hood bevels
+        const holoKnob = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.0055, 0.0055, 0.008, 10),
+          darkSteelMat
+        );
+        holoKnob.rotation.z = Math.PI / 2;
+        holoKnob.position.set(frameW / 2 + 0.004, -0.004, holoZ + 0.01);
+        const holoBattBox = new THREE.Mesh(
+          new THREE.BoxGeometry(frameW * 0.72, 0.014, 0.032),
+          darkSteelMat
+        );
+        holoBattBox.position.set(0, -frameH / 2 - 0.004, holoZ - hoodLen * 0.45);
         const lens = new THREE.Mesh(
           new THREE.BoxGeometry(frameW - wallT * 2, frameH - wallT * 2, 0.002),
           glassMat
         );
         lens.position.z = holoZ;
-        sightGroup.add(baseBar, topBar, leftW, rightW, lens);
+        sightGroup.add(baseBar, topBar, leftW, rightW, holoKnob, holoBattBox, lens);
 
         if (activeOptic === 'holo3x') {
           // Open-ended cylindrical G33 3x Flip-to-Side Magnifier behind EOTech hood (never blocks bore!)
@@ -2998,29 +3010,59 @@ export function createWeaponViewModel(def, team = 'US', custom = {}) {
           ringBaseRear,
           ringBaseFront
         );
-      } else {
-        // Aimpoint Micro T-2 (`reddot`) / Kobra EKP-8-18 (`kobra`) — wide clear aperture!
-        const depth = isPistol ? 0.048 : 0.072;
+      } else if (activeOptic === 'kobra') {
+        // Kobra EKP-8-18 open-top Russian reflex sight with thin curved shroud
+        const depth = isPistol ? 0.044 : 0.064;
         const frameW = isPistol ? 0.044 : 0.052;
-        const frameH = isPistol ? 0.044 : 0.052;
-        const wallT = 0.005;
-
-        const baseBar = new THREE.Mesh(new THREE.BoxGeometry(frameW, wallT, depth), bodyMat);
+        const frameH = isPistol ? 0.042 : 0.048;
+        const wallT = 0.0042;
+        const baseBar = new THREE.Mesh(new THREE.BoxGeometry(frameW, wallT * 1.4, depth), bodyMat);
         baseBar.position.y = -frameH / 2;
-        const leftWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, frameH, depth), bodyMat);
+        const leftWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, frameH, depth * 0.85), bodyMat);
         leftWall.position.x = -frameW / 2;
-        const rightWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, frameH, depth), bodyMat);
+        const rightWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, frameH, depth * 0.85), bodyMat);
         rightWall.position.x = frameW / 2;
         const lens = new THREE.Mesh(
           new THREE.BoxGeometry(frameW - wallT * 2, frameH - wallT * 2, 0.002),
           glassMat
         );
         sightGroup.add(baseBar, leftWall, rightWall, lens);
-        if (activeOptic !== 'kobra') {
-          const topBar = new THREE.Mesh(new THREE.BoxGeometry(frameW, wallT, depth), bodyMat);
-          topBar.position.y = frameH / 2;
-          sightGroup.add(topBar);
-        }
+      } else {
+        // Authentic Tubular Aimpoint Micro T-2 (`reddot`) — cylindrical open-ended housing + brightness dial!
+        const tubeLen = isPistol ? 0.046 : 0.068;
+        const tubeRad = isPistol ? 0.020 : 0.0245;
+        const outerTube = new THREE.Mesh(
+          new THREE.CylinderGeometry(tubeRad, tubeRad * 0.96, tubeLen, 18, 1, true),
+          hollowSteelMat
+        );
+        outerTube.rotation.x = Math.PI / 2;
+        const rearRim = new THREE.Mesh(
+          new THREE.TorusGeometry(tubeRad * 0.96, 0.0026, 8, 18),
+          bodyMat
+        );
+        rearRim.position.z = tubeLen * 0.5;
+        const frontRim = new THREE.Mesh(
+          new THREE.TorusGeometry(tubeRad, 0.0028, 8, 18),
+          bodyMat
+        );
+        frontRim.position.z = -tubeLen * 0.5;
+        // Side brightness rheostat dial + top elevation turret cap
+        const rheostat = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.0075, 0.0075, 0.011, 10),
+          darkSteelMat
+        );
+        rheostat.rotation.z = Math.PI / 2;
+        rheostat.position.set(tubeRad + 0.004, 0.003, 0.004);
+        const topTurret = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.0055, 0.0055, 0.007, 10),
+          darkSteelMat
+        );
+        topTurret.position.set(0, tubeRad + 0.0025, 0.002);
+        const lens = new THREE.Mesh(
+          new THREE.CircleGeometry(tubeRad * 0.9, 18),
+          glassMat
+        );
+        sightGroup.add(outerTube, rearRim, frontRim, rheostat, topTurret, lens);
       }
 
       // 45° Canted Micro Red-Dot Housing on the right 45° offset rail when `def.hasCantedSight` is active!
@@ -3047,14 +3089,35 @@ export function createWeaponViewModel(def, team = 'US', custom = {}) {
     }
 
     if (isPistol) {
-      leftArm.position.set(-0.022, -0.096, -0.195);
-      leftArm.rotation.set(0.14, 0.20, 0);
-      rightArm.position.set(0.010, -0.092, -0.180);
-      rightArm.rotation.set(0.14, -0.10, 0);
+      // Authentic Thumbs-Forward Two-Handed Pistol Grip (support hand wraps tightly around firing hand)
+      leftArm.position.set(-0.016, -0.090, -0.190);
+      leftArm.rotation.set(0.16, 0.24, 0.06);
+      rightArm.position.set(0.009, -0.088, -0.174);
+      rightArm.rotation.set(0.14, -0.09, 0);
     } else {
-      leftArm.position.set(-0.022, -0.062, -0.22 - length * 0.35);
-      leftArm.rotation.set(0.16, 0.26, -0.06);
-      rightArm.position.set(0.008, -0.088, -0.16);
+      const gripZ = -0.22 - length * 0.42;
+      if (gripId === 'vertical_grip' || gripId === 'bipod_grip') {
+        // Vertical Foregrip hold: support hand drops cleanly onto the vertical shaft
+        leftArm.position.set(-0.014, -0.086, gripZ + 0.018);
+        leftArm.rotation.set(0.08, 0.22, -0.14);
+      } else if (gripId === 'rk1_b25u') {
+        // Zenitco RK-1 45° Canted Foregrip hold: support wrist tilts naturally onto the canted shaft
+        leftArm.position.set(-0.044, -0.072, gripZ + 0.014);
+        leftArm.rotation.set(0.12, 0.32, -0.44);
+      } else if (gripId === 'ubgl_40mm') {
+        // Underbarrel 40mm Grenade Launcher cup grip
+        leftArm.position.set(-0.018, -0.078, gripZ + 0.012);
+        leftArm.rotation.set(0.14, 0.24, -0.04);
+      } else if (wId === 'p90') {
+        // Compact P90 thumbhole forward grip
+        leftArm.position.set(-0.020, -0.070, -0.27);
+        leftArm.rotation.set(0.15, 0.28, -0.08);
+      } else {
+        // Modern Warfare C-Clamp Tactical Handguard Grip: higher, tighter forward support hand
+        leftArm.position.set(-0.024, -0.046, -0.22 - length * 0.43);
+        leftArm.rotation.set(0.14, 0.28, 0.16);
+      }
+      rightArm.position.set(0.008, -0.086, -0.158);
       rightArm.rotation.set(0.10, -0.05, 0);
     }
     leftArm.userData.basePos = leftArm.position.clone();
@@ -3063,13 +3126,27 @@ export function createWeaponViewModel(def, team = 'US', custom = {}) {
     rightArm.userData.baseRot = rightArm.rotation.clone();
     group.add(leftArm, rightArm);
 
+    // Multi-Plane 3D Crossed Star Muzzle Flash + White-Hot Core (replaces boxy yellow cube!)
     const flashMat = new THREE.MeshBasicMaterial({
-      color: 0xffcc33,
+      color: 0xffd24c,
       transparent: true,
       opacity: 0,
-      depthWrite: false
+      depthWrite: false,
+      side: THREE.DoubleSide
     });
-    const flash = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.088, 0.088), flashMat);
+    const flash = new THREE.Group();
+    flash.material = flashMat; // preserve `.material.opacity` API expected by PlayerController/PlayerCombat!
+    const flashLen = isPistol ? 0.12 : isSniper ? 0.24 : 0.17;
+    const flashRad = isPistol ? 0.055 : isSniper ? 0.115 : 0.082;
+    const fPlaneA = new THREE.Mesh(new THREE.PlaneGeometry(flashRad * 2, flashLen), flashMat);
+    fPlaneA.rotation.x = Math.PI / 2;
+    fPlaneA.position.z = -flashLen * 0.42;
+    const fPlaneB = fPlaneA.clone();
+    fPlaneB.rotation.z = Math.PI / 2;
+    const fPlaneC = new THREE.Mesh(new THREE.PlaneGeometry(flashRad * 1.65, flashRad * 1.65), flashMat);
+    fPlaneC.rotation.z = Math.PI / 4;
+    const fCore = new THREE.Mesh(new THREE.OctahedronGeometry(flashRad * 0.36, 0), flashMat);
+    flash.add(fPlaneA, fPlaneB, fPlaneC, fCore);
     const extraMuzzleLen =
       muzzleId === 'qdc_suppressor'
         ? 0.22
