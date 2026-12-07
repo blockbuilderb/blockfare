@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { events } from '../events.js?v=194';
+import { events } from '../events.js?v=195';
 
 function markShared(asset) {
   if (asset) {

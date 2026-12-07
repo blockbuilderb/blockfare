@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../textures.js?v=194';
-import { TERRAIN } from '../config.js?v=194';
-import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=194';
+import { TEXTURES } from '../textures.js?v=195';
+import { TERRAIN } from '../config.js?v=195';
+import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=195';
 
 const VOXEL_SIZE = 1.25;
 
@@ -557,6 +557,30 @@ export const TerrainGenerator = {
       if (b.hp <= 0) {
         b.destroyed = true;
         if (b.centerMesh) b.centerMesh.visible = false;
+        if (Array.isArray(b.centerPiers)) {
+          for (let pi = 0; pi < b.centerPiers.length; pi++) {
+            if (b.centerPiers[pi]) b.centerPiers[pi].visible = false;
+          }
+        }
+        if (Array.isArray(b.gapBarriers)) {
+          for (let bi = 0; bi < b.gapBarriers.length; bi++) {
+            if (b.gapBarriers[bi]) b.gapBarriers[bi].visible = true;
+          }
+        }
+        // Clear center-span parapet voxels (|x| < 16m) so no floating concrete/sandbag blocks hang over the river gap
+        if (
+          typeof this.destroyVoxel === 'function' &&
+          this.voxels &&
+          Number.isFinite(b.parapetGzMin) &&
+          Number.isFinite(b.parapetGzMax)
+        ) {
+          for (let gx = -13; gx <= 13; gx++) {
+            for (let gy = 1; gy <= 2; gy++) {
+              this.destroyVoxel(gx, gy, b.parapetGzMin, false);
+              this.destroyVoxel(gx, gy, b.parapetGzMax, false);
+            }
+          }
+        }
         if (typeof this.spawnDebris === 'function') {
           this.spawnDebris(new THREE.Vector3(0, 1.8, b.z), new THREE.Color(0x7f8c8d), 16);
           this.spawnDebris(new THREE.Vector3(0, 0.2, b.z), new THREE.Color(0x74b9ff), 10);
@@ -590,6 +614,16 @@ export const TerrainGenerator = {
         if (b.destroyed && b.hp >= b.maxHp * 0.5) {
           b.destroyed = false;
           if (b.centerMesh) b.centerMesh.visible = true;
+          if (Array.isArray(b.centerPiers)) {
+            for (let pi = 0; pi < b.centerPiers.length; pi++) {
+              if (b.centerPiers[pi]) b.centerPiers[pi].visible = true;
+            }
+          }
+          if (Array.isArray(b.gapBarriers)) {
+            for (let bi = 0; bi < b.gapBarriers.length; bi++) {
+              if (b.gapBarriers[bi]) b.gapBarriers[bi].visible = false;
+            }
+          }
         }
         if (b.centerMat) {
           b.centerMat.color.setHex(b.hp / b.maxHp < 0.5 ? 0x6b5b54 : 0xffffff);
@@ -1774,29 +1808,53 @@ export const TerrainGenerator = {
       this.scene.add(centerSpan);
       if (this._ownedWorldObjects) this._ownedWorldObjects.push(centerSpan);
 
-      this.riverBridges.push({
-        id: bz < 0 ? 'SOUTH' : bz > 0 ? 'NORTH' : 'CENTRAL',
-        name: bz < 0 ? 'South River Bridge' : bz > 0 ? 'North River Bridge' : 'Central Plaza Bridge',
-        z: bz,
-        halfW: isCentral ? 18.0 : 9.0,
-        hp: isCentral ? 2400 : 1800,
-        maxHp: isCentral ? 2400 : 1800,
-        destroyed: false,
-        centerMesh: centerSpan,
-        centerMat
-      });
-
+      const centerPiers = [];
       for (const px of [-26, -13, 0, 13, 26]) {
         const pier = new THREE.Mesh(bz === 0 ? plazaPierGeo : pierGeo, bridgeDeckMat);
         pier.position.set(px, -1.65, bz);
         this.scene.add(pier);
         if (this._ownedWorldObjects) this._ownedWorldObjects.push(pier);
+        if (Math.abs(px) < 16) centerPiers.push(pier);
+      }
+
+      // Broken-edge concrete rubble warning lips at x = ±15.6m (visible ONLY when center span is destroyed)
+      const gapBarriers = [];
+      const barrierGeo = new THREE.BoxGeometry(1.1, 0.72, isCentral ? 35.5 : 16.5);
+      const barrierMat = new THREE.MeshStandardMaterial({
+        map: TEXTURES.darkConcrete,
+        color: 0x565c62,
+        roughness: 0.94
+      });
+      for (const bx of [-15.55, 15.55]) {
+        const bar = new THREE.Mesh(barrierGeo, barrierMat);
+        bar.position.set(bx, 1.56, bz);
+        bar.visible = false;
+        bar.castShadow = true;
+        bar.receiveShadow = true;
+        this.scene.add(bar);
+        if (this._ownedWorldObjects) this._ownedWorldObjects.push(bar);
+        gapBarriers.push(bar);
       }
 
       // Destructible side bridge parapets along North & South edges (West & East ends stay 100% open for vehicles & troops!)
       const halfSpanZ = bz === 0 ? 17.4 : 7.4;
       const gzMin = Math.round((bz - halfSpanZ) / VOXEL_SIZE);
       const gzMax = Math.round((bz + halfSpanZ) / VOXEL_SIZE);
+      this.riverBridges.push({
+        id: bz < 0 ? 'SOUTH' : bz > 0 ? 'NORTH' : 'CENTRAL',
+        name: bz < 0 ? 'South River Bridge' : bz > 0 ? 'North River Bridge' : 'Central Plaza Bridge',
+        z: bz,
+        halfW: isCentral ? 18.0 : 9.0,
+        hp: isCentral ? 3800 : 2000,
+        maxHp: isCentral ? 3800 : 2000,
+        destroyed: false,
+        centerMesh: centerSpan,
+        centerMat,
+        centerPiers,
+        gapBarriers,
+        parapetGzMin: gzMin,
+        parapetGzMax: gzMax
+      });
       for (let gx = -34; gx <= 34; gx++) {
         this.addVoxel(gx, 1, gzMin, 'darkConcrete');
         this.addVoxel(gx, 1, gzMax, 'darkConcrete');

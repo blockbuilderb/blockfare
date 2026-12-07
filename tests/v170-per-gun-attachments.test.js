@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { GunsmithMethods } from '../src/player/GunsmithState.js?v=194';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=194';
-import { ATTACHMENT_CATALOG, WEAPON_DEFS } from '../src/weapons.js?v=194';
-import { buildWeaponSvg } from '../src/assets/gunsmith-svg.js?v=194';
-import { createWeaponViewModel } from '../src/models/weapon-model.js?v=194';
+import { GunsmithMethods } from '../src/player/GunsmithState.js?v=195';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=195';
+import { ATTACHMENT_CATALOG, WEAPON_DEFS } from '../src/weapons.js?v=195';
+import { buildWeaponSvg } from '../src/assets/gunsmith-svg.js?v=195';
+import { createWeaponViewModel } from '../src/models/weapon-model.js?v=195';
 
 let passed = 0;
 let failed = 0;

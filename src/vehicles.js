@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=194';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=194';
+import { sound } from './audio.js?v=195';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=195';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=194';
+} from './assets/vehicle-defs.js?v=195';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=194';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=194';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=194';
-import { events, makeEventBridge } from './events.js?v=194';
+} from './models/vehicle-model.js?v=195';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=195';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=195';
+import { events, makeEventBridge } from './events.js?v=195';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=194';
+} from './core/StateMachines.js?v=195';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -4223,7 +4223,7 @@ export class VehicleManager {
         if (this.world?.spawnDebris) {
           this.world.spawnDebris(
             tmpVec3(vehicle.pos.x + hFwdX * 2.2, (vehicle.pos.y || 0) + 1.45, vehicle.pos.z + hFwdZ * 2.2),
-            COLOR_SPARK_ORANGE,
+            COLOR_ERA_SPARK,
             8
           );
         }
@@ -6622,16 +6622,20 @@ export class VehicleManager {
           }
         }
 
-        // Smart 3-Bridge River Crossing: approach the nearest bridge entrance cleanly before crossing!
+        // Smart 3-Bridge River Crossing: approach the nearest INTACT bridge entrance cleanly before crossing!
         let targetX = wp.x;
         let targetZ = wp.z;
+        const isAmphibious = v.type === 'apc';
         const riverCxHere = this.world?.getRiverCenterX ? this.world.getRiverCenterX(v.pos.z) : 0;
         const riverCxGoal = this.world?.getRiverCenterX ? this.world.getRiverCenterX(targetZ) : 0;
         const sideHere = v.pos.x - riverCxHere;
         const sideGoal = targetX - riverCxGoal;
-        if (sideHere * sideGoal < 0 && Math.abs(sideHere) > 12) {
+        if (!isAmphibious && Math.abs(targetX) <= 24 && this.world?.isBridgeDestroyedAtZ?.(targetZ)) {
+          // Goal sits directly over a blown bridge gap (e.g. Obj C Central Plaza Bridge): hold overwatch on our side's intact abutment!
+          const nearSign = Math.sign(sideHere) || (v.team === 'US' ? -1 : 1);
+          targetX = nearSign * 28;
+        } else if (sideHere * sideGoal < 0 && Math.abs(sideHere) > 12) {
           const bridgeZs = [-400, 0, 400];
-          const isAmphibious = v.type === 'apc';
           let bestBridgeZ = 0;
           let bestBridgeCost = Infinity;
           for (let bi = 0; bi < bridgeZs.length; bi++) {
@@ -7374,6 +7378,9 @@ export class VehicleManager {
         // =====================================================================
         const evaluateHullCandidate = (candX, candZ, allowCrush = true) => {
           const candGroundY = this.world.getGroundHeightAt(candX, candZ);
+          if (this.isGroundStepBlockedByBridgeOrCliff(v, candX, candZ, v.pos.y)) {
+            return { blocked: true, climbY: 0 };
+          }
           if (v.type === 'warhorse') {
             let maxClimb = 0;
             for (let hi = 0; hi < 2; hi++) {
@@ -7424,6 +7431,9 @@ export class VehicleManager {
             const checkX = candX + fwdX * longOff + rightX * latOff;
             const checkZ = candZ + fwdZ * longOff + rightZ * latOff;
             if (this.world.isInsideStaticStructure && this.world.isInsideStaticStructure(checkX, checkZ, 0.35)) {
+              return { blocked: true, climbY: 0 };
+            }
+            if (this.isGroundStepBlockedByBridgeOrCliff(v, checkX, checkZ, v.pos.y)) {
               return { blocked: true, climbY: 0 };
             }
             const ptGroundY = this.world.getGroundHeightAt(checkX, checkZ);
@@ -7567,7 +7577,19 @@ export class VehicleManager {
               v._suspCompression = 0;
             }
           } else {
-            v.pos.y = targetSurfaceY;
+            if (v.pos.y - targetSurfaceY > 0.45) {
+              // Smooth gravity fall (e.g. if a bridge span collapses underneath a vehicle) instead of 1-frame teleport!
+              const safeDt = Math.max(0.004, Math.min(0.05, dt));
+              v._vertVel = (v._vertVel || 0) - 18.0 * safeDt;
+              v.pos.y = Math.max(targetSurfaceY, v.pos.y + v._vertVel * safeDt);
+              if (v.pos.y <= targetSurfaceY + 0.01) {
+                v.pos.y = targetSurfaceY;
+                v._vertVel = 0;
+              }
+            } else {
+              v.pos.y = targetSurfaceY;
+              v._vertVel = 0;
+            }
           }
         } else {
           const prevSpd = v.forwardSpeed || 0;
@@ -7629,6 +7651,17 @@ export class VehicleManager {
             : 4.0;
         if (Math.abs(v.forwardSpeed) >= minRoadkillSpeed && (botManager || player)) {
           this.checkVehicleRoadkills(v, player, botManager);
+        }
+      } else if (!v.isEmplacement && this.world?.getGroundHeightAt) {
+        const idleTargetY = this.world.getGroundHeightAt(v.pos.x, v.pos.z) + (v.climbOffsetY || 0);
+        if (v.pos.y - idleTargetY > 0.25) {
+          const safeDt = Math.max(0.004, Math.min(0.05, dt));
+          v._vertVel = (v._vertVel || 0) - 18.0 * safeDt;
+          v.pos.y = Math.max(idleTargetY, v.pos.y + v._vertVel * safeDt);
+          if (v.pos.y <= idleTargetY + 0.01) {
+            v.pos.y = idleTargetY;
+            v._vertVel = 0;
+          }
         }
       }
 
@@ -10180,11 +10213,53 @@ export class VehicleManager {
       const safeNext = this.world?.pushOutOfBuildingFootprint
         ? this.world.pushOutOfBuildingFootprint(nextX, nextZ, (v.hullHalfWidth || 1.75) + 0.4)
         : { x: nextX, z: nextZ };
-      v.pos.x = safeNext.x;
-      v.pos.z = safeNext.z;
-      v.pos.y = this.world ? this.world.getGroundHeightAt(v.pos.x, v.pos.z) : v.pos.y;
+      if (!this.isGroundStepBlockedByBridgeOrCliff(v, safeNext.x, safeNext.z, v.pos.y)) {
+        v.pos.x = safeNext.x;
+        v.pos.z = safeNext.z;
+        v.pos.y = this.world ? this.world.getGroundHeightAt(v.pos.x, v.pos.z) : v.pos.y;
+      } else {
+        v.forwardSpeed = 0;
+      }
       v.mesh.position.copy(v.pos);
       v.mesh.rotation.set(v.pitch || 0, v.yaw || 0, v.roll || 0, 'YXZ');
     }
+  }
+
+  /**
+   * Prevents ground vehicles from teleporting across destroyed river bridge spans or climbing
+   * sheer vertical cliffs (e.g. jumping +5m straight out of the river back onto a broken bridge deck).
+   */
+  isGroundStepBlockedByBridgeOrCliff(v, candX, candZ, curY = v?.pos?.y ?? 0) {
+    if (!this.world || typeof this.world.getGroundHeightAt !== 'function') return false;
+    const candGroundY = this.world.getGroundHeightAt(candX, candZ);
+    // 1. Sheer vertical climb guard: NO ground vehicle (even amphibious APC) can teleport +1.85m straight up a concrete abutment!
+    if (candGroundY - curY > 1.85) {
+      return true;
+    }
+    const isAmphibious = v?.type === 'apc';
+    if (!isAmphibious) {
+      // 2. Destroyed bridge gap edge barrier: non-amphibious vehicles on a bridge abutment stop at the broken span lip (|x| < 16.5)
+      if (
+        Math.abs(candX) < 16.5 &&
+        typeof this.world.isBridgeDestroyedAtZ === 'function' &&
+        this.world.isBridgeDestroyedAtZ(candZ)
+      ) {
+        if (curY >= -0.25 || Math.abs(v?.pos?.x ?? 0) >= 15.8) {
+          return true;
+        }
+      }
+      // 3. Bridge drop-off guard: prevent non-amphibious vehicles on a bridge deck from clipping sideways straight into deep river water
+      if (
+        curY >= 0.4 &&
+        typeof this.world.isOnBridgeDeck === 'function' &&
+        this.world.isOnBridgeDeck(v?.pos?.x ?? candX, v?.pos?.z ?? candZ) &&
+        typeof this.world.isRiverWaterAt === 'function' &&
+        this.world.isRiverWaterAt(candX, candZ) &&
+        curY - candGroundY > 2.2
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 }

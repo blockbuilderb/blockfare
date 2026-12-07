@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { SoundManager } from '../src/audio/SoundManager.js?v=194';
-import { HudRenderer } from '../src/ui/HudRenderer.js?v=194';
-import { TerrainGenerator } from '../src/world/TerrainGenerator.js?v=194';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=194';
-import { VehicleManager } from '../src/vehicles.js?v=194';
+import { SoundManager } from '../src/audio/SoundManager.js?v=195';
+import { HudRenderer } from '../src/ui/HudRenderer.js?v=195';
+import { TerrainGenerator } from '../src/world/TerrainGenerator.js?v=195';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=195';
+import { VehicleManager } from '../src/vehicles.js?v=195';
 
 let passed = 0;
 let failed = 0;
@@ -99,7 +99,16 @@ test('HudRenderer.pushSquadRadio() throttles duplicate category callouts to prev
 test('Destructible & Rebuildable River Bridges blow center 32m span on heavy explosives and rebuild via repairBridgeNear()', () => {
   const centerMesh = { visible: true };
   const centerMat = { color: new THREE.Color(0xffffff) };
+  const centerPiers = [{ visible: true }, { visible: true }, { visible: true }];
+  const gapBarriers = [{ visible: false }, { visible: false }];
+  const clearedVoxels = [];
   const mockWorld = Object.create(TerrainGenerator);
+  mockWorld.voxels = new Map();
+  mockWorld.destroyVoxel = (gx, gy, gz) => {
+    clearedVoxels.push(`${gx},${gy},${gz}`);
+    return true;
+  };
+  mockWorld.getTerrainHeight = (x) => (Math.abs(x) < 22 ? -3.75 : 1.25);
   mockWorld.riverBridges = [
     {
       id: 'CENTRAL',
@@ -110,7 +119,11 @@ test('Destructible & Rebuildable River Bridges blow center 32m span on heavy exp
       maxHp: 1000,
       destroyed: false,
       centerMesh,
-      centerMat
+      centerMat,
+      centerPiers,
+      gapBarriers,
+      parapetGzMin: -14,
+      parapetGzMax: 14
     }
   ];
 
@@ -122,21 +135,47 @@ test('Destructible & Rebuildable River Bridges blow center 32m span on heavy exp
   assert.equal(mockWorld.damageBridgeAt(0, 0, 2, 45), false);
   assert.equal(mockWorld.riverBridges[0].hp, 1000);
 
-  // Heavy bomb blows center span
+  // Heavy bomb blows center span -> hides center piers, reveals broken-edge barriers, clears floating parapets
   assert.equal(mockWorld.damageBridgeAt(0, 0, 12, 1200), true);
   assert.equal(mockWorld.riverBridges[0].destroyed, true);
   assert.equal(centerMesh.visible, false);
+  assert.equal(centerPiers.every((p) => p.visible === false), true, 'center piers should hide when span collapses');
+  assert.equal(gapBarriers.every((b) => b.visible === true), true, 'broken-edge warning barriers should appear');
+  assert.ok(clearedVoxels.length >= 100, 'floating center-span parapet voxels should be cleared');
   assert.equal(mockWorld.isBridgeDestroyedAtZ(0), true);
   assert.equal(mockWorld.isOnBridgeDeck(0, 0), false, 'blown 32m center gap is no longer drivable');
   assert.equal(mockWorld.isOnBridgeDeck(-30, 0), true, 'west abutment remains walkable for Engineers');
   assert.equal(mockWorld.isOnBridgeDeck(30, 0), true, 'east abutment remains walkable for Engineers');
+
+  // Tank physics guard: cannot drive off blown bridge into river OR teleport +5m from river back onto abutment
+  const vm = Object.create(VehicleManager.prototype);
+  vm.world = mockWorld;
+  const tankOnWestAbut = { type: 'tank', pos: new THREE.Vector3(-17, 1.25, 0) };
+  assert.equal(
+    vm.isGroundStepBlockedByBridgeOrCliff(tankOnWestAbut, -15.0, 0, 1.25),
+    true,
+    'tank on west abutment must stop at blown bridge gap instead of plunging into river'
+  );
+  const tankInRiver = { type: 'tank', pos: new THREE.Vector3(14, -3.75, 0) };
+  assert.equal(
+    vm.isGroundStepBlockedByBridgeOrCliff(tankInRiver, 17.0, 0, -3.75),
+    true,
+    'tank in river must NOT teleport +5m straight back up onto east bridge abutment'
+  );
 
   // Engineer repairs from west abutment -> rebuilds center span!
   const res = mockWorld.repairBridgeNear(new THREE.Vector3(-24, 1.25, 0), 650);
   assert.ok(res && res.rebuilt, 'repairBridgeNear should rebuild blown bridge span');
   assert.equal(mockWorld.riverBridges[0].destroyed, false);
   assert.equal(centerMesh.visible, true);
+  assert.equal(centerPiers.every((p) => p.visible === true), true, 'center piers should reappear when rebuilt');
+  assert.equal(gapBarriers.every((b) => b.visible === false), true, 'broken-edge barriers should hide when rebuilt');
   assert.equal(mockWorld.isOnBridgeDeck(0, 0), true, 'rebuilt bridge span is drivable again');
+  assert.equal(
+    vm.isGroundStepBlockedByBridgeOrCliff(tankOnWestAbut, -15.0, 0, 1.25),
+    false,
+    'tank can drive smoothly across rebuilt bridge span'
+  );
 });
 
 test('120mm M829A4 APFSDS-T tank cannon destroys a 1600 HP MBT in 3-5 frontal hits / 2 rear hits', () => {
