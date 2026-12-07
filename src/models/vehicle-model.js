@@ -10,18 +10,18 @@ import {
   buildHumveeModel,
   buildApcModel,
   buildSpaagModel
-} from './armor-models.js?v=195';
+} from './armor-models.js?v=196';
 import {
   buildCasAircraftWingAndTail,
   buildBomberAircraftWingAndTail,
   buildEmplacementModel,
   buildDinoMountModel
-} from './air-emplacement-models.js?v=195';
+} from './air-emplacement-models.js?v=196';
 import {
   buildHelicopterModel,
   buildTroopTruckModel,
   syncVehicleOccupantMeshes
-} from './heli-truck-models.js?v=195';
+} from './heli-truck-models.js?v=196';
 
 export { syncVehicleOccupantMeshes };
 

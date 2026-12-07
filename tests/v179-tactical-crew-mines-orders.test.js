@@ -2,17 +2,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=195';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=195';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=195';
-import { VehicleManager } from '../src/vehicles.js?v=195';
-import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=195';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=195';
-import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=195';
-import { createVehicleMesh } from '../src/models/vehicle-model.js?v=195';
-import { getMapDefinition } from '../src/maps/index.js?v=195';
-import { createWeaponViewModel } from '../src/models/weapon-model.js?v=195';
-import { WEAPON_DEFS } from '../src/weapons.js?v=195';
+import { MineSystem } from '../src/world/MineSystem.js?v=196';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=196';
+import { PlayerController } from '../src/player/PlayerController.js?v=196';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=196';
+import { VehicleManager } from '../src/vehicles.js?v=196';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=196';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=196';
+import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=196';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=196';
+import { getMapDefinition } from '../src/maps/index.js?v=196';
+import { createWeaponViewModel } from '../src/models/weapon-model.js?v=196';
+import { WEAPON_DEFS } from '../src/weapons.js?v=196';
 
 let passed = 0;
 let failed = 0;
@@ -391,6 +392,48 @@ test('12. Optional AI Tactical Training: distinct threat drills for Tanks, Aircr
   assert.equal(docksMap.flags.length, 1, 'Blocktown CQB should have 1 center point instead of 5 spread-out FOBs');
   assert.equal(docksMap.maxBotsPerTeam, 18, 'Blocktown CQB should cap bots to 18v18 for tight arena gunfights');
   assert.ok(docksMap.buildings.length >= 4 && docksMap.shippingContainers.length >= 6, 'Blocktown CQB must have opposing 2-story houses and center buses');
+});
+
+test('v196 CoD CQB Snappy Arcade Mode activates ONLY on urban_docks (0% mouse inertia + 1.5s respawn)', () => {
+  const cqbPlayer = Object.create(PlayerController.prototype);
+  cqbPlayer.world = { mapId: 'urban_docks', mapDef: { id: 'urban_docks', isInfantryCqb: true } };
+  cqbPlayer.camera = { fov: 88 };
+  cqbPlayer.dead = false;
+  cqbPlayer.yaw = 0;
+  cqbPlayer.pitch = 0;
+  cqbPlayer.swayX = 0;
+  cqbPlayer.swayY = 0;
+  cqbPlayer.respawnDelay = 10;
+  cqbPlayer.clearDeathCamVisuals = () => {};
+  cqbPlayer.resetDeathCamFov = () => {};
+
+  assert.equal(cqbPlayer.isCqbArcadeMode(), true, 'urban_docks enables CoD CQB arcade feel');
+  cqbPlayer.applyLookDelta(40, 10, false, false);
+  assert.equal(cqbPlayer._pendingLookYaw, 0, 'CQB arcade mode uses 0% mouse look inertia (raw 1:1 flick)');
+  assert.equal(cqbPlayer._pendingLookPitch, 0, 'CQB arcade mode uses 0% pitch look inertia');
+  assert.ok(cqbPlayer.yaw < 0, 'yaw applies immediately on raw flick');
+
+  cqbPlayer.finalizeDeath();
+  assert.equal(cqbPlayer.respawnTimer, 1.5, 'CQB arcade mode uses fast 1.5s Nuketown respawn');
+
+  // Verify large Conquest map keeps tactical milsim feel untouched!
+  const conqPlayer = Object.create(PlayerController.prototype);
+  conqPlayer.world = { mapId: 'frugis_river', mapDef: { id: 'frugis_river', isInfantryCqb: false } };
+  conqPlayer.camera = { fov: 75 };
+  conqPlayer.dead = false;
+  conqPlayer.yaw = 0;
+  conqPlayer.pitch = 0;
+  conqPlayer.swayX = 0;
+  conqPlayer.swayY = 0;
+  conqPlayer.respawnDelay = 10;
+  conqPlayer.clearDeathCamVisuals = () => {};
+  conqPlayer.resetDeathCamFov = () => {};
+
+  assert.equal(conqPlayer.isCqbArcadeMode(), false, 'Conquest map stays in tactical milsim mode');
+  conqPlayer.applyLookDelta(40, 10, false, false);
+  assert.notEqual(conqPlayer._pendingLookYaw, 0, 'Conquest map preserves smooth mouse inertia');
+  conqPlayer.finalizeDeath();
+  assert.equal(conqPlayer.respawnTimer, 10, 'Conquest map preserves 10s tactical respawn');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

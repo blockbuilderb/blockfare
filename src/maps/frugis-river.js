@@ -3,7 +3,7 @@
 // All 5 Forward Operating Bases (A-E) start NEUTRAL (0%) for fair Conquest starts.
 // ============================================================================
 
-import { TERRAIN } from '../config.js?v=195';
+import { TERRAIN } from '../config.js?v=196';
 
 export const FRUGIS_RIVER_MAP = {
   "id": "frugis_river",

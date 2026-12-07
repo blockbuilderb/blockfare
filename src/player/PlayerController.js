@@ -1,31 +1,31 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=195';
-import { sound } from '../audio.js?v=195';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=195';
+import { VOXEL_SIZE } from '../world.js?v=196';
+import { sound } from '../audio.js?v=196';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=196';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=195';
+} from '../utils/KeyboardShortcuts.js?v=196';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=195';
-import { events, makeEventBridge } from '../events.js?v=195';
-import { GunsmithMethods } from './GunsmithState.js?v=195';
-import { FortificationMethods } from './FortificationBuilder.js?v=195';
-import { CommanderMethods } from './CommanderAbilities.js?v=195';
-import { VehicleControlMethods } from './VehicleControl.js?v=195';
-import { CombatMethods } from './PlayerCombat.js?v=195';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=195';
+} from '../models/weapon-model.js?v=196';
+import { events, makeEventBridge } from '../events.js?v=196';
+import { GunsmithMethods } from './GunsmithState.js?v=196';
+import { FortificationMethods } from './FortificationBuilder.js?v=196';
+import { CommanderMethods } from './CommanderAbilities.js?v=196';
+import { VehicleControlMethods } from './VehicleControl.js?v=196';
+import { CombatMethods } from './PlayerCombat.js?v=196';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=196';
 import {
   loadSavedSoldierAppearance,
   saveSoldierAppearance,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=195';
+} from '../assets/soldier-cosmetics.js?v=196';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -33,7 +33,7 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=195';
+} from '../core/StateMachines.js?v=196';
 
 const _pcUpAxis = new THREE.Vector3(0, 1, 0);
 const _pcAnchorOrigin = new THREE.Vector3();
@@ -1708,8 +1708,29 @@ export class PlayerController {
             this.thirdPersonVehicle = !this.thirdPersonVehicle;
           }
         } else if (!this.activeVehicle) {
-          this.crouching = !this.crouching;
-          if (this.crouching) this.prone = false;
+          const curHSpd = Math.hypot(this.vel?.x || 0, this.vel?.z || 0);
+          if (
+            this.isCqbArcadeMode() &&
+            !e.repeat &&
+            !this.crouching &&
+            !this.prone &&
+            this.isGrounded &&
+            curHSpd >= 6.4 &&
+            (this._cqbSlideCooldown || 0) <= 0
+          ) {
+            // CoD Tactical Slide: burst low around corners with directional momentum!
+            this.crouching = true;
+            this.prone = false;
+            this._cqbSlideTimer = 0.56;
+            this._cqbSlideCooldown = 0.72;
+            this._cqbSlideDirX = this.vel.x / curHSpd;
+            this._cqbSlideDirZ = this.vel.z / curHSpd;
+            this._cqbSlideTiltDir = this.keys['KeyA'] ? -1 : 1;
+          } else {
+            this.crouching = !this.crouching;
+            if (this.crouching) this.prone = false;
+            if (!this.crouching) this._cqbSlideTimer = 0;
+          }
         }
       }
     });
@@ -2001,6 +2022,14 @@ export class PlayerController {
   }
 
   /**
+   * Returns true ONLY on the Blocktown CQB Nuketown Arena (`urban_docks` / `mapDef.isInfantryCqb`),
+   * enabling snappy Call of Duty arcade gunplay & movement while keeping large Conquest maps tactical.
+   */
+  isCqbArcadeMode() {
+    return Boolean(this.world?.mapDef?.isInfantryCqb || this.world?.mapId === 'urban_docks');
+  }
+
+  /**
    * Unified optical-FOV-scaled camera look delta used by BOTH desktop Pointer Lock mouse
    * and PUBG/CoD Mobile Dual-Thumb Free-Look & Fire+Drag-Aim touch gestures!
    */
@@ -2011,7 +2040,11 @@ export class PlayerController {
     }
     if (!Number.isFinite(rawDx) || !Number.isFinite(rawDy)) return;
 
-    const baseSens = this.isAds ? PLAYER.SENSITIVITY_ADS : PLAYER.SENSITIVITY_HIP;
+    const av = this.activeVehicle;
+    const cqbArcade = !av && this.isCqbArcadeMode();
+    const baseSens = this.isAds
+      ? PLAYER.SENSITIVITY_ADS * (cqbArcade ? 1.28 : 1.0)
+      : PLAYER.SENSITIVITY_HIP;
     const curFov = this.camera?.fov || 75;
     const opticZoomScale =
       curFov < 65
@@ -2024,7 +2057,6 @@ export class PlayerController {
     const sens = baseSens * opticZoomScale;
     const dx = rawDx * sens;
     const dy = rawDy * sens;
-    const av = this.activeVehicle;
     const inDecoupledAirLook = Boolean(
       av &&
         av.isAircraft &&
@@ -2059,7 +2091,11 @@ export class PlayerController {
       const inertiaShare = isTouch
         ? curFov < 20
           ? 0.45
+          : cqbArcade
+          ? 0.0
           : 0.18
+        : cqbArcade && curFov >= 20
+        ? 0.0
         : !av && curFov < 16
         ? 0.78
         : !av && curFov < 42
@@ -2098,7 +2134,7 @@ export class PlayerController {
         ? PLAYER.SWAY_SCALE_CROUCH || 0.58
         : swayLedge
         ? 0.68
-        : 1.0) * highMagStandingPenalty;
+        : 1.0) * highMagStandingPenalty * (cqbArcade ? 0.38 : 1.0);
     const swayLim = PLAYER.SWAY_LIMIT * stanceSwayMult;
     this.swayX = THREE.MathUtils.clamp(this.swayX - dx * PLAYER.SWAY_MULT * stanceSwayMult, -swayLim, swayLim);
     this.swayY = THREE.MathUtils.clamp(this.swayY + dy * PLAYER.SWAY_MULT * stanceSwayMult, -swayLim, swayLim);
@@ -2383,7 +2419,8 @@ export class PlayerController {
         (this.scopeSwayYaw || 0) +
         (this.lastShakeYaw || 0),
       (this.downed ? PLAYER.EYE_HEIGHT_DOWNED : -this.leanAmount * PLAYER.LEAN_TILT) +
-        (this.recoilScopeRoll || 0),
+        (this.recoilScopeRoll || 0) +
+        (this._cqbSlideRoll || 0),
       'YXZ'
     );
     this.camera.quaternion.setFromEuler(_pcCamEuler);
@@ -2486,6 +2523,22 @@ export class PlayerController {
       if (this.medicHealTimer <= 0) {
         this.beingHealedByMedic = null;
       }
+    }
+
+    // CoD CQB Arcade Auto-Health Regen (Blocktown CQB only: fast regen 3.2s after last hit, no bleeding/fractures)
+    if (this.isCqbArcadeMode() && !this.dead && !this.downed) {
+      this.bleeding = false;
+      this.armFractured = false;
+      this.legFractured = false;
+      this._cqbSlideCooldown = Math.max(0, (this._cqbSlideCooldown || 0) - dt);
+      if ((this._cqbRegenDelay || 0) > 0) {
+        this._cqbRegenDelay = Math.max(0, this._cqbRegenDelay - dt);
+      } else if (this.hp < this.maxHp) {
+        this.hp = Math.min(this.maxHp, this.hp + 38.0 * dt);
+      }
+    } else {
+      this._cqbSlideTimer = 0;
+      this._cqbSlideRoll = 0;
     }
 
     // Squad Cohesion Buff (Member within 38m of SL or Squad Objective), Recon UAV Stealth Mask & Passive Rig/Medic Regen
@@ -3066,8 +3119,9 @@ export class PlayerController {
       !isDraggingBody &&
       (this.keys['KeyW'] || isMoving) &&
       !this.isFiring;
+    const cqbArcade = this.isCqbArcadeMode();
     const classSpdMult = this.classMoveSpeedMult || (CLASS_TRAITS[this.role]?.moveSpeedMult ?? 1.0);
-    const fractureMoveMult = this.legFractured ? 0.65 : 1.0;
+    const fractureMoveMult = !cqbArcade && this.legFractured ? 0.65 : 1.0;
     const rawBaseSpeed = this.parachuting
       ? 12.5
       : isDraggingBody
@@ -3075,11 +3129,19 @@ export class PlayerController {
       : this.prone
       ? 2.4
       : this.crouching
-      ? 4.3
+      ? cqbArcade
+        ? 5.0
+        : 4.3
       : sprinting
-      ? 9.8
+      ? cqbArcade
+        ? 11.2
+        : 9.8
       : this.isAds
-      ? 4.6
+      ? cqbArcade
+        ? 5.8
+        : 4.6
+      : cqbArcade
+      ? 7.8
       : 7.0;
     const baseSpeed = this.parachuting
       ? rawBaseSpeed
@@ -3092,7 +3154,14 @@ export class PlayerController {
     const canJumpPress = this.bhopEnabled ? Boolean(this.keys['Space']) : Boolean(this.keys['Space'] && !this._spaceJumpConsumed);
 
     if (!modalOpenNow && canJumpPress && (this.isGrounded || overlappingNow)) {
-      if (this.prone || this.crouching) {
+      const wasSliding = cqbArcade && (this._cqbSlideTimer || 0) > 0;
+      if (wasSliding) {
+        // CoD Slide-Cancel: pressing [Space] mid-slide instantly snaps upright into a jump/strafe!
+        this._cqbSlideTimer = 0;
+        this.crouching = false;
+        this.prone = false;
+      }
+      if ((this.prone || this.crouching) && !wasSliding) {
         this.prone = false;
         this.crouching = false;
         this.keys['Space'] = false;
@@ -3140,6 +3209,47 @@ export class PlayerController {
     if (this.parachuting) {
       this.vel.x = THREE.MathUtils.lerp(this.vel.x, moveDir.x * baseSpeed, Math.min(1, dt * 3.5));
       this.vel.z = THREE.MathUtils.lerp(this.vel.z, moveDir.z * baseSpeed, Math.min(1, dt * 3.5));
+    } else if (cqbArcade && !this.bhopEnabled) {
+      // Call of Duty CQB Snappy Movement (Blocktown CQB only):
+      // Instant A/D counter-strafe, zero sluggish stride spool, snappy airborne corner peeks, & [C] Tactical Slide!
+      if ((this._cqbSlideTimer || 0) > 0 && this.isGrounded && this.crouching) {
+        const slideDecay = this.isAds ? dt * 1.9 : dt;
+        this._cqbSlideTimer = Math.max(0, this._cqbSlideTimer - slideDecay);
+        const slideFrac = THREE.MathUtils.clamp(this._cqbSlideTimer / 0.56, 0, 1);
+        const slideSpd = 6.8 + 6.8 * slideFrac;
+        this.vel.x = (this._cqbSlideDirX || 0) * slideSpd;
+        this.vel.z = (this._cqbSlideDirZ || 0) * slideSpd;
+        this._cqbSlideRoll = THREE.MathUtils.lerp(
+          this._cqbSlideRoll || 0,
+          (this._cqbSlideTiltDir || 1) * 0.058 * slideFrac,
+          Math.min(1, dt * 18)
+        );
+        if (this._cqbSlideTimer <= 0) {
+          this.crouching = false;
+        }
+      } else {
+        this._cqbSlideTimer = 0;
+        this._cqbSlideRoll = THREE.MathUtils.lerp(this._cqbSlideRoll || 0, 0, Math.min(1, dt * 16));
+        if (this.isGrounded) {
+          const targetVx = isMoving ? moveDir.x * baseSpeed : 0;
+          const targetVz = isMoving ? moveDir.z * baseSpeed : 0;
+          const dvx = targetVx - this.vel.x;
+          const dvz = targetVz - this.vel.z;
+          const dvLen = Math.hypot(dvx, dvz);
+          const maxStep = (isMoving ? 68.0 : 85.0) * dt;
+          if (dvLen <= maxStep) {
+            this.vel.x = targetVx;
+            this.vel.z = targetVz;
+          } else {
+            this.vel.x += (dvx / dvLen) * maxStep;
+            this.vel.z += (dvz / dvLen) * maxStep;
+          }
+          this._strideSpool = isMoving ? 1.0 : 0.0;
+        } else {
+          this.vel.x = THREE.MathUtils.lerp(this.vel.x, moveDir.x * baseSpeed, Math.min(1, dt * 7.5));
+          this.vel.z = THREE.MathUtils.lerp(this.vel.z, moveDir.z * baseSpeed, Math.min(1, dt * 7.5));
+        }
+      }
     } else if (!this.bhopEnabled) {
       // Tactical Ground & Air Movement with Physical Human Mass & Stride Momentum:
       // Starting from a standstill builds momentum smoothly through walk -> jog -> sprint,
@@ -3584,14 +3694,27 @@ export class PlayerController {
     }
 
     // ADS FOV & First-Person ViewModel Animation (Call of Duty snappy ADS + 45° Canted Sight + Hold-Breath!)
+    const cqbAdsArcade = this.isCqbArcadeMode();
     const targetAds = this.isAds && !this.reloading && !this.slowReloading ? 1 : 0;
-    const adsSpeed = cur?.def?.adsSpeed || 18.5;
+    const adsSpeed = (cur?.def?.adsSpeed || 18.5) * (cqbAdsArcade ? 1.55 : 1.0);
     this.adsAmount += (targetAds - this.adsAmount) * Math.min(1, dt * adsSpeed);
 
-    let activeAdsFov = 75;
+    const baseHipFovTarget = cqbAdsArcade
+      ? sprinting || (this._cqbSlideTimer || 0) > 0
+        ? 94
+        : 88
+      : 75;
+    this._smoothedHipFov = THREE.MathUtils.lerp(
+      this._smoothedHipFov || baseHipFovTarget,
+      baseHipFovTarget,
+      Math.min(1, dt * 12)
+    );
+    const hipFov = cqbAdsArcade ? this._smoothedHipFov : 75;
+
+    let activeAdsFov = hipFov;
     if (cur && cur.def) {
       if (this.useCantedSight && cur.def.hasCantedSight) {
-        activeAdsFov = 50;
+        activeAdsFov = cqbAdsArcade ? 62 : 50;
       } else if (Array.isArray(cur.def.zoomFovs) && cur.def.zoomFovs.length > 0) {
         const zIdx = Math.max(0, Math.min(this.opticZoomIndex || 0, cur.def.zoomFovs.length - 1));
         activeAdsFov = cur.def.zoomFovs[zIdx] || cur.def.adsFov || 55;
@@ -3599,7 +3722,7 @@ export class PlayerController {
         activeAdsFov = cur.def.adsFov || 55;
       }
     }
-    const targetFov = cur ? THREE.MathUtils.lerp(75, activeAdsFov, this.adsAmount) : 75;
+    const targetFov = cur ? THREE.MathUtils.lerp(hipFov, activeAdsFov, this.adsAmount) : hipFov;
     if (Math.abs(this.camera.fov - targetFov) > 0.0002) {
       this.camera.fov = targetFov;
       this.camera.updateProjectionMatrix();

@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=195';
+import { sound } from '../audio.js?v=196';
 import {
   DEV_OPTIONS,
   PLAYER,
@@ -9,22 +9,22 @@ import {
   DEPLOYABLES,
   getAllowedRoleIds,
   resolveRoleForEra
-} from '../config.js?v=195';
-import { events } from '../events.js?v=195';
+} from '../config.js?v=196';
+import { events } from '../events.js?v=196';
 import {
   WEAPON_DEFS,
   ATTACHMENT_CATALOG,
   createWeaponViewModel,
   getWeaponHipOffsetX
-} from '../weapons.js?v=195';
-import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=195';
+} from '../weapons.js?v=196';
+import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=196';
 import {
   evaluateMarksmanShot,
   computeBallisticSolution,
   syncActiveMarksmanTitle,
   saveMarksmanProfile,
   loadMarksmanProfile
-} from './MarksmanSystem.js?v=195';
+} from './MarksmanSystem.js?v=196';
 
 function markShared(asset) {
   if (asset) {
@@ -1312,7 +1312,10 @@ export const CombatMethods = {
       cur.mesh.position.set(getWeaponHipOffsetX(cur.def), -0.34, -0.26);
       this.viewModelGroup.add(cur.mesh);
     }
-    this.weaponDrawDuration = cur?.def?.slot === 'secondary' ? 0.19 : 0.26;
+    const cqbFastSwap = Boolean(this.isCqbArcadeMode?.());
+    this.weaponDrawDuration = cur?.def?.slot === 'secondary'
+      ? (cqbFastSwap ? 0.11 : 0.19)
+      : (cqbFastSwap ? 0.16 : 0.26);
     this.weaponDrawTimer = this.weaponDrawDuration;
     this.sprintAnimBlend = 0;
     if (cur && cur.def && cur.def.type === 'melee_sword') {
@@ -5013,15 +5016,19 @@ export const CombatMethods = {
         0,
         Math.round(this.limbHealth[hitZone] - amount * limbMult)
       );
-      if ((hitZone === 'leftArm' || hitZone === 'rightArm') && this.limbHealth[hitZone] <= 30) {
-        this.armFractured = true;
-      } else if ((hitZone === 'leftLeg' || hitZone === 'rightLeg') && this.limbHealth[hitZone] <= 30) {
-        this.legFractured = true;
+      if (!this.isCqbArcadeMode?.()) {
+        if ((hitZone === 'leftArm' || hitZone === 'rightArm') && this.limbHealth[hitZone] <= 30) {
+          this.armFractured = true;
+        } else if ((hitZone === 'leftLeg' || hitZone === 'rightLeg') && this.limbHealth[hitZone] <= 30) {
+          this.legFractured = true;
+        }
       }
     }
 
+    const cqbArcadeDamage = Boolean(this.isCqbArcadeMode?.());
+    this._cqbRegenDelay = 3.2;
     this.hp -= amount;
-    if (amount >= PLAYER.BLEED_CHANCE_THRESHOLD && Math.random() < PLAYER.BLEED_CHANCE) {
+    if (!cqbArcadeDamage && amount >= PLAYER.BLEED_CHANCE_THRESHOLD && Math.random() < PLAYER.BLEED_CHANCE) {
       this.bleeding = true;
     }
 
@@ -5109,20 +5116,28 @@ export const CombatMethods = {
         hitZone
       });
 
-      // Enter Downed State (2.6s un-revivable blast aftermath if Beyond Rescue, else 120s Medic window)
-      this.downed = true;
-      this.downedTimer = this.beyondRescue ? 2.6 : PLAYER.DOWNED_TIMER;
-      this.giveUpProgress = 0;
-      this.downedKiller = attackerName;
-      this.downedWeapon = weaponName;
-      this.viewModelGroup.visible = false;
-      this._deathCamBlend = 0;
-      this._deathCamAge = 0;
-      this.deathCamMode = 'ZOOM';
-      if (this.deathCamEnabled && this.lastDeathReport?.hasKillerOrigin) {
-        this.syncDeathCamVisuals(true);
+      if (this.isCqbArcadeMode?.()) {
+        // CoD Nuketown Arcade CQB: skip 120s downed wait — go straight to fast 1.5s respawn!
+        this.downedKiller = attackerName;
+        this.downedWeapon = weaponName;
+        this.viewModelGroup.visible = false;
+        this.finalizeDeath();
       } else {
-        this.clearDeathCamVisuals();
+        // Enter Downed State (2.6s un-revivable blast aftermath if Beyond Rescue, else 120s Medic window)
+        this.downed = true;
+        this.downedTimer = this.beyondRescue ? 2.6 : PLAYER.DOWNED_TIMER;
+        this.giveUpProgress = 0;
+        this.downedKiller = attackerName;
+        this.downedWeapon = weaponName;
+        this.viewModelGroup.visible = false;
+        this._deathCamBlend = 0;
+        this._deathCamAge = 0;
+        this.deathCamMode = 'ZOOM';
+        if (this.deathCamEnabled && this.lastDeathReport?.hasKillerOrigin) {
+          this.syncDeathCamVisuals(true);
+        } else {
+          this.clearDeathCamVisuals();
+        }
       }
     }
   },
@@ -5621,7 +5636,7 @@ export const CombatMethods = {
     this.multiKillCount = 0;
     this.multiKillTimer = 0;
     this.suppressionLevel = 0;
-    this.respawnTimer = this.respawnDelay; // Start respawn countdown
+    this.respawnTimer = this.isCqbArcadeMode?.() ? 1.5 : this.respawnDelay; // Start respawn countdown
     if (this.deathCamEnabled && this.lastDeathReport?.hasKillerOrigin) {
       this.deathCamPostMax = 4.2;
       this.deathCamPostTimer = 4.2;

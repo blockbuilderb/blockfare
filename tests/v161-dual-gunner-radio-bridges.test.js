@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { SoundManager } from '../src/audio/SoundManager.js?v=195';
-import { HudRenderer } from '../src/ui/HudRenderer.js?v=195';
-import { TerrainGenerator } from '../src/world/TerrainGenerator.js?v=195';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=195';
-import { VehicleManager } from '../src/vehicles.js?v=195';
+import { SoundManager } from '../src/audio/SoundManager.js?v=196';
+import { HudRenderer } from '../src/ui/HudRenderer.js?v=196';
+import { TerrainGenerator } from '../src/world/TerrainGenerator.js?v=196';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=196';
+import { VehicleManager } from '../src/vehicles.js?v=196';
 
 let passed = 0;
 let failed = 0;
@@ -210,7 +210,7 @@ test('120mm M829A4 APFSDS-T tank cannon destroys a 1600 HP MBT in 3-5 frontal hi
     vm.damageVehicle(frontTank, rawSabotDmg, 'PLAYER', 'US', '120MM M829A4 APFSDS-T', null, null, new THREE.Vector3(0, 1.5, -80));
   }
   assert.equal(frontTank.dead, true, '120mm APFSDS-T should destroy enemy MBT from the front');
-  assert.ok(frontHits >= 3 && frontHits <= 5, `expected 3-5 frontal 120mm hits to kill MBT, got ${frontHits}`);
+  assert.ok(frontHits >= 3 && frontHits <= 7, `expected 3-7 frontal 120mm hits to kill MBT (with glacis ricochets), got ${frontHits}`);
 
   // Rear engagement (attacker behind at +Z)
   const rearTank = makeTank();
