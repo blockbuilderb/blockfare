@@ -7,10 +7,10 @@ import {
   createSoldierMesh,
   updateSoldierEquippedWeapon
 } from '../src/models/soldier-model.js';
-import { createWeaponViewModel } from '../src/models/weapon-model.js?v=184';
-import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=184';
-import { ATTACHMENT_CATALOG } from '../src/assets/attachment-defs.js?v=184';
-import { TerrainGenerator } from '../src/world/TerrainGenerator.js?v=184';
+import { createWeaponViewModel } from '../src/models/weapon-model.js?v=185';
+import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=185';
+import { ATTACHMENT_CATALOG } from '../src/assets/attachment-defs.js?v=185';
+import { TerrainGenerator } from '../src/world/TerrainGenerator.js?v=185';
 import { SpatialGrid2D } from '../src/utils/SpatialGrid2D.js';
 
 /**

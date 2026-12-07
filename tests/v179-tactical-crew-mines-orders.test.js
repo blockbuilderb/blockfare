@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=184';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=184';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=184';
-import { VehicleManager } from '../src/vehicles.js?v=184';
-import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=184';
+import { MineSystem } from '../src/world/MineSystem.js?v=185';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=185';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=185';
+import { VehicleManager } from '../src/vehicles.js?v=185';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=185';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=185';
 
 let passed = 0;
 let failed = 0;
@@ -248,6 +249,56 @@ test('9. CoD-style Fallen Soldier Weapon Swap + Warzone Auto/Spare Armor Plate P
   assert.equal(swappedTo, 'sv98');
   assert.equal(pack.items[0].weaponId, 'm4a1', 'previous gun must be left on the ground for swap-back');
   assert.equal(pack.items[0].looted, false);
+});
+
+test('10. Tank-to-Tank Tow Cable pulls disabled ally, Outside/Buddy Repair fixes allied tracks, and Heli drops use parachutes', () => {
+  const vehSrc = fs.readFileSync(
+    path.resolve('e:/Users/shoe/ATG_Projects/blockfare/src/vehicles.js'),
+    'utf8'
+  );
+  assert.ok(vehSrc.includes('pax.parachuting = true;'), 'AI heli drops must parachute visibly from heli altitude');
+  assert.ok(vehSrc.includes('if (heliAgl <= 42 && (nearOwnBase || nearFriendlyFob))'), 'AI heli must only pick up troops near base/friendly FOB at low altitude');
+
+  const p = Object.create(VehicleControlMethods);
+  p.team = 'US';
+  p.role = 'armor';
+  p.pos = new THREE.Vector3(0, 0, 0);
+  p.world = { getGroundHeightAt: () => 0, spawnDebris: () => {} };
+  p.scene = { add: () => {} };
+  p.onAwardXp = () => {};
+  p.addCash = () => {};
+
+  const myTank = { type: 'tank', name: 'M1A2', team: 'US', dead: false, hp: 1600, maxHp: 1600, pos: new THREE.Vector3(0, 0, 0), forwardSpeed: 10 };
+  const allyTank = {
+    type: 'tank',
+    name: 'M1A2 ALLY',
+    team: 'US',
+    dead: false,
+    hp: 900,
+    maxHp: 1600,
+    pos: new THREE.Vector3(0, 0, 14),
+    yaw: 0,
+    subsystems: { tracks: 'BROKEN', engine: 'OK', turret: 'OK', mainGun: 'OK', optics: 'OK' }
+  };
+  p.activeVehicle = myTank;
+  p.vehicleManager = { vehicles: [myTank, allyTank] };
+
+  // Attach tow cable & pull disabled allied tank closer
+  assert.equal(p.toggleVehicleTowCable(), true, 'should hook tow cable to disabled ally within 20m');
+  assert.equal(myTank._towedVehicle, allyTank);
+  const beforeZ = allyTank.pos.z;
+  p.updateVehicleTowCable(myTank, 0.5);
+  assert.ok(allyTank.pos.z < beforeZ - 2.0, `towed tank should be pulled toward towing tank (was ${beforeZ}, now ${allyTank.pos.z})`);
+
+  // Detach tow cable cleanly
+  assert.equal(p.toggleVehicleTowCable(), false);
+  assert.equal(myTank._towedVehicle, null);
+
+  // Outside / buddy repair restores hull HP and fixes broken tracks on allied tank
+  p.pos.set(0, 0, 12);
+  p.repairNearestFriendlyVehicle(2.5, 10.0, null);
+  assert.ok(allyTank.hp > 900, 'allied tank HP should increase during buddy/outside repair');
+  assert.equal(allyTank.subsystems.tracks, 'OK', 'broken tracks on allied tank should be repaired');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

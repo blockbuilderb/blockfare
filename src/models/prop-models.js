@@ -6,7 +6,7 @@
 // ============================================================================
 
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../assets/textures.js?v=184';
+import { TEXTURES } from '../assets/textures.js?v=185';
 
 let propShared = null;
 

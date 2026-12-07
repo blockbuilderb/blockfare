@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=184';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=184';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=184';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=184';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=184';
-import { events } from '../events.js?v=184';
+import { sound } from '../audio.js?v=185';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=185';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=185';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=185';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=185';
+import { events } from '../events.js?v=185';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=184';
+} from '../core/StateMachines.js?v=185';
 
 function markShared(asset) {
   if (asset) {
@@ -286,6 +286,227 @@ export const VehicleControlMethods = {
    * - If carrying AI soldiers (`v.aiPassengers.length > 0`), immediately deploys all troops into combat around the vehicle!
    * - If empty on a troop-capable vehicle, boards nearby friendly AI soldiers within 38m so the player can ferry them to the front!
    */
+  /**
+   * Finds and repairs the nearest damaged friendly ground vehicle within `maxDist` meters
+   * (works BOTH from outside on foot with [R]/[T] AND from inside an allied tank/APC holding [R]!).
+   */
+  repairNearestFriendlyVehicle(dt, maxDist = 8.5, excludeVeh = null) {
+    const vehicles = this.vehicleManager?.vehicles;
+    if (!Array.isArray(vehicles) || !this.pos) return null;
+    const isTankCrewOrEng = this.role === 'armor' || this.role === 'engineer';
+    let bestVeh = null;
+    let bestDistSq = maxDist * maxDist;
+
+    for (let i = 0; i < vehicles.length; i++) {
+      const cand = vehicles[i];
+      if (!cand || cand === excludeVeh || cand.dead || cand.isAircraft || cand.isEmplacement) continue;
+      if (cand.team !== this.team || !cand.pos) continue;
+      const sub = cand.subsystems;
+      const hasBroken = Boolean(
+        sub &&
+          ((sub.tracks && sub.tracks !== 'OK') ||
+            (sub.engine && sub.engine !== 'OK') ||
+            (sub.turret && sub.turret !== 'OK') ||
+            (sub.mainGun && sub.mainGun !== 'OK') ||
+            (sub.optics && sub.optics !== 'OK'))
+      );
+      if (!hasBroken && cand.hp >= cand.maxHp * 0.995) continue;
+      const dx = cand.pos.x - this.pos.x;
+      const dz = cand.pos.z - this.pos.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        bestVeh = cand;
+      }
+    }
+    if (!bestVeh) return null;
+
+    const hpPerSec = isTankCrewOrEng ? 72 : 34;
+    const repairTimePerPart = isTankCrewOrEng ? 2.2 : 4.4;
+    bestVeh.hp = Math.min(bestVeh.maxHp, (bestVeh.hp || 0) + hpPerSec * dt);
+
+    let targetKey = null;
+    let targetLabel = 'HULL ARMOR';
+    const sub = bestVeh.subsystems;
+    if (sub) {
+      if (sub.tracks && sub.tracks !== 'OK') {
+        targetKey = 'tracks';
+        targetLabel = 'TRACKS';
+      } else if (sub.engine && sub.engine !== 'OK') {
+        targetKey = 'engine';
+        targetLabel = 'ENGINE';
+      } else if (sub.turret && sub.turret !== 'OK') {
+        targetKey = 'turret';
+        targetLabel = 'TURRET RING';
+      } else if (sub.mainGun && sub.mainGun !== 'OK') {
+        targetKey = 'mainGun';
+        targetLabel = 'MAIN GUN';
+      } else if (sub.optics && sub.optics !== 'OK') {
+        targetKey = 'optics';
+        targetLabel = 'OPTICS';
+      }
+    }
+
+    bestVeh._repairSparkTimer = (bestVeh._repairSparkTimer || 0) - dt;
+    if (bestVeh._repairSparkTimer <= 0) {
+      bestVeh._repairSparkTimer = 0.25;
+      sound.playRepairTorch?.();
+      if (this.world?.spawnDebris) {
+        this.world.spawnDebris(
+          _vehScratchA.set(
+            bestVeh.pos.x + (Math.random() - 0.5) * 1.4,
+            bestVeh.pos.y + 1.4,
+            bestVeh.pos.z + (Math.random() - 0.5) * 1.4
+          ),
+          _colTankFlash,
+          3
+        );
+      }
+    }
+
+    if (targetKey) {
+      bestVeh._crewRepairProgress = Math.min(1, (bestVeh._crewRepairProgress || 0) + dt / repairTimePerPart);
+      if (bestVeh._crewRepairProgress >= 1) {
+        bestVeh._crewRepairProgress = 0;
+        sub[targetKey] = 'OK';
+        if (targetKey === 'engine') {
+          bestVeh.amrEngineSeizedTimer = 0;
+          bestVeh.fuelPct = Math.max(bestVeh.fuelPct ?? 0, 70);
+        }
+        syncVehicleSubsystemsFSM(bestVeh);
+        sound.playReload?.();
+        this.addCash?.(40, `REPAIRED ALLIED ${bestVeh.name || bestVeh.type}`, false);
+        this.onAwardXp?.(
+          35,
+          `🔧 FIELD ASSIST: REPAIRED ${bestVeh.name || bestVeh.type.toUpperCase()}'S ${targetLabel} (+35 XP • +$40)!`
+        );
+      }
+    } else {
+      const nowMs = Date.now();
+      if (!bestVeh._lastBuddyHealToastMs || nowMs - bestVeh._lastBuddyHealToastMs > 2200) {
+        bestVeh._lastBuddyHealToastMs = nowMs;
+        const pct = Math.round((bestVeh.hp / Math.max(1, bestVeh.maxHp)) * 100);
+        this.onAwardXp?.(
+          10,
+          `🔧 REPAIRING ${bestVeh.name || bestVeh.type.toUpperCase()} (${pct}% HP)...`
+        );
+      }
+    }
+    return bestVeh;
+  },
+
+  /**
+   * Tank-to-Tank Tow Cable ([T] inside any ground vehicle):
+   * Hooks a visible 3D steel tow cable to the nearest friendly ground vehicle within 20m
+   * so you can pull disabled, stuck, or tracked allied tanks out of enemy fire!
+   */
+  toggleVehicleTowCable() {
+    const v = this.activeVehicle;
+    if (!v || v.dead || v.isAircraft || v.isEmplacement) return false;
+    if (v._towedVehicle) {
+      const prevName = v._towedVehicle.name || v._towedVehicle.type?.toUpperCase() || 'VEHICLE';
+      v._towedVehicle._towedByVehicle = null;
+      v._towedVehicle = null;
+      if (this._towCableLine) this._towCableLine.visible = false;
+      sound.playRadioBeep?.(false);
+      this.onAwardXp?.(0, `🔗 TOW CABLE DETACHED FROM ${prevName}`);
+      return false;
+    }
+
+    const vehicles = this.vehicleManager?.vehicles;
+    if (!Array.isArray(vehicles)) return false;
+    let best = null;
+    let bestScore = Infinity;
+    for (let i = 0; i < vehicles.length; i++) {
+      const cand = vehicles[i];
+      if (!cand || cand === v || cand.dead || cand.isAircraft || cand.isEmplacement) continue;
+      if (cand.team !== this.team || !cand.pos) continue;
+      const dist = Math.hypot(cand.pos.x - v.pos.x, cand.pos.z - v.pos.z);
+      if (dist > 20) continue;
+      const isDisabled = Boolean(
+        cand.subsystems?.tracks && cand.subsystems.tracks !== 'OK' ||
+          cand.subsystems?.engine && cand.subsystems.engine !== 'OK' ||
+          cand.hp < cand.maxHp * 0.7
+      );
+      const score = dist - (isDisabled ? 8 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = cand;
+      }
+    }
+    if (!best) {
+      this.onAwardXp?.(0, '🔗 NO FRIENDLY VEHICLE WITHIN 20M TO TOW — PULL CLOSER & PRESS [T]!');
+      return false;
+    }
+    v._towedVehicle = best;
+    best._towedByVehicle = v;
+    sound.playBuildHammer?.();
+    this.onAwardXp?.(
+      15,
+      `🔗 TOW CABLE HOOKED TO ${best.name || best.type.toUpperCase()} — DRIVE TO PULL THEM TO SAFETY ([T] RELEASE)!`
+    );
+    return true;
+  },
+
+  updateVehicleTowCable(v, dt) {
+    const towed = v?._towedVehicle;
+    if (!towed || towed.dead || !v || v.dead) {
+      if (v) v._towedVehicle = null;
+      if (this._towCableLine) this._towCableLine.visible = false;
+      return;
+    }
+    const dx = v.pos.x - towed.pos.x;
+    const dz = v.pos.z - towed.pos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 38) {
+      towed._towedByVehicle = null;
+      v._towedVehicle = null;
+      if (this._towCableLine) this._towCableLine.visible = false;
+      this.onAwardXp?.(0, '🔗 TOW CABLE SNAPPED (TOO FAR)');
+      return;
+    }
+
+    const cableLen = 8.5;
+    if (dist > cableLen && dist > 0.01) {
+      const nx = dx / dist;
+      const nz = dz / dist;
+      const stretch = dist - cableLen;
+      const pullDist = Math.min(stretch, Math.max(6.0, Math.abs(v.forwardSpeed || 0) + 4.0) * dt * 1.15);
+      towed.pos.x += nx * pullDist;
+      towed.pos.z += nz * pullDist;
+      if (this.world?.getGroundHeightAt) {
+        towed.pos.y = this.world.getGroundHeightAt(towed.pos.x, towed.pos.z);
+      }
+      // Smoothly align towed hull yaw toward tow cable direction
+      const targetYaw = Math.atan2(-nx, -nz);
+      let yDiff = targetYaw - (towed.yaw || 0);
+      while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+      while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+      towed.yaw = (towed.yaw || 0) + THREE.MathUtils.clamp(yDiff, -1.4 * dt, 1.4 * dt);
+      if (towed.mesh) {
+        towed.mesh.position.copy(towed.pos);
+        towed.mesh.rotation.y = towed.yaw;
+      }
+    }
+
+    // Render 3D steel tow cable between the two hulls
+    if (this.scene) {
+      if (!this._towCableLine) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+        const mat = new THREE.LineBasicMaterial({ color: 0xd2dae2, linewidth: 2 });
+        this._towCableLine = new THREE.Line(geo, mat);
+        this._towCableLine.frustumCulled = false;
+        this.scene.add(this._towCableLine);
+      }
+      const posAttr = this._towCableLine.geometry.getAttribute('position');
+      posAttr.setXYZ(0, v.pos.x, (v.pos.y || 0) + 1.05, v.pos.z);
+      posAttr.setXYZ(1, towed.pos.x, (towed.pos.y || 0) + 1.05, towed.pos.z);
+      posAttr.needsUpdate = true;
+      this._towCableLine.visible = true;
+    }
+  },
+
   deployOrBoardVehicleTroops() {
     const v = this.activeVehicle;
     if (!v || v.dead || v.isAircraft) return 0;
@@ -2314,12 +2535,24 @@ export const VehicleControlMethods = {
           (subObj.optics && subObj.optics !== 'OK') ||
           (typeof v.fuelPct === 'number' && v.fuelPct < 99))
     );
+    const repairKeyHeld = Boolean(this.keys['KeyR'] || this.keys['KeyH']);
     const wantsCrewRepair =
       !v.isAircraft &&
       !v.isEmplacement &&
-      Boolean(this.keys['KeyR'] || this.keys['KeyH']) &&
+      repairKeyHeld &&
       Math.abs(v.forwardSpeed || 0) < 3.2 &&
       (hasBrokenSub || v.hp < v.maxHp * 0.99);
+
+    // Tank-to-Tank Buddy Repair Assist: holding [R] parked alongside a damaged friendly tank/APC/car (<=15m)
+    // repairs that allied vehicle's hull & broken tracks/turret/engine too!
+    if (!v.isAircraft && !v.isEmplacement && repairKeyHeld && Math.abs(v.forwardSpeed || 0) < 3.5) {
+      this.repairNearestFriendlyVehicle(dt, 15.0, v);
+    }
+
+    // Update active Tank-to-Tank Tow Cable ([T] inside ground vehicles)
+    if (!v.isAircraft && !v.isEmplacement) {
+      this.updateVehicleTowCable?.(v, dt);
+    }
 
     if (wantsCrewRepair) {
       const repairTimePerPart = isTankCrewOrEng ? 2.2 : 4.8;

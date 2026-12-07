@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=184';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=184';
+import { sound } from './audio.js?v=185';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=185';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=184';
+} from './assets/vehicle-defs.js?v=185';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=184';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=184';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=184';
-import { events, makeEventBridge } from './events.js?v=184';
+} from './models/vehicle-model.js?v=185';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=185';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=185';
+import { events, makeEventBridge } from './events.js?v=185';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=184';
+} from './core/StateMachines.js?v=185';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -6178,44 +6178,23 @@ export class VehicleManager {
               }
             }
             if (dropFlag && v.aiPassengers.length > 0) {
-              // Check for an intact Downtown/FOB rooftop near the LZ for authentic rooftop fast-rope insertion!
-              let roofTarget = null;
-              if (Array.isArray(this.world?.buildings)) {
-                let bestRoofD = 42;
-                for (let bi = 0; bi < this.world.buildings.length; bi++) {
-                  const bld = this.world.buildings[bi];
-                  if (!bld || bld.collapsed || !bld.roofY || bld.roofY < 5.0) continue;
-                  const bd = Math.hypot((bld.cx || 0) - dropFlag.pos.x, (bld.cz || 0) - dropFlag.pos.z);
-                  if (bd < bestRoofD) {
-                    bestRoofD = bd;
-                    roofTarget = bld;
-                  }
-                }
-              }
+              // Authentic visible airborne parachute insertion from the helicopter's actual altitude!
+              // Troops NEVER magically teleport onto the ground around a captured FOB — players see them
+              // descending under 3D canopies from the heli and can engage both the heli and paratroopers!
               const droppedCnt = v.aiPassengers.length;
+              const dropBaseY = Math.max((this.world ? this.world.getGroundHeightAt(v.pos.x, v.pos.z) : 0) + 16, v.pos.y - 2.0);
               for (let pi = 0; pi < droppedCnt; pi++) {
                 const pax = v.aiPassengers[pi];
                 if (!pax) continue;
                 pax.ridingVehicle = null;
                 const ang = (pi / Math.max(1, droppedCnt)) * Math.PI * 2;
-                if (roofTarget) {
-                  pax.pos.set(
-                    (roofTarget.cx || dropFlag.pos.x) + Math.cos(ang) * 2.4,
-                    roofTarget.roofY + 0.35,
-                    (roofTarget.cz || dropFlag.pos.z) + Math.sin(ang) * 2.4
-                  );
-                } else {
-                  const rawX = dropFlag.pos.x + Math.cos(ang) * 9.5;
-                  const rawZ = dropFlag.pos.z + Math.sin(ang) * 9.5;
-                  const safePt = this.world?.pushOutOfBuildingFootprint
-                    ? this.world.pushOutOfBuildingFootprint(rawX, rawZ, 1.5)
-                    : { x: rawX, z: rawZ };
-                  pax.pos.set(
-                    safePt.x,
-                    this.world ? this.world.getGroundHeightAt(safePt.x, safePt.z) : 0,
-                    safePt.z
-                  );
-                }
+                const rawX = v.pos.x + Math.cos(ang) * 4.5;
+                const rawZ = v.pos.z + Math.sin(ang) * 4.5;
+                pax.pos.set(rawX, dropBaseY + (pi % 3) * 1.4, rawZ);
+                pax.velX = Math.cos(ang) * 2.2;
+                pax.velZ = Math.sin(ang) * 2.2;
+                pax.velY = -4.2;
+                pax.parachuting = true;
                 pax.targetFlag = dropFlag;
                 if (pax.mesh) {
                   pax.mesh._culledOffFrustum = false;
@@ -6224,51 +6203,73 @@ export class VehicleManager {
                 }
               }
               if (this.world?.spawnDebris) {
-                const lzPos = roofTarget
-                  ? tmpVec3(roofTarget.cx || dropFlag.pos.x, roofTarget.roofY + 0.5, roofTarget.cz || dropFlag.pos.z)
-                  : tmpVec3(dropFlag.pos.x, (dropFlag.pos.y || 1) + 0.5, dropFlag.pos.z);
-                this.world.spawnDebris(lzPos, COLOR_SMOKE_WHITE, 8);
+                this.world.spawnDebris(tmpVec3(v.pos.x, v.pos.y - 1.5, v.pos.z), COLOR_SMOKE_WHITE, 8);
               }
-              if (
-                player &&
-                v.team === player.team &&
-                typeof window !== 'undefined' &&
-                window.game?.ui?.pushSquadRadio
-              ) {
-                window.game.ui.pushSquadRadio(
-                  'VALKYRIE-1',
-                  `Hot-LZ fast-rope complete — ${droppedCnt} troops inserted ${roofTarget ? 'on rooftop over' : 'at'} Obj ${dropFlag.id}, peeling off!`,
-                  `heli_drop_${dropFlag.id}`,
-                  false
-                );
+              if (player && typeof window !== 'undefined' && window.game?.ui?.pushSquadRadio) {
+                if (v.team === player.team) {
+                  window.game.ui.pushSquadRadio(
+                    'VALKYRIE-1',
+                    `Airborne drop complete — ${droppedCnt} paratroopers descending onto Obj ${dropFlag.id}!`,
+                    `heli_drop_${dropFlag.id}`,
+                    false
+                  );
+                } else if (dropFlag.owner === player.team) {
+                  window.game.ui.pushSquadRadio(
+                    'AIR WATCH',
+                    `⚠️ ENEMY TRANSPORT HELI DROPPING ${droppedCnt} PARATROOPERS OVER OBJ ${dropFlag.id} — WATCH THE SKIES!`,
+                    `enemy_heli_drop_${dropFlag.id}`,
+                    true
+                  );
+                }
               }
               v.aiPassengers.length = 0;
-              v._aiHeliDropCooldown = 24.0;
+              v._aiHeliDropCooldown = 38.0;
             } else if (v.aiPassengers.length < 6 && v._aiHeliDropCooldown <= 0) {
               v._aiHeliBoardScan = (v._aiHeliBoardScan || 0) - dt;
               if (v._aiHeliBoardScan <= 0) {
-                v._aiHeliBoardScan = 1.25;
-                for (let bi = 0; bi < botManager.bots.length && v.aiPassengers.length < 6; bi++) {
-                  const b = botManager.bots[bi];
-                  if (
-                    !b ||
-                    b.dead ||
-                    b.downed ||
-                    b.drivingVehicle ||
-                    b.ridingVehicle ||
-                    b.team !== v.team ||
-                    b.rescueTarget ||
-                    b.role === 'PILOT' ||
-                    b.squad === 'FALCON'
-                  ) {
-                    continue;
-                  }
-                  const dxH = b.pos.x - v.pos.x;
-                  const dzH = b.pos.z - v.pos.z;
-                  if (dxH * dxH + dzH * dzH <= 95 * 95) {
-                    b.ridingVehicle = v;
-                    if (b.mesh) b.mesh.visible = false;
-                    v.aiPassengers.push(b);
+                v._aiHeliBoardScan = 1.5;
+                // Only embark fresh troops when near own Main Base or an uncontested friendly FOB at low altitude!
+                const heliGroundY = this.world ? this.world.getGroundHeightAt(v.pos.x, v.pos.z) : 0;
+                const heliAgl = (v.pos.y || 0) - heliGroundY;
+                const ownBase =
+                  v.team === 'RU'
+                    ? this.world?.spawns?.RU_BASE || { x: 1520, z: 0 }
+                    : this.world?.spawns?.US_BASE || { x: -1520, z: 0 };
+                const nearOwnBase = Math.hypot(v.pos.x - ownBase.x, v.pos.z - ownBase.z) <= 260;
+                const nearFriendlyFob = Boolean(
+                  Array.isArray(this.world?.flags) &&
+                    this.world.flags.some(
+                      (fl) =>
+                        fl &&
+                        fl.owner === v.team &&
+                        !fl.contested &&
+                        Math.hypot(v.pos.x - fl.pos.x, v.pos.z - fl.pos.z) <= 75
+                    )
+                );
+                if (heliAgl <= 42 && (nearOwnBase || nearFriendlyFob)) {
+                  for (let bi = 0; bi < botManager.bots.length && v.aiPassengers.length < 6; bi++) {
+                    const b = botManager.bots[bi];
+                    if (
+                      !b ||
+                      b.dead ||
+                      b.downed ||
+                      b.drivingVehicle ||
+                      b.ridingVehicle ||
+                      b.parachuting ||
+                      b.team !== v.team ||
+                      b.rescueTarget ||
+                      b.role === 'PILOT' ||
+                      b.squad === 'FALCON'
+                    ) {
+                      continue;
+                    }
+                    const dxH = b.pos.x - v.pos.x;
+                    const dzH = b.pos.z - v.pos.z;
+                    if (dxH * dxH + dzH * dzH <= 42 * 42) {
+                      b.ridingVehicle = v;
+                      if (b.mesh) b.mesh.visible = false;
+                      v.aiPassengers.push(b);
+                    }
                   }
                 }
               }

@@ -1,31 +1,31 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=184';
-import { sound } from '../audio.js?v=184';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=184';
+import { VOXEL_SIZE } from '../world.js?v=185';
+import { sound } from '../audio.js?v=185';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=185';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=184';
+} from '../utils/KeyboardShortcuts.js?v=185';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=184';
-import { events, makeEventBridge } from '../events.js?v=184';
-import { GunsmithMethods } from './GunsmithState.js?v=184';
-import { FortificationMethods } from './FortificationBuilder.js?v=184';
-import { CommanderMethods } from './CommanderAbilities.js?v=184';
-import { VehicleControlMethods } from './VehicleControl.js?v=184';
-import { CombatMethods } from './PlayerCombat.js?v=184';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=184';
+} from '../models/weapon-model.js?v=185';
+import { events, makeEventBridge } from '../events.js?v=185';
+import { GunsmithMethods } from './GunsmithState.js?v=185';
+import { FortificationMethods } from './FortificationBuilder.js?v=185';
+import { CommanderMethods } from './CommanderAbilities.js?v=185';
+import { VehicleControlMethods } from './VehicleControl.js?v=185';
+import { CombatMethods } from './PlayerCombat.js?v=185';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=185';
 import {
   loadSavedSoldierAppearance,
   saveSoldierAppearance,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=184';
+} from '../assets/soldier-cosmetics.js?v=185';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -33,7 +33,7 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=184';
+} from '../core/StateMachines.js?v=185';
 
 const _pcUpAxis = new THREE.Vector3(0, 1, 0);
 const _pcAnchorOrigin = new THREE.Vector3();
@@ -1677,12 +1677,21 @@ export class PlayerController {
           this.onCommoRoseOpen();
         }
       }
-      if (!hasAnyModifier(e) && e.code === 'KeyT' && !e.repeat && !this.activeVehicle) {
-        const nearTreb = this.vehicleManager?.findNearestTrebuchet?.(this.pos, 75.0, this.team);
-        if (this.world?.era === 'medieval' || nearTreb) {
-          this.callMenToSetupTrebuchet(nearTreb);
-        } else {
-          this.useHammer(false);
+      if (!hasAnyModifier(e) && e.code === 'KeyT' && !e.repeat) {
+        if (this.activeVehicle && !this.activeVehicle.isAircraft && !this.activeVehicle.isEmplacement) {
+          // [T] inside Tank / APC / Humvee / Truck -> Hook/Release Tank-to-Tank Tow Cable!
+          this.toggleVehicleTowCable?.();
+        } else if (!this.activeVehicle) {
+          // On foot: if standing next to a damaged friendly tank/vehicle (<=8m), pulse blowtorch repair!
+          const repairedVeh = this.repairNearestFriendlyVehicle?.(0.65, 8.5, null);
+          if (!repairedVeh) {
+            const nearTreb = this.vehicleManager?.findNearestTrebuchet?.(this.pos, 75.0, this.team);
+            if (this.world?.era === 'medieval' || nearTreb) {
+              this.callMenToSetupTrebuchet(nearTreb);
+            } else {
+              this.useHammer(false);
+            }
+          }
         }
       }
       if (!hasAnyModifier(e) && e.code === 'KeyZ' && !this.activeVehicle) {
@@ -2439,6 +2448,13 @@ export class PlayerController {
     }
 
     this._lastFrameDt = dt;
+    // Continuous outside-of-tank blowtorch repair: holding [R] (or [T]) on foot next to ANY friendly tank/vehicle repairs it!
+    if ((this.keys['KeyR'] || this.keys['KeyT']) && !this.reloading && !this.dead && !this.downed) {
+      this.repairNearestFriendlyVehicle?.(dt, 8.5, null);
+    }
+    if (this._towCableLine) {
+      this._towCableLine.visible = false;
+    }
     // Smoothly integrate sub-pixel angular look inertia every render frame so high-zoom 9x–40x scopes glide continuously!
     if (this._pendingLookYaw || this._pendingLookPitch) {
       const curLookFov = this.camera?.fov || 75;
