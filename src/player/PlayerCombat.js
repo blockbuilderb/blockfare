@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=196';
+import { sound } from '../audio.js?v=197';
 import {
   DEV_OPTIONS,
   PLAYER,
@@ -9,22 +9,22 @@ import {
   DEPLOYABLES,
   getAllowedRoleIds,
   resolveRoleForEra
-} from '../config.js?v=196';
-import { events } from '../events.js?v=196';
+} from '../config.js?v=197';
+import { events } from '../events.js?v=197';
 import {
   WEAPON_DEFS,
   ATTACHMENT_CATALOG,
   createWeaponViewModel,
   getWeaponHipOffsetX
-} from '../weapons.js?v=196';
-import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=196';
+} from '../weapons.js?v=197';
+import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=197';
 import {
   evaluateMarksmanShot,
   computeBallisticSolution,
   syncActiveMarksmanTitle,
   saveMarksmanProfile,
   loadMarksmanProfile
-} from './MarksmanSystem.js?v=196';
+} from './MarksmanSystem.js?v=197';
 
 function markShared(asset) {
   if (asset) {
@@ -1872,9 +1872,11 @@ export const CombatMethods = {
       def.category === 'amr' ||
       def.isScoped;
     const scopedKickMult = this.isAds && this.adsAmount > 0.45 && isRifleOrSniper ? 1.32 : 1.0;
+    const cqbGunFeel = Boolean(this.isCqbArcadeMode?.());
+    const viewKickScale = cqbGunFeel ? 0.82 : 1.0;
     this.recoilKickZ = PLAYER.RECOIL_KICK_Z * recoilScale * scopedKickMult;
-    this.recoilOffsetPitch += (def.recoilPitch || 0.014) * recoilScale * scopedKickMult;
-    const yawKick = (Math.random() - 0.5) * (def.recoilYaw || 0.006) * recoilScale;
+    this.recoilOffsetPitch += (def.recoilPitch || 0.014) * recoilScale * scopedKickMult * viewKickScale;
+    const yawKick = (Math.random() - 0.5) * (def.recoilYaw || 0.006) * recoilScale * viewKickScale;
     this.yaw += yawKick;
     this.recoilOffsetYaw = THREE.MathUtils.clamp(
       (this.recoilOffsetYaw || 0) + yawKick * (this.isAds ? 1.65 : 0.8),
@@ -1892,6 +1894,33 @@ export const CombatMethods = {
       -0.12,
       0.12
     );
+
+    // CoD MW2019-style Frame-Zero Spring-Mass Gun-Kick, Red-Dot Z-Zoom Vibration & Micro FOV Punch (Blocktown CQB only)
+    if (cqbGunFeel) {
+      const cat = def.category || '';
+      const caliberKick =
+        cat === 'shotgun' || cat === 'sniper' || cat === 'amr'
+          ? 1.55
+          : cat === 'dmr' || cat === 'lmg'
+          ? 1.22
+          : cat === 'smg' || def.slot === 'secondary'
+          ? 0.82
+          : 1.0;
+      const kScale = caliberKick * Math.max(0.65, recoilScale);
+      // 1) Underdamped Z-axis optic zoom impulse (frame snaps closer to eye, then springs back out -> vibrating feel!)
+      this._cqbOpticZoomVel = Math.min(9.5, (this._cqbOpticZoomVel || 0) + 4.9 * kScale);
+      // 2) Micro camera FOV punch (brief outward pulse that recovers in ~60ms)
+      this._cqbFovPunchVel = Math.min(48.0, (this._cqbFovPunchVel || 0) + 28.0 * kScale);
+      // 3) Alternating bolt-cycle micro-roll spring impulse
+      const rollSign = ((this._cqbShotToggle = !(this._cqbShotToggle || false)) ? 1 : -1);
+      this._cqbGunRollVel = THREE.MathUtils.clamp(
+        (this._cqbGunRollVel || 0) + rollSign * (0.65 + Math.random() * 0.45) * kScale,
+        -2.8,
+        2.8
+      );
+      // 4) High-frequency 38 Hz mechanical bolt vibration envelope
+      this._cqbVibAmp = Math.min(1.6, Math.max(this._cqbVibAmp || 0, 0.95 * kScale));
+    }
     this.boltCycleTimer = 0.09;
     this.triggerPullTimer = 0.085;
     this.weaponDrawTimer = 0;

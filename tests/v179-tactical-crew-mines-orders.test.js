@@ -2,18 +2,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=196';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=196';
-import { PlayerController } from '../src/player/PlayerController.js?v=196';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=196';
-import { VehicleManager } from '../src/vehicles.js?v=196';
-import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=196';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=196';
-import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=196';
-import { createVehicleMesh } from '../src/models/vehicle-model.js?v=196';
-import { getMapDefinition } from '../src/maps/index.js?v=196';
-import { createWeaponViewModel } from '../src/models/weapon-model.js?v=196';
-import { WEAPON_DEFS } from '../src/weapons.js?v=196';
+import { MineSystem } from '../src/world/MineSystem.js?v=197';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=197';
+import { PlayerController } from '../src/player/PlayerController.js?v=197';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=197';
+import { VehicleManager } from '../src/vehicles.js?v=197';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=197';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=197';
+import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=197';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=197';
+import { getMapDefinition } from '../src/maps/index.js?v=197';
+import { createWeaponViewModel } from '../src/models/weapon-model.js?v=197';
+import { WEAPON_DEFS } from '../src/weapons.js?v=197';
 
 let passed = 0;
 let failed = 0;
@@ -434,6 +434,26 @@ test('v196 CoD CQB Snappy Arcade Mode activates ONLY on urban_docks (0% mouse in
   assert.notEqual(conqPlayer._pendingLookYaw, 0, 'Conquest map preserves smooth mouse inertia');
   conqPlayer.finalizeDeath();
   assert.equal(conqPlayer.respawnTimer, 10, 'Conquest map preserves 10s tactical respawn');
+
+  // Verify v197 underdamped CoD red-dot Z-zoom spring oscillates IN (+peak) then rebounds OUT (-overshoot) and settles
+  cqbPlayer._cqbOpticZoom = 0;
+  cqbPlayer._cqbOpticZoomVel = 5.0;
+  cqbPlayer._cqbFovPunch = 0;
+  cqbPlayer._cqbFovPunchVel = 28.0;
+  cqbPlayer._cqbVibAmp = 1.0;
+  let maxZoomIn = 0;
+  let minZoomOut = 0;
+  let maxFovPunch = 0;
+  for (let i = 0; i < 40; i++) {
+    cqbPlayer.stepCqbGunFeelSprings(0.016);
+    if (cqbPlayer._cqbOpticZoom > maxZoomIn) maxZoomIn = cqbPlayer._cqbOpticZoom;
+    if (cqbPlayer._cqbOpticZoom < minZoomOut) minZoomOut = cqbPlayer._cqbOpticZoom;
+    if (cqbPlayer._cqbFovPunch > maxFovPunch) maxFovPunch = cqbPlayer._cqbFovPunch;
+  }
+  assert.ok(maxZoomIn > 0.09, `red-dot Z-zoom spring should snap IN noticeably (got ${maxZoomIn.toFixed(4)})`);
+  assert.ok(minZoomOut < -0.005, `red-dot Z-zoom spring should rebound OUT for vibrating feel (got ${minZoomOut.toFixed(4)})`);
+  assert.ok(maxFovPunch > 0.5, `micro FOV punch should pulse outward on shot (got ${maxFovPunch.toFixed(3)})`);
+  assert.ok(Math.abs(cqbPlayer._cqbOpticZoom) < 0.01, 'spring should settle cleanly after burst');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

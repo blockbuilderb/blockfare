@@ -1,31 +1,31 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=196';
-import { sound } from '../audio.js?v=196';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=196';
+import { VOXEL_SIZE } from '../world.js?v=197';
+import { sound } from '../audio.js?v=197';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=197';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=196';
+} from '../utils/KeyboardShortcuts.js?v=197';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=196';
-import { events, makeEventBridge } from '../events.js?v=196';
-import { GunsmithMethods } from './GunsmithState.js?v=196';
-import { FortificationMethods } from './FortificationBuilder.js?v=196';
-import { CommanderMethods } from './CommanderAbilities.js?v=196';
-import { VehicleControlMethods } from './VehicleControl.js?v=196';
-import { CombatMethods } from './PlayerCombat.js?v=196';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=196';
+} from '../models/weapon-model.js?v=197';
+import { events, makeEventBridge } from '../events.js?v=197';
+import { GunsmithMethods } from './GunsmithState.js?v=197';
+import { FortificationMethods } from './FortificationBuilder.js?v=197';
+import { CommanderMethods } from './CommanderAbilities.js?v=197';
+import { VehicleControlMethods } from './VehicleControl.js?v=197';
+import { CombatMethods } from './PlayerCombat.js?v=197';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=197';
 import {
   loadSavedSoldierAppearance,
   saveSoldierAppearance,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=196';
+} from '../assets/soldier-cosmetics.js?v=197';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -33,7 +33,7 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=196';
+} from '../core/StateMachines.js?v=197';
 
 const _pcUpAxis = new THREE.Vector3(0, 1, 0);
 const _pcAnchorOrigin = new THREE.Vector3();
@@ -2030,6 +2030,53 @@ export class PlayerController {
   }
 
   /**
+   * Integrates underdamped spring-mass-damper gunplay springs (CoD MW2019-style red-dot Z-zoom bounce,
+   * micro FOV punch, bolt-cycle roll rattle, and 38 Hz harmonic vibration) using stable sub-stepping.
+   */
+  stepCqbGunFeelSprings(dt) {
+    const clampedDt = Math.min(0.05, Math.max(0, dt || 0));
+    if (clampedDt <= 0) return;
+    const subSteps = clampedDt > 0.016 ? 3 : 2;
+    const h = clampedDt / subSteps;
+
+    let zPos = this._cqbOpticZoom || 0;
+    let zVel = this._cqbOpticZoomVel || 0;
+    let fPos = this._cqbFovPunch || 0;
+    let fVel = this._cqbFovPunchVel || 0;
+    let rPos = this._cqbGunRoll || 0;
+    let rVel = this._cqbGunRollVel || 0;
+
+    for (let i = 0; i < subSteps; i++) {
+      // Underdamped optic zoom spring (k=540, c=19 -> snaps IN quickly and rebounds OUT cleanly!)
+      const zAcc = -540 * zPos - 19 * zVel;
+      zVel += zAcc * h;
+      zPos = THREE.MathUtils.clamp(zPos + zVel * h, -0.055, 0.21);
+
+      // Micro FOV punch spring (k=480, c=25 -> sharp ~55ms concussive pulse)
+      const fAcc = -480 * fPos - 25 * fVel;
+      fVel += fAcc * h;
+      fPos = THREE.MathUtils.clamp(fPos + fVel * h, -0.45, 2.2);
+
+      // Gun-kick roll spring (k=420, c=18 -> snappy left/right receiver rattle)
+      const rAcc = -420 * rPos - 18 * rVel;
+      rVel += rAcc * h;
+      rPos = THREE.MathUtils.clamp(rPos + rVel * h, -0.09, 0.09);
+    }
+
+    this._cqbOpticZoom = Math.abs(zPos) < 1e-4 && Math.abs(zVel) < 1e-3 ? 0 : zPos;
+    this._cqbOpticZoomVel = Math.abs(zVel) < 1e-3 ? 0 : zVel;
+    this._cqbFovPunch = Math.abs(fPos) < 1e-3 && Math.abs(fVel) < 1e-2 ? 0 : fPos;
+    this._cqbFovPunchVel = Math.abs(fVel) < 1e-2 ? 0 : fVel;
+    this._cqbGunRoll = Math.abs(rPos) < 1e-4 && Math.abs(rVel) < 1e-3 ? 0 : rPos;
+    this._cqbGunRollVel = Math.abs(rVel) < 1e-3 ? 0 : rVel;
+
+    // 38 Hz harmonic bolt-cycle vibration phase & exponential decay (~90ms)
+    this._cqbVibPhase = ((this._cqbVibPhase || 0) + clampedDt * 238.76) % (Math.PI * 2);
+    this._cqbVibAmp = Math.max(0, (this._cqbVibAmp || 0) * Math.exp(-clampedDt * 18.5));
+    if (this._cqbVibAmp < 0.004) this._cqbVibAmp = 0;
+  }
+
+  /**
    * Unified optical-FOV-scaled camera look delta used by BOTH desktop Pointer Lock mouse
    * and PUBG/CoD Mobile Dual-Thumb Free-Look & Fire+Drag-Aim touch gestures!
    */
@@ -2536,9 +2583,17 @@ export class PlayerController {
       } else if (this.hp < this.maxHp) {
         this.hp = Math.min(this.maxHp, this.hp + 38.0 * dt);
       }
+      this.stepCqbGunFeelSprings(dt);
     } else {
       this._cqbSlideTimer = 0;
       this._cqbSlideRoll = 0;
+      this._cqbOpticZoom = 0;
+      this._cqbOpticZoomVel = 0;
+      this._cqbFovPunch = 0;
+      this._cqbFovPunchVel = 0;
+      this._cqbGunRoll = 0;
+      this._cqbGunRollVel = 0;
+      this._cqbVibAmp = 0;
     }
 
     // Squad Cohesion Buff (Member within 38m of SL or Squad Objective), Recon UAV Stealth Mask & Passive Rig/Medic Regen
@@ -3722,7 +3777,8 @@ export class PlayerController {
         activeAdsFov = cur.def.adsFov || 55;
       }
     }
-    const targetFov = cur ? THREE.MathUtils.lerp(hipFov, activeAdsFov, this.adsAmount) : hipFov;
+    const fovPunchOffset = cqbAdsArcade ? (this._cqbFovPunch || 0) : 0;
+    const targetFov = (cur ? THREE.MathUtils.lerp(hipFov, activeAdsFov, this.adsAmount) : hipFov) + fovPunchOffset;
     if (Math.abs(this.camera.fov - targetFov) > 0.0002) {
       this.camera.fov = targetFov;
       this.camera.updateProjectionMatrix();
@@ -3845,13 +3901,17 @@ export class PlayerController {
       const isMeleeWep = Boolean(cur.def && cur.def.type === 'melee_sword');
       const adsOffsetX = isMeleeWep ? 0.2 : isBowWep ? 0.14 : 0;
       const adsOffsetY = isMeleeWep ? -0.19 : isBowWep ? -0.105 : isXbowWep ? -0.095 : sightCenterY;
+      const cqbSpringZ = cqbAdsArcade ? (this._cqbOpticZoom || 0) * 0.24 : 0;
+      const cqbVibJitX = cqbAdsArcade ? Math.sin(this._cqbVibPhase || 0) * (this._cqbVibAmp || 0) * 0.0028 : 0;
+      const cqbVibJitY = cqbAdsArcade ? Math.cos((this._cqbVibPhase || 0) * 1.37) * (this._cqbVibAmp || 0) * 0.0022 : 0;
       const adsZ =
         (isMeleeWep ? -0.3 : isBowWep ? -0.25 : isXbowWep ? -0.23 : baseAdsZ) +
-        this.recoilKickZ * 0.4;
+        this.recoilKickZ * 0.4 +
+        cqbSpringZ;
       const swayMultAds = this.isHoldingBreath ? 0.0 : 0.12;
       const adsPos = _pcAdsPos.set(
-        adsOffsetX + this.swayX * swayMultAds,
-        adsOffsetY + this.swayY * swayMultAds,
+        adsOffsetX + this.swayX * swayMultAds + cqbVibJitX,
+        adsOffsetY + this.swayY * swayMultAds + cqbVibJitY,
         adsZ
       );
       cur.mesh.position.lerpVectors(hipPos, adsPos, this.adsAmount);

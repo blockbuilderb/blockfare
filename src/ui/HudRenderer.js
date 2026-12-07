@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=196';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=196';
-import { sound } from '../audio.js?v=196';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=197';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=197';
+import { sound } from '../audio.js?v=197';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -1683,19 +1683,53 @@ export const HudRenderer = {
         this.scopeOverlayEl.classList.toggle('reflex-vignette', !isBlackout);
         this.opticFrameEl.className = `optic-${opticType}`;
 
-        // CoD4-style physical scope-tube recoil kick & standing breathing sway on the reticle frame
+        // CoD4 / MW2019 physical scope-tube recoil kick, red-dot Z-zoom spring vibration & parallax-stabilized center dot
+        const cqbVibActive = Boolean(!isBlackout && this.player.isCqbArcadeMode?.());
+        const cqbZoomSpring = cqbVibActive ? (this.player._cqbOpticZoom || 0) : 0;
+        const cqbVibAmp = cqbVibActive ? (this.player._cqbVibAmp || 0) : 0;
+        const cqbVibPhase = this.player._cqbVibPhase || 0;
+        const vibPxX = cqbVibAmp > 0 ? Math.sin(cqbVibPhase) * cqbVibAmp * 4.2 : 0;
+        const vibPxY = cqbVibAmp > 0 ? Math.cos(cqbVibPhase * 1.37) * cqbVibAmp * 3.4 : 0;
+        const vibRotDeg = cqbVibActive
+          ? ((this.player._cqbGunRoll || 0) * 180) / Math.PI * 1.35 + Math.sin(cqbVibPhase * 0.85) * cqbVibAmp * 1.15
+          : 0;
+
         const recKickPxY = -Math.min(26, ((this.player.recoilVisualPitch || 0) * 260 + (this.player.recoilKickZ || 0) * 110));
         const recKickPxX = THREE.MathUtils.clamp((this.player.recoilOffsetYaw || 0) * 420, -18, 18);
         const swayPxX = THREE.MathUtils.clamp((this.player.scopeSwayYaw || 0) * 1150, -14, 14);
         const swayPxY = THREE.MathUtils.clamp(-(this.player.scopeSwayPitch || 0) * 1150, -14, 14);
-        const recScale = 1.0 + Math.min(0.055, (this.player.recoilKickZ || 0) * 0.45);
-        const recRotDeg = THREE.MathUtils.clamp(((this.player.recoilScopeRoll || 0) * 180) / Math.PI * 0.85, -3.2, 3.2);
-        const tx = (recKickPxX + swayPxX).toFixed(1);
-        const ty = (recKickPxY + swayPxY).toFixed(1);
+        const recScale = cqbVibActive
+          ? THREE.MathUtils.clamp(1.0 + cqbZoomSpring + Math.sin(cqbVibPhase * 1.15) * cqbVibAmp * 0.018, 0.94, 1.22)
+          : 1.0 + Math.min(0.055, (this.player.recoilKickZ || 0) * 0.45);
+        const recRotDeg = THREE.MathUtils.clamp(
+          ((this.player.recoilScopeRoll || 0) * 180) / Math.PI * 0.85 + vibRotDeg,
+          cqbVibActive ? -5.2 : -3.2,
+          cqbVibActive ? 5.2 : 3.2
+        );
+        const totalTx = recKickPxX + swayPxX + vibPxX;
+        const totalTy = recKickPxY + swayPxY + vibPxY;
+        const tx = totalTx.toFixed(1);
+        const ty = totalTy.toFixed(1);
         const scTransform = `translate3d(${tx}px, ${ty}px, 0) scale(${recScale.toFixed(4)}) rotate(${recRotDeg.toFixed(2)}deg)`;
         if (this._lastOpticTransform !== scTransform) {
           this._lastOpticTransform = scTransform;
           this.opticFrameEl.style.transform = scTransform;
+        }
+        // CoD Parallax Reticle Trick (CQB only): outer red-dot frame zooms & vibrates violently while the
+        // illuminated center dot stays razor-sharp and stabilized on target!
+        if (!this._opticReticleEls && this.opticFrameEl.querySelectorAll) {
+          this._opticReticleEls = Array.from(this.opticFrameEl.querySelectorAll('.reticle'));
+        }
+        if (this._opticReticleEls && this._opticReticleEls.length > 0) {
+          const retTransform = cqbVibActive
+            ? `translate3d(${(-totalTx * 0.62).toFixed(1)}px, ${(-totalTy * 0.62).toFixed(1)}px, 0) scale(${(1 / Math.max(0.88, 1 + (recScale - 1) * 0.78)).toFixed(4)})`
+            : '';
+          if (this._lastReticleTransform !== retTransform) {
+            this._lastReticleTransform = retTransform;
+            for (let ri = 0; ri < this._opticReticleEls.length; ri++) {
+              this._opticReticleEls[ri].style.transform = retTransform;
+            }
+          }
         }
 
         const zHint = zLevels && zLevels.length > 1 ? ` [SCROLL/V: ${activeZoom}]` : '';
