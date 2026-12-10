@@ -2,20 +2,20 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=205';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=205';
-import { PlayerController } from '../src/player/PlayerController.js?v=205';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=205';
-import { VehicleManager } from '../src/vehicles.js?v=205';
-import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=205';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=205';
-import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=205';
-import { evaluateRescueScoreUtility } from '../src/bots/MedicAI.js?v=205';
-import { createVehicleMesh } from '../src/models/vehicle-model.js?v=205';
-import { getMapDefinition } from '../src/maps/index.js?v=205';
-import { createWeaponViewModel } from '../src/models/weapon-model.js?v=205';
-import { parseGlbBuffer } from '../src/models/gltf-asset-loader.js?v=205';
-import { WEAPON_DEFS } from '../src/weapons.js?v=205';
+import { MineSystem } from '../src/world/MineSystem.js?v=206';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=206';
+import { PlayerController } from '../src/player/PlayerController.js?v=206';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=206';
+import { VehicleManager } from '../src/vehicles.js?v=206';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=206';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=206';
+import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=206';
+import { evaluateRescueScoreUtility } from '../src/bots/MedicAI.js?v=206';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=206';
+import { getMapDefinition } from '../src/maps/index.js?v=206';
+import { createWeaponViewModel } from '../src/models/weapon-model.js?v=206';
+import { parseGlbBuffer } from '../src/models/gltf-asset-loader.js?v=206';
+import { WEAPON_DEFS } from '../src/weapons.js?v=206';
 
 let passed = 0;
 let failed = 0;
@@ -596,6 +596,29 @@ test('v204 BotAI moving-vehicle avoidance never throws TypeError on actualSpeed 
     botAiSrc.includes('this._animFrameCounter = ((this._animFrameCounter || 0) + 1) | 0;'),
     'half-rate distant gait animation must use monotonic _animFrameCounter instead of _frameRaycasts'
   );
+});
+
+test('v206 Solid Ground Vehicle Hull Collision & Jump-On-Top Tank Riding Support', () => {
+  const tank = { type: 'tank', team: 'US', dead: false, isAircraft: false, pos: new THREE.Vector3(10, 0, 10), yaw: 0, forwardSpeed: 6.0 };
+  const p = Object.create(PlayerController.prototype);
+  p.activeVehicle = null;
+  p.vehicleManager = { vehicles: [tank] };
+  p.world = {
+    getGroundHeightAt: () => 0,
+    worldToGrid: (x, y, z) => ({ gx: Math.floor(x), gy: Math.floor(y), gz: Math.floor(z) }),
+    getVoxel: () => null,
+    hasVoxel: () => false,
+    voxels: new Map()
+  };
+
+  // Walking at ground level into the friendly tank hull is blocked (cannot walk through tank!)
+  assert.equal(p.checkBodyOverlap(10, 0, 10, 0.4, 1.7), true, 'player at ground level must be blocked by friendly tank hull');
+
+  // Jumping above tank deck height (1.65m) clears the hull and lands on top of the tank roof!
+  assert.equal(p.checkBodyOverlap(10, 1.65, 10, 0.4, 1.7), false, 'player on top of tank deck (y=1.65m) is not blocked');
+  const supY = p.getSupportSurfaceY(10, 1.8, 10, 0.4);
+  assert.ok(Math.abs(supY - 1.65) < 0.01, `getSupportSurfaceY should return tank deck height 1.65m (got ${supY})`);
+  assert.equal(p._standingOnVehicle, tank, 'standing on tank deck records _standingOnVehicle for moving tank riding');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

@@ -1,31 +1,31 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=205';
-import { sound } from '../audio.js?v=205';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=205';
+import { VOXEL_SIZE } from '../world.js?v=206';
+import { sound } from '../audio.js?v=206';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=206';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=205';
+} from '../utils/KeyboardShortcuts.js?v=206';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=205';
-import { events, makeEventBridge } from '../events.js?v=205';
-import { GunsmithMethods } from './GunsmithState.js?v=205';
-import { FortificationMethods } from './FortificationBuilder.js?v=205';
-import { CommanderMethods } from './CommanderAbilities.js?v=205';
-import { VehicleControlMethods } from './VehicleControl.js?v=205';
-import { CombatMethods } from './PlayerCombat.js?v=205';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=205';
+} from '../models/weapon-model.js?v=206';
+import { events, makeEventBridge } from '../events.js?v=206';
+import { GunsmithMethods } from './GunsmithState.js?v=206';
+import { FortificationMethods } from './FortificationBuilder.js?v=206';
+import { CommanderMethods } from './CommanderAbilities.js?v=206';
+import { VehicleControlMethods } from './VehicleControl.js?v=206';
+import { CombatMethods } from './PlayerCombat.js?v=206';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=206';
 import {
   loadSavedSoldierAppearance,
   saveSoldierAppearance,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=205';
+} from '../assets/soldier-cosmetics.js?v=206';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -33,7 +33,7 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=205';
+} from '../core/StateMachines.js?v=206';
 
 const _pcUpAxis = new THREE.Vector3(0, 1, 0);
 const _pcAnchorOrigin = new THREE.Vector3();
@@ -5004,6 +5004,21 @@ export class PlayerController {
     const radius = 0.4;
     const height = this.prone ? 0.65 : this.crouching ? 1.15 : 1.7;
 
+    // Tank-Riding Carry: if standing on top of a moving friendly/allied tank, APC, or truck, ride smoothly along with its hull!
+    if (
+      this.isGrounded &&
+      this._standingOnVehicle &&
+      !this._standingOnVehicle.dead &&
+      !this._standingOnVehicle.isAircraft &&
+      Math.abs(this._standingOnVehicle.forwardSpeed || 0) > 0.05
+    ) {
+      const rideV = this._standingOnVehicle;
+      const carryDx = -Math.sin(rideV.yaw || 0) * rideV.forwardSpeed * dt;
+      const carryDz = -Math.cos(rideV.yaw || 0) * rideV.forwardSpeed * dt;
+      this.pos.x += carryDx;
+      this.pos.z += carryDz;
+    }
+
     // Self-unstuck guard if ever overlapping a voxel at current position:
     // only lift vertically if inside a building staircase; otherwise push horizontally out of chest walls!
     if (this.checkBodyOverlap(this.pos.x, this.pos.y, this.pos.z, radius, height)) {
@@ -5208,7 +5223,49 @@ export class PlayerController {
         }
       }
     }
+
+    // Solid Ground Vehicle Roof / Tank Hull Deck Support (allows jumping onto & riding friendly tanks, APCs, Humvees & trucks!)
+    let standingVeh = null;
+    const vehs = this.vehicleManager?.vehicles;
+    if (Array.isArray(vehs) && vehs.length > 0 && !this.activeVehicle) {
+      for (let vi = 0; vi < vehs.length; vi++) {
+        const veh = vehs[vi];
+        const obb = this._getSolidVehicleHullObb(veh);
+        if (!obb) continue;
+        const dx = x - veh.pos.x;
+        const dz = z - veh.pos.z;
+        const maxR = obb.halfL + r + 0.5;
+        if (dx * dx + dz * dz > maxR * maxR) continue;
+        const localX = dx * obb.cosY - dz * obb.sinY;
+        const localZ = dx * obb.sinY + dz * obb.cosY;
+        if (Math.abs(localX) <= obb.halfW + r * 0.65 && Math.abs(localZ) <= obb.halfL + r * 0.65) {
+          const deckY = veh.pos.y + obb.deckH;
+          if (deckY <= y + 0.55 && deckY > bestY) {
+            bestY = deckY;
+            standingVeh = veh;
+          }
+        }
+      }
+    }
+    this._standingOnVehicle = standingVeh;
     return bestY;
+  }
+
+  /**
+   * Returns oriented hull dimensions for solid ground vehicles (tanks, APCs, Humvees, trucks, AA)
+   * so players cannot walk through them and can jump onto & ride their roofs.
+   */
+  _getSolidVehicleHullObb(v) {
+    if (!v || v.dead || v.isAircraft || v.isEmplacement || !v.pos) return null;
+    const t = v.type;
+    if (t !== 'tank' && t !== 'apc' && t !== 'aa' && t !== 'humvee' && t !== 'truck_transport') {
+      return null;
+    }
+    const yaw = v.yaw || 0;
+    const halfW = v.hullHalfWidth || (t === 'tank' ? 1.95 : t === 'apc' || t === 'aa' ? 1.65 : t === 'truck_transport' ? 1.5 : 1.35);
+    const halfL = v.hullHalfLength || (t === 'tank' ? 3.55 : t === 'truck_transport' ? 3.75 : t === 'apc' || t === 'aa' ? 3.3 : 2.45);
+    const deckH = t === 'tank' ? 1.65 : t === 'apc' ? 1.82 : t === 'aa' ? 1.72 : 1.65;
+    return { halfW, halfL, deckH, cosY: Math.cos(yaw), sinY: Math.sin(yaw) };
   }
 
   /**
@@ -5370,6 +5427,30 @@ export class PlayerController {
     const world = this.world;
     if (world.hasSolidSkyscraperHullAt && world.hasSolidSkyscraperHullAt(x, y, z, r, h)) {
       return true;
+    }
+    // Solid Ground Vehicle Hulls (blocks walking through friendly/enemy tanks, APCs, Humvees & trucks;
+    // jumping above `deckH` clears the hull so you land & walk right on top!)
+    const vehs = this.vehicleManager?.vehicles;
+    if (Array.isArray(vehs) && vehs.length > 0 && !this.activeVehicle) {
+      for (let vi = 0; vi < vehs.length; vi++) {
+        const veh = vehs[vi];
+        const obb = this._getSolidVehicleHullObb(veh);
+        if (!obb) continue;
+        const dx = x - veh.pos.x;
+        const dz = z - veh.pos.z;
+        const maxR = obb.halfL + r + 0.6;
+        if (dx * dx + dz * dz > maxR * maxR) continue;
+        const localX = dx * obb.cosY - dz * obb.sinY;
+        const localZ = dx * obb.sinY + dz * obb.cosY;
+        if (
+          Math.abs(localX) < obb.halfW + r * 0.85 &&
+          Math.abs(localZ) < obb.halfL + r * 0.85 &&
+          y + h > veh.pos.y + 0.15 &&
+          y + 0.28 < veh.pos.y + obb.deckH
+        ) {
+          return true;
+        }
+      }
     }
     const hasGetVoxel = typeof world.getVoxel === 'function';
     const hasHasVoxel = typeof world.hasVoxel === 'function';

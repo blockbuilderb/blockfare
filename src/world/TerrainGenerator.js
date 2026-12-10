@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../textures.js?v=205';
-import { TERRAIN } from '../config.js?v=205';
-import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=205';
+import { TEXTURES } from '../textures.js?v=206';
+import { TERRAIN } from '../config.js?v=206';
+import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=206';
 
 const VOXEL_SIZE = 1.25;
 
