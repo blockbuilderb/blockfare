@@ -5,12 +5,12 @@ import {
   createVehicleMesh,
   syncMotoWheeliePose,
   computeMotoLocalPointWorld
-} from '../src/models/vehicle-model.js?v=201';
-import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=201';
-import { GunsmithMethods } from '../src/player/GunsmithState.js?v=201';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=201';
-import { ProjectileManager } from '../src/world/ProjectileManager.js?v=201';
-import { SettingsModal } from '../src/ui/SettingsModal.js?v=201';
+} from '../src/models/vehicle-model.js?v=202';
+import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=202';
+import { GunsmithMethods } from '../src/player/GunsmithState.js?v=202';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=202';
+import { ProjectileManager } from '../src/world/ProjectileManager.js?v=202';
+import { SettingsModal } from '../src/ui/SettingsModal.js?v=202';
 
 describe('v150 — Rear-Wheel Motorcycle Wheelie Pivot & Developer Options Nuke Ammo', () => {
   test('1. Motorcycle, Scooter & ATV wheelies rotate strictly around the rear wheel axle so rear tire maintains 100% ground contact', () => {

@@ -3,7 +3,7 @@
 // Edit this file to patch voxel block colors, HP, roughness, or batch limits.
 // ============================================================================
 
-import { MAT_HP } from '../config.js?v=201';
+import { MAT_HP } from '../config.js?v=202';
 
 export const VOXEL_SIZE = 1.25;
 

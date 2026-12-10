@@ -2,19 +2,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=201';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=201';
-import { PlayerController } from '../src/player/PlayerController.js?v=201';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=201';
-import { VehicleManager } from '../src/vehicles.js?v=201';
-import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=201';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=201';
-import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=201';
-import { evaluateRescueScoreUtility } from '../src/bots/MedicAI.js?v=201';
-import { createVehicleMesh } from '../src/models/vehicle-model.js?v=201';
-import { getMapDefinition } from '../src/maps/index.js?v=201';
-import { createWeaponViewModel } from '../src/models/weapon-model.js?v=201';
-import { WEAPON_DEFS } from '../src/weapons.js?v=201';
+import { MineSystem } from '../src/world/MineSystem.js?v=202';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=202';
+import { PlayerController } from '../src/player/PlayerController.js?v=202';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=202';
+import { VehicleManager } from '../src/vehicles.js?v=202';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=202';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=202';
+import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=202';
+import { evaluateRescueScoreUtility } from '../src/bots/MedicAI.js?v=202';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=202';
+import { getMapDefinition } from '../src/maps/index.js?v=202';
+import { createWeaponViewModel } from '../src/models/weapon-model.js?v=202';
+import { WEAPON_DEFS } from '../src/weapons.js?v=202';
 
 let passed = 0;
 let failed = 0;
@@ -526,6 +526,25 @@ test('v201 Sniper / non-pilot infantry can board a called Airlift Ride Helicopte
     false,
     'Sniper cannot hijack Seat [F1] Pilot controls on Airlift Ride Helicopter under strict doctrine'
   );
+});
+
+test('v202 CoD Gun-Feel Pool: 3D brass/12G shell ejection, muzzle smoke wisps & dynamic muzzle flash light', () => {
+  const cam = new THREE.Group();
+  const p = Object.create(PlayerController.prototype);
+  p.camera = cam;
+  p.adsAmount = 0.8;
+
+  p.spawnFirstPersonShellAndFlash({ category: 'rifle', pellets: 1 }, false);
+  assert.ok(Array.isArray(p._brassPool) && p._brassPool.length === 12, '12-slot recycled brass pool initialized');
+  assert.equal(p._brassPool[0].mesh.visible, true, 'ejected brass casing becomes visible on shot');
+  assert.ok(p._muzzleSmokePool && p._muzzleSmokePool[0].mesh.visible, 'rising muzzle smoke wisp spawns on shot');
+  assert.ok(p._muzzleFlashLight && p._muzzleFlashLight.intensity > 1.5, 'dynamic muzzle flash light pulses on unsuppressed shot');
+
+  // Step 0.6s -> brass & smoke recycle cleanly to invisible and flash light decays to 0
+  for (let i = 0; i < 20; i++) p.stepFirstPersonShellsAndFlash(0.035);
+  assert.equal(p._brassPool[0].mesh.visible, false, 'ejected brass recycles cleanly after flight');
+  assert.equal(p._muzzleSmokePool[0].mesh.visible, false, 'muzzle smoke fades and hides cleanly');
+  assert.equal(p._muzzleFlashLight.intensity, 0, 'dynamic muzzle flash light extinguishes after 1-2 frames');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

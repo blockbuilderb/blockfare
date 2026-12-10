@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=201';
+import { sound } from '../audio.js?v=202';
 import {
   DEV_OPTIONS,
   PLAYER,
@@ -9,22 +9,22 @@ import {
   DEPLOYABLES,
   getAllowedRoleIds,
   resolveRoleForEra
-} from '../config.js?v=201';
-import { events } from '../events.js?v=201';
+} from '../config.js?v=202';
+import { events } from '../events.js?v=202';
 import {
   WEAPON_DEFS,
   ATTACHMENT_CATALOG,
   createWeaponViewModel,
   getWeaponHipOffsetX
-} from '../weapons.js?v=201';
-import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=201';
+} from '../weapons.js?v=202';
+import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=202';
 import {
   evaluateMarksmanShot,
   computeBallisticSolution,
   syncActiveMarksmanTitle,
   saveMarksmanProfile,
   loadMarksmanProfile
-} from './MarksmanSystem.js?v=201';
+} from './MarksmanSystem.js?v=202';
 
 function markShared(asset) {
   if (asset) {
@@ -1932,6 +1932,17 @@ export const CombatMethods = {
       );
       // 4) High-frequency mechanical bolt vibration envelope
       this._cqbVibAmp = Math.min(1.65, Math.max(this._cqbVibAmp || 0, 0.95 * kScale));
+      // 5) 3D Peripheral Brass/Hull Ejection + Muzzle Smoke Wisp + 1-2 Frame Dynamic Muzzle Flash Light
+      if (typeof this.spawnFirstPersonShellAndFlash === 'function') {
+        this.spawnFirstPersonShellAndFlash(def, Boolean(isSilenced));
+      }
+      // Randomize 3D star muzzle flash Z-rotation so every shot flickers organically
+      const mf = cur.mesh?.getObjectByName?.('muzzleFlash');
+      if (mf) mf.rotation.z = Math.random() * Math.PI * 2;
+      // 6) CoD Last-5-Rounds Metallic Magazine Spring Warning Ping
+      if ((def.clipSize || 0) >= 10 && cur.clip > 0 && cur.clip <= 5) {
+        sound.playLowAmmoMagPing?.(cur.clip);
+      }
     }
     this.boltCycleTimer = 0.09;
     this.triggerPullTimer = 0.085;

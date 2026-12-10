@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=201';
-import { VehicleManager } from '../src/vehicles.js?v=201';
-import { FortificationMethods } from '../src/player/FortificationBuilder.js?v=201';
-import { BOT } from '../src/config.js?v=201';
+import { MineSystem } from '../src/world/MineSystem.js?v=202';
+import { VehicleManager } from '../src/vehicles.js?v=202';
+import { FortificationMethods } from '../src/player/FortificationBuilder.js?v=202';
+import { BOT } from '../src/config.js?v=202';
 
 let passed = 0;
 let failed = 0;

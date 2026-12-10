@@ -10,9 +10,9 @@
 // - Adaptive General MIDI Combat Soundtrack & Orchestral Stingers (MidiSynthEngine)
 // ============================================================================
 
-import { AUDIO_PACK, FLAT_AUDIO_PROFILES } from './audio-pack.js?v=201';
-import { AUDIO } from '../config.js?v=201';
-import { MidiSynthEngine } from './MidiSynthEngine.js?v=201';
+import { AUDIO_PACK, FLAT_AUDIO_PROFILES } from './audio-pack.js?v=202';
+import { AUDIO } from '../config.js?v=202';
+import { MidiSynthEngine } from './MidiSynthEngine.js?v=202';
 
 const AUDIO_STORAGE_KEY = 'bb_audio_settings_v1';
 const SPEED_OF_SOUND = AUDIO.SPEED_OF_SOUND_MPS || 343;
@@ -1786,20 +1786,43 @@ export class SoundManager {
     const catMult = this.getCategoryMult('weapons');
     if (catMult <= 0.001) return;
 
+    const now = this.ctx.currentTime;
+    // CoD Pitch-Ramping Hit Combo: consecutive hits within 550ms ramp slightly higher to build tension!
+    const wallMs = this._nowMs();
+    if (wallMs - (this._lastHitmarkerMs || 0) <= 550) {
+      this._hitComboCount = Math.min(7, (this._hitComboCount || 0) + 1);
+    } else {
+      this._hitComboCount = 0;
+    }
+    this._lastHitmarkerMs = wallMs;
+    const pitchRamp = 1 + (this._hitComboCount || 0) * 0.062;
+
     if (mode === 'armor') {
+      // Ceramic / armor plate crackle + metallic ricochet
+      const crackOsc = this.ctx.createOscillator();
+      const crackGain = this.ctx.createGain();
+      crackOsc.type = 'sawtooth';
+      crackOsc.frequency.setValueAtTime(3400 * Math.min(1.25, pitchRamp), now);
+      crackOsc.frequency.exponentialRampToValueAtTime(1450, now + 0.036);
+      crackGain.gain.setValueAtTime(0.085 * catMult, now);
+      crackGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.042);
+      crackOsc.connect(crackGain);
+      crackGain.connect(this.masterBus);
+      this._bindOneShotCleanup(crackOsc, crackGain, false);
+      crackOsc.start(now);
+      crackOsc.stop(now + 0.046);
       if (this.playProfile('armor_ricochet', 0, 0, 0, catMult)) return;
     }
 
-    // Crisp ZzFX-style dual-layer tactile hitmarker (meaty thud + headshot/kill metallic bell)
-    const now = this.ctx.currentTime;
+    // Crisp CoD dual-layer tactile hitmarker (pitch-ramped "tink" + kill-confirm bass "thunk" + headshot bell!)
     const isKillOrHead = mode === 'headshot' || mode === 'kill';
     const thud = this.ctx.createOscillator();
     const tg = this.ctx.createGain();
     thud.type = 'triangle';
-    thud.frequency.setValueAtTime(isKillOrHead ? 1920 : 1320, now);
-    thud.frequency.exponentialRampToValueAtTime(340, now + 0.042);
-    tg.gain.setValueAtTime(0.2 * catMult, now);
-    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.046);
+    thud.frequency.setValueAtTime((isKillOrHead ? 1960 : 1340) * pitchRamp, now);
+    thud.frequency.exponentialRampToValueAtTime(360 * Math.min(1.25, pitchRamp), now + 0.040);
+    tg.gain.setValueAtTime(0.21 * catMult, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
     thud.connect(tg);
     tg.connect(this.masterBus);
     this._bindOneShotCleanup(thud, tg, false);
@@ -1807,18 +1830,66 @@ export class SoundManager {
     thud.stop(now + 0.05);
 
     if (isKillOrHead) {
+      // 1) CoD Signature Deep Bass Kill-Confirm "Thunk"
+      const killBass = this.ctx.createOscillator();
+      const kbGain = this.ctx.createGain();
+      killBass.type = 'sine';
+      killBass.frequency.setValueAtTime(mode === 'headshot' ? 165 : 142, now);
+      killBass.frequency.exponentialRampToValueAtTime(44, now + 0.095);
+      kbGain.gain.setValueAtTime(0.26 * catMult, now);
+      kbGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.105);
+      killBass.connect(kbGain);
+      kbGain.connect(this.masterBus);
+      this._bindOneShotCleanup(killBass, kbGain, false);
+      killBass.start(now);
+      killBass.stop(now + 0.11);
+
+      // 2) Crisp Headshot / Kill Metallic Confirm Ring
       const bell = this.ctx.createOscillator();
       const bg = this.ctx.createGain();
       bell.type = 'sine';
-      bell.frequency.setValueAtTime(mode === 'headshot' ? 2640 : 2120, now + 0.012);
-      bell.frequency.exponentialRampToValueAtTime(1760, now + 0.14);
-      bg.gain.setValueAtTime(0.14 * catMult, now + 0.012);
-      bg.gain.exponentialRampToValueAtTime(0.0008, now + 0.15);
+      bell.frequency.setValueAtTime(mode === 'headshot' ? 2720 : 2160, now + 0.010);
+      bell.frequency.exponentialRampToValueAtTime(1780, now + 0.135);
+      bg.gain.setValueAtTime(0.145 * catMult, now + 0.010);
+      bg.gain.exponentialRampToValueAtTime(0.0008, now + 0.145);
       bell.connect(bg);
       bg.connect(this.masterBus);
       this._bindOneShotCleanup(bell, bg, false);
-      bell.start(now + 0.012);
-      bell.stop(now + 0.16);
+      bell.start(now + 0.010);
+      bell.stop(now + 0.155);
+      this._hitComboCount = 0;
+    }
+  }
+
+  /**
+   * Subtle CoD Last-5-Rounds Metallic Magazine Warning: rising spring "ting" on the final 1..5 rounds
+   * so players hear their mag running dry instinctively without looking away from the red dot.
+   */
+  playLowAmmoMagPing(remainingRounds = 1) {
+    this.init();
+    if (!this.ctx || !this.masterBus) return;
+    if (remainingRounds <= 0 || remainingRounds > 5) return;
+    const catMult = this.getCategoryMult('weapons');
+    if (catMult <= 0.001) return;
+    const now = this.ctx.currentTime + 0.014;
+    const urgency = (6 - remainingRounds) / 5; // 0.2 at 5 left -> 1.0 at 1 left
+    try {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      const f0 = 1750 + urgency * 950;
+      osc.frequency.setValueAtTime(f0, now);
+      osc.frequency.exponentialRampToValueAtTime(f0 * 1.12, now + 0.042);
+      gain.gain.setValueAtTime(0.0001, now - 0.002);
+      gain.gain.setValueAtTime((0.032 + urgency * 0.045) * catMult, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.052);
+      osc.connect(gain);
+      gain.connect(this.masterBus);
+      this._bindOneShotCleanup(osc, gain, false);
+      osc.start(now);
+      osc.stop(now + 0.058);
+    } catch (_) {
+      // Ignore scheduling edge cases
     }
   }
 

@@ -1,31 +1,31 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=201';
-import { sound } from '../audio.js?v=201';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=201';
+import { VOXEL_SIZE } from '../world.js?v=202';
+import { sound } from '../audio.js?v=202';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=202';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=201';
+} from '../utils/KeyboardShortcuts.js?v=202';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=201';
-import { events, makeEventBridge } from '../events.js?v=201';
-import { GunsmithMethods } from './GunsmithState.js?v=201';
-import { FortificationMethods } from './FortificationBuilder.js?v=201';
-import { CommanderMethods } from './CommanderAbilities.js?v=201';
-import { VehicleControlMethods } from './VehicleControl.js?v=201';
-import { CombatMethods } from './PlayerCombat.js?v=201';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=201';
+} from '../models/weapon-model.js?v=202';
+import { events, makeEventBridge } from '../events.js?v=202';
+import { GunsmithMethods } from './GunsmithState.js?v=202';
+import { FortificationMethods } from './FortificationBuilder.js?v=202';
+import { CommanderMethods } from './CommanderAbilities.js?v=202';
+import { VehicleControlMethods } from './VehicleControl.js?v=202';
+import { CombatMethods } from './PlayerCombat.js?v=202';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=202';
 import {
   loadSavedSoldierAppearance,
   saveSoldierAppearance,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=201';
+} from '../assets/soldier-cosmetics.js?v=202';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -33,7 +33,7 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=201';
+} from '../core/StateMachines.js?v=202';
 
 const _pcUpAxis = new THREE.Vector3(0, 1, 0);
 const _pcAnchorOrigin = new THREE.Vector3();
@@ -2021,6 +2021,149 @@ export class PlayerController {
   }
 
   /**
+   * Spawns a spinning 3D brass casing (or red 12G shotgun hull) from the ejection port into
+   * the player's peripheral vision, plus a rising gunpowder smoke wisp and 1-2 frame muzzle flash light!
+   */
+  spawnFirstPersonShellAndFlash(def, isSilenced = false) {
+    if (!this.camera || !def || def.isBow || def.isCrossbow || def.type === 'melee_sword') return;
+    const isShotgun = def.category === 'shotgun' || (def.pellets || 1) > 1;
+    const isHeavy = def.category === 'sniper' || def.category === 'amr' || def.category === 'lmg';
+
+    // 1. Pooled 3D Ejected Brass Casing / Red 12G Hull (zero per-shot geometry allocation!)
+    if (!this._brassPool) {
+      const brassGeo = new THREE.CylinderGeometry(0.0042, 0.0042, 0.022, 6);
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xe6b84c, metalness: 0.88, roughness: 0.24 });
+      const hullMat = new THREE.MeshStandardMaterial({ color: 0xc0392b, metalness: 0.25, roughness: 0.55 });
+      this._brassMats = { brass: brassMat, hull: hullMat };
+      this._brassPool = [];
+      for (let i = 0; i < 12; i++) {
+        const m = new THREE.Mesh(brassGeo, brassMat);
+        m.visible = false;
+        m.frustumCulled = false;
+        this.camera.add(m);
+        this._brassPool.push({ mesh: m, life: 0, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, rz: 0 });
+      }
+      this._brassIdx = 0;
+    }
+    const slot = this._brassPool[this._brassIdx % this._brassPool.length];
+    this._brassIdx = (this._brassIdx + 1) % this._brassPool.length;
+    slot.mesh.material = isShotgun ? this._brassMats.hull : this._brassMats.brass;
+    const cScale = isShotgun ? 1.45 : isHeavy ? 1.3 : 1.0;
+    slot.mesh.scale.set(cScale, cScale, cScale);
+    const adsBlend = this.adsAmount || 0;
+    // Eject from right-side receiver port in camera-local space
+    slot.mesh.position.set(
+      THREE.MathUtils.lerp(0.15, 0.055, adsBlend),
+      THREE.MathUtils.lerp(-0.15, -0.055, adsBlend),
+      THREE.MathUtils.lerp(-0.34, -0.24, adsBlend)
+    );
+    slot.mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.PI * 0.5);
+    slot.vx = 0.85 + Math.random() * 0.45;
+    slot.vy = 0.42 + Math.random() * 0.35;
+    slot.vz = 0.12 + Math.random() * 0.22;
+    slot.rx = (Math.random() - 0.5) * 26;
+    slot.ry = 14 + Math.random() * 14;
+    slot.rz = (Math.random() - 0.5) * 22;
+    slot.life = 0.46;
+    slot.mesh.visible = true;
+
+    // 2. Pooled Rising Gunpowder Muzzle Smoke Wisp
+    if (!this._muzzleSmokePool) {
+      const smGeo = new THREE.PlaneGeometry(0.11, 0.11);
+      this._muzzleSmokePool = [];
+      for (let i = 0; i < 6; i++) {
+        const smMat = new THREE.MeshBasicMaterial({
+          color: 0xd8dce0,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        });
+        const m = new THREE.Mesh(smGeo, smMat);
+        m.visible = false;
+        m.frustumCulled = false;
+        this.camera.add(m);
+        this._muzzleSmokePool.push({ mesh: m, mat: smMat, life: 0, maxLife: 0.36, vx: 0, vy: 0 });
+      }
+      this._muzzleSmokeIdx = 0;
+    }
+    const sm = this._muzzleSmokePool[this._muzzleSmokeIdx % this._muzzleSmokePool.length];
+    this._muzzleSmokeIdx = (this._muzzleSmokeIdx + 1) % this._muzzleSmokePool.length;
+    sm.mesh.position.set(
+      THREE.MathUtils.lerp(0.10, 0.0, adsBlend) + (Math.random() - 0.5) * 0.025,
+      THREE.MathUtils.lerp(-0.14, -0.04, adsBlend),
+      -0.62
+    );
+    sm.mesh.scale.setScalar(0.55);
+    sm.mesh.rotation.z = Math.random() * Math.PI * 2;
+    sm.vx = (Math.random() - 0.5) * 0.14;
+    sm.vy = 0.28 + Math.random() * 0.16;
+    sm.maxLife = isSilenced ? 0.24 : 0.36;
+    sm.life = sm.maxLife;
+    sm.mat.opacity = isSilenced ? 0.11 : 0.19;
+    sm.mesh.visible = true;
+
+    // 3. 1-2 Frame Warm Orange Dynamic Muzzle Flash PointLight (illuminates rifle rail, hands & nearby hallway walls!)
+    if (!isSilenced) {
+      if (!this._muzzleFlashLight && typeof THREE.PointLight === 'function') {
+        this._muzzleFlashLight = new THREE.PointLight(0xffaa44, 0, 9.5, 2.0);
+        this._muzzleFlashLight.position.set(0.04, -0.05, -0.58);
+        this.camera.add(this._muzzleFlashLight);
+      }
+      if (this._muzzleFlashLight) {
+        this._muzzleFlashLight.intensity = isShotgun || isHeavy ? 3.8 : 2.6;
+        this._muzzleFlashLightTimer = 0.042;
+      }
+    }
+  }
+
+  stepFirstPersonShellsAndFlash(dt) {
+    const safeDt = Math.min(0.05, Math.max(0, dt || 0));
+    if (this._brassPool) {
+      for (let i = 0; i < this._brassPool.length; i++) {
+        const s = this._brassPool[i];
+        if (s.life <= 0) continue;
+        s.life -= safeDt;
+        if (s.life <= 0) {
+          s.mesh.visible = false;
+          continue;
+        }
+        s.vy -= 4.8 * safeDt;
+        s.mesh.position.x += s.vx * safeDt;
+        s.mesh.position.y += s.vy * safeDt;
+        s.mesh.position.z += s.vz * safeDt;
+        s.mesh.rotation.x += s.rx * safeDt;
+        s.mesh.rotation.y += s.ry * safeDt;
+        s.mesh.rotation.z += s.rz * safeDt;
+      }
+    }
+    if (this._muzzleSmokePool) {
+      for (let i = 0; i < this._muzzleSmokePool.length; i++) {
+        const sm = this._muzzleSmokePool[i];
+        if (sm.life <= 0) continue;
+        sm.life -= safeDt;
+        if (sm.life <= 0) {
+          sm.mesh.visible = false;
+          continue;
+        }
+        const frac = sm.life / sm.maxLife;
+        sm.mesh.position.x += sm.vx * safeDt;
+        sm.mesh.position.y += sm.vy * safeDt;
+        sm.mesh.scale.setScalar(0.55 + (1 - frac) * 1.45);
+        sm.mat.opacity = frac * 0.18;
+      }
+    }
+    if (this._muzzleFlashLight) {
+      if ((this._muzzleFlashLightTimer || 0) > 0) {
+        this._muzzleFlashLightTimer = Math.max(0, this._muzzleFlashLightTimer - safeDt);
+        this._muzzleFlashLight.intensity *= Math.pow(0.002, safeDt);
+      } else if (this._muzzleFlashLight.intensity > 0) {
+        this._muzzleFlashLight.intensity = 0;
+      }
+    }
+  }
+
+  /**
    * Returns true ONLY on the Blocktown CQB Nuketown Arena (`urban_docks` / `mapDef.isInfantryCqb`),
    * enabling snappy Call of Duty arcade gunplay & movement while keeping large Conquest maps tactical.
    */
@@ -2572,10 +2715,11 @@ export class PlayerController {
       }
     }
 
-    // CoD Snappy Gun-Feel Springs & Tactical Slide Cooldown (active across ALL maps!)
+    // CoD Snappy Gun-Feel Springs, 3D Brass Casings, Muzzle Light & Tactical Slide Cooldown (active across ALL maps!)
     if (!this.dead && !this.downed) {
       this._cqbSlideCooldown = Math.max(0, (this._cqbSlideCooldown || 0) - dt);
       this.stepCqbGunFeelSprings(dt);
+      this.stepFirstPersonShellsAndFlash(dt);
     } else {
       this._cqbSlideTimer = 0;
       this._cqbSlideRoll = 0;
@@ -3589,8 +3733,11 @@ export class PlayerController {
     }
 
     // Decay recoil, visual roll/bolt/trigger kinematics, weapon sway, suppression & explosion trauma
-    this.recoilOffsetPitch *= Math.pow(0.055, dt);
-    this.recoilOffsetYaw = (this.recoilOffsetYaw || 0) * Math.pow(0.035, dt);
+    // CoD Snappy Recoil Reset: aggressive return-to-center the moment you release the trigger ("taming the gun")!
+    const triggerReleased = !this.isFiring || (this.fireTimer || 0) > 0.08;
+    const pitchResetBase = triggerReleased ? 0.011 : 0.055;
+    this.recoilOffsetPitch *= Math.pow(pitchResetBase, dt);
+    this.recoilOffsetYaw = (this.recoilOffsetYaw || 0) * Math.pow(triggerReleased ? 0.012 : 0.035, dt);
     this.recoilScopeRoll = (this.recoilScopeRoll || 0) * Math.pow(0.03, dt);
     this.recoilKickZ *= Math.pow(0.02, dt);
     this.recoilVisualPitch = (this.recoilVisualPitch || 0) * Math.pow(0.015, dt);
@@ -3932,6 +4079,12 @@ export class PlayerController {
         adsZ
       );
       cur.mesh.position.lerpVectors(hipPos, adsPos, this.adsAmount);
+      // CoD Curved ADS Shoulder-Catch S-Arc: subtle organic dip & roll settle as stock catches your cheek!
+      const adsArc = Math.sin(THREE.MathUtils.clamp(this.adsAmount || 0, 0, 1) * Math.PI);
+      if (adsArc > 0.005) {
+        cur.mesh.position.x += adsArc * 0.014;
+        cur.mesh.position.y -= adsArc * 0.012;
+      }
 
       const animRefs = this._getWeaponAnimRefs(cur.mesh);
       if (animRefs.opticSight) {
@@ -4329,10 +4482,11 @@ export class PlayerController {
           (cqbAdsArcade ? (this._cqbGunRoll || 0) * 0.85 : 0);
         const dipPitch = (this.landingDip || 0) * 1.15 * (1 - this.adsAmount * 0.75);
 
+        const adsArcRoll = -Math.sin(THREE.MathUtils.clamp(this.adsAmount || 0, 0, 1) * Math.PI) * 0.095;
         cur.mesh.rotation.set(
           this.swayY * 1.5 + adsPitchTilt + sprRotX + drawPitch + bandPitch + recVisPitch + dipPitch,
           this.swayX * 1.5 + sprRotY + drawYaw,
-          cantedRoll + sprRotZ + drawRoll + bandRoll + recVisRoll
+          cantedRoll + adsArcRoll + sprRotZ + drawRoll + bandRoll + recVisRoll
         );
         if (magMesh) {
           magMesh.position.set(0, baseMagY, baseMagZ);

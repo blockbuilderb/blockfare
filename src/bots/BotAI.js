@@ -1,9 +1,9 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=201';
-import { BOT } from '../config.js?v=201';
-import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=201';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=201';
-import { events } from '../events.js?v=201';
+import { sound } from '../audio.js?v=202';
+import { BOT } from '../config.js?v=202';
+import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=202';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=202';
+import { events } from '../events.js?v=202';
 
 const BACKBLAST_COLOR = new THREE.Color(0x95a5a6);
 
@@ -4051,8 +4051,11 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
     parts.pelvisGroup.position.y = hipY;
     parts.upperBody.position.y = THREE.MathUtils.lerp(hipY, 0.24, pr);
 
-    // Upper body forward sprint lean, one-knee brace, or full prone chest-on-elbows pitch
-    const flinchPitch = bot.flinchTimer > 0 ? -0.32 * (1 - pr * 0.6) : 0;
+    // Upper body forward sprint lean, one-knee brace, or full prone chest-on-elbows pitch + CoD sharp hit-flinch stagger!
+    const flinchEnv = bot.flinchTimer > 0 ? Math.min(1.5, (bot.flinchTimer / 0.18) * (bot._flinchImpulse || 1.0)) : 0;
+    const flinchPitch = flinchEnv > 0 ? -0.44 * flinchEnv * (1 - pr * 0.6) : 0;
+    const flinchYaw = flinchEnv > 0 ? (bot._flinchSide || 0.3) * flinchEnv * (1 - pr * 0.7) : 0;
+    const flinchRoll = flinchEnv > 0 ? -(bot._flinchSide || 0.3) * 0.62 * flinchEnv * (1 - pr * 0.7) : 0;
     const transitionLean = isGettingUp
       ? 0.44 * (1 - (bot.standUpProgress || 0) * 0.5)
       : isEquippingWeapon
@@ -4064,8 +4067,8 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
         : cr * 0.18 + transitionLean + bot.aimPitch * 0.35 * (bot.aimRaiseProgress || 0)) +
       flinchPitch;
     parts.upperBody.rotation.x = THREE.MathUtils.lerp(uprightTorsoPitch, 1.38 + flinchPitch, pr);
-    parts.upperBody.rotation.y = isSprintingOut ? Math.sin(bot.animPhase) * 0.1 : 0;
-    parts.upperBody.rotation.z = -bot.leanAmount * 0.24 * (1 - pr);
+    parts.upperBody.rotation.y = (isSprintingOut ? Math.sin(bot.animPhase) * 0.1 : 0) + flinchYaw;
+    parts.upperBody.rotation.z = -bot.leanAmount * 0.24 * (1 - pr) + flinchRoll;
 
     // Dynamic Cape / Cloak Billow & Sprint Sway (zero cost if soldier has no cape)
     if (parts.capePivot && !parts.capeIsRigid) {

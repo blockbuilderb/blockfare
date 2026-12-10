@@ -1,22 +1,22 @@
 import * as THREE from '../../vendor/three.module.js';
-import { BOT, FORMATION, SQUAD_KIT_CAPS } from '../config.js?v=201';
-import { sound } from '../audio.js?v=201';
-import { tmpVec3 } from '../utils/VectorPool.js?v=201';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=201';
-import { events, makeEventBridge } from '../events.js?v=201';
+import { BOT, FORMATION, SQUAD_KIT_CAPS } from '../config.js?v=202';
+import { sound } from '../audio.js?v=202';
+import { tmpVec3 } from '../utils/VectorPool.js?v=202';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=202';
+import { events, makeEventBridge } from '../events.js?v=202';
 import {
   createSoldierMesh,
   updateSoldierEquippedWeapon,
   getDefaultWeaponIdForRole
-} from './SoldierMeshFactory.js?v=201';
-import { pickAiSoldierAppearance } from '../assets/soldier-cosmetics.js?v=201';
-import { SightlineMethods } from './SightlineSystem.js?v=201';
-import { MedicAIMethods } from './MedicAI.js?v=201';
-import { BotAIMethods } from './BotAI.js?v=201';
+} from './SoldierMeshFactory.js?v=202';
+import { pickAiSoldierAppearance } from '../assets/soldier-cosmetics.js?v=202';
+import { SightlineMethods } from './SightlineSystem.js?v=202';
+import { MedicAIMethods } from './MedicAI.js?v=202';
+import { BotAIMethods } from './BotAI.js?v=202';
 import {
   createBaseProtectionFSM,
   syncBaseProtectionFSM
-} from '../core/StateMachines.js?v=201';
+} from '../core/StateMachines.js?v=202';
 
 // Shared 3D geometry & additive materials for AI Tarkov "4x Portable Sun" flashlight sweatlords!
 const _botQuadSunOrbGeo = new THREE.SphereGeometry(0.18, 8, 8);
@@ -2427,7 +2427,9 @@ export class BotManager {
     }
 
     let hitType = isHeadshot ? 'headshot' : 'normal';
-    bot.flinchTimer = bot.inFriendlyForwardBase ? 0.11 : 0.22;
+    bot.flinchTimer = bot.inFriendlyForwardBase ? 0.12 : 0.22;
+    bot._flinchImpulse = Math.min(1.55, 0.65 + (amount || 20) / 52 + (isHeadshot ? 0.35 : 0));
+    bot._flinchSide = (Math.random() < 0.5 ? -1 : 1) * (0.28 + Math.random() * 0.24);
     bot.underFireTimer = 2.4;
     if (bot.rescuer) {
       bot.rescuer.underFireTimer = Math.max(bot.rescuer.underFireTimer || 0, 2.4);
