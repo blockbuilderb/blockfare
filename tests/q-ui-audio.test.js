@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SoundManager, MidiSynthEngine } from '../src/audio/index.js?v=206';
-import { AUDIO } from '../src/config.js?v=206';
-import { HudRenderer } from '../src/ui/HudRenderer.js?v=206';
-import { DamageIndicators } from '../src/ui/DamageIndicators.js?v=206';
-import { CommandPanel } from '../src/ui/CommandPanel.js?v=206';
+import { SoundManager, MidiSynthEngine } from '../src/audio/index.js?v=207';
+import { AUDIO } from '../src/config.js?v=207';
+import { HudRenderer } from '../src/ui/HudRenderer.js?v=207';
+import { DamageIndicators } from '../src/ui/DamageIndicators.js?v=207';
+import { CommandPanel } from '../src/ui/CommandPanel.js?v=207';
 
 function makeStrictParam(initial = 0) {
   const scheduled = [];

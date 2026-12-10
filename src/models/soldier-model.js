@@ -5,11 +5,11 @@
 // ============================================================================
 
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../assets/textures.js?v=206';
-import { WEAPON_DEFS } from '../assets/weapon-defs.js?v=206';
-import { createWeaponViewModel } from './weapon-model.js?v=206';
-import { applySoldierAccessories } from './soldier-accessories.js?v=206';
-export { applySoldierAccessories } from './soldier-accessories.js?v=206';
+import { TEXTURES } from '../assets/textures.js?v=207';
+import { WEAPON_DEFS } from '../assets/weapon-defs.js?v=207';
+import { createWeaponViewModel } from './weapon-model.js?v=207';
+import { applySoldierAccessories } from './soldier-accessories.js?v=207';
+export { applySoldierAccessories } from './soldier-accessories.js?v=207';
 
 export function getDefaultWeaponIdForRole(team = 'US', role = 'ASSAULT') {
   const r = String(role || 'ASSAULT').toUpperCase();
@@ -332,21 +332,40 @@ function getSharedGeometries() {
   if (!sharedGeos) {
     const rpgLauncherTube = markShared(new THREE.CylinderGeometry(0.055, 0.065, 1.05, 8));
     const rpgWarheadCone = markShared(new THREE.ConeGeometry(0.095, 0.32, 6));
+    // Sculpted Domed Ballistic Helmet (FAST / Ratnik low-poly hemisphere shell + slight front/rear elongation)
+    const helmetDome = new THREE.SphereGeometry(0.242, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.58);
+    helmetDome.scale(1.0, 0.92, 1.08);
+    helmetDome.translate(0, -0.04, 0);
+    markShared(helmetDome);
+
+    // V-Taper Athletic Torso & Contoured Ballistic Plate Carrier (8-sided beveled oval instead of raw cube!)
+    const torsoGeo = new THREE.CylinderGeometry(0.275, 0.222, 0.68, 8);
+    torsoGeo.scale(1.04, 1.0, 0.64);
+    markShared(torsoGeo);
+
+    const vestGeo = new THREE.CylinderGeometry(0.30, 0.262, 0.48, 8);
+    vestGeo.scale(1.06, 1.0, 0.72);
+    markShared(vestGeo);
+
+    const beltGeo = new THREE.CylinderGeometry(0.255, 0.255, 0.115, 8);
+    beltGeo.scale(1.08, 1.0, 0.68);
+    markShared(beltGeo);
+
     sharedGeos = {
-      belt: markShared(new THREE.BoxGeometry(0.556, 0.12, 0.338)),
-      thigh: markShared(new THREE.BoxGeometry(0.22, 0.36, 0.22)),
-      kneePad: markShared(new THREE.BoxGeometry(0.246, 0.1, 0.068)),
-      shin: markShared(new THREE.BoxGeometry(0.2, 0.34, 0.2)),
-      boot: markShared(new THREE.BoxGeometry(0.22, 0.14, 0.29)),
-      torso: markShared(new THREE.BoxGeometry(0.52, 0.68, 0.28)),
-      vest: markShared(new THREE.BoxGeometry(0.575, 0.48, 0.365)),
+      belt: beltGeo,
+      thigh: markShared(new THREE.CylinderGeometry(0.118, 0.095, 0.37, 7)),
+      kneePad: markShared(new THREE.BoxGeometry(0.185, 0.095, 0.062)),
+      shin: markShared(new THREE.CylinderGeometry(0.094, 0.076, 0.35, 7)),
+      boot: markShared(new THREE.BoxGeometry(0.185, 0.135, 0.285)),
+      torso: torsoGeo,
+      vest: vestGeo,
       magPouch: markShared(new THREE.BoxGeometry(0.11, 0.18, 0.065)),
       magPouchTrio: _mergeStaticBoxGeos([
-        [0.11, 0.18, 0.065, -0.14, 0.28, 0.205],
-        [0.11, 0.18, 0.065, 0, 0.28, 0.205],
-        [0.11, 0.18, 0.065, 0.14, 0.28, 0.205]
+        [0.105, 0.17, 0.062, -0.135, 0.28, 0.205],
+        [0.105, 0.17, 0.062, 0, 0.28, 0.205],
+        [0.105, 0.17, 0.062, 0.135, 0.28, 0.205]
       ]),
-      backpack: markShared(new THREE.BoxGeometry(0.38, 0.42, 0.18)),
+      backpack: markShared(new THREE.BoxGeometry(0.36, 0.42, 0.18)),
       medicCross: _mergeStaticBoxGeos([
         [0.18, 0.05, 0.022, 0, 0.38, -0.32],
         [0.05, 0.18, 0.024, 0, 0.38, -0.324]
@@ -358,19 +377,23 @@ function getSharedGeometries() {
       reconAntenna: markShared(new THREE.BoxGeometry(0.025, 0.55, 0.025)),
       slAntenna: markShared(new THREE.BoxGeometry(0.03, 0.72, 0.03)),
       slAntennaTip: markShared(new THREE.BoxGeometry(0.06, 0.08, 0.06)),
-      neck: markShared(new THREE.BoxGeometry(0.24, 0.12, 0.24)),
-      head: markShared(new THREE.BoxGeometry(0.36, 0.36, 0.36)),
-      balaclava: markShared(new THREE.BoxGeometry(0.39, 0.175, 0.39)),
-      goggles: markShared(new THREE.BoxGeometry(0.37, 0.11, 0.072)),
-      helmet: markShared(new THREE.BoxGeometry(0.435, 0.215, 0.435)),
-      nvgMount: markShared(new THREE.BoxGeometry(0.1, 0.09, 0.055)),
-      rankBand: markShared(new THREE.BoxGeometry(0.46, 0.048, 0.46)),
-      upperArm: markShared(new THREE.BoxGeometry(0.17, 0.32, 0.17)),
-      forearm: markShared(new THREE.BoxGeometry(0.15, 0.32, 0.15)),
-      gunReceiver: markShared(new THREE.BoxGeometry(0.075, 0.12, 0.48)),
-      gunBarrel: markShared(new THREE.BoxGeometry(0.04, 0.04, 0.36)),
-      gunMag: markShared(new THREE.BoxGeometry(0.055, 0.18, 0.09)),
-      gunOptic: markShared(new THREE.BoxGeometry(0.06, 0.07, 0.11)),
+      neck: markShared(new THREE.CylinderGeometry(0.102, 0.122, 0.14, 8)),
+      head: markShared(new THREE.CylinderGeometry(0.168, 0.142, 0.34, 8)),
+      balaclava: markShared(new THREE.CylinderGeometry(0.172, 0.152, 0.165, 8)),
+      goggles: markShared(new THREE.BoxGeometry(0.32, 0.095, 0.072)),
+      helmet: helmetDome,
+      nvgMount: markShared(new THREE.BoxGeometry(0.095, 0.085, 0.052)),
+      rankBand: markShared(new THREE.CylinderGeometry(0.246, 0.248, 0.045, 10, 1, true)),
+      upperArm: markShared(new THREE.CylinderGeometry(0.092, 0.076, 0.33, 7)),
+      shoulderPad: markShared(new THREE.SphereGeometry(0.102, 7, 5)),
+      forearm: markShared(new THREE.CylinderGeometry(0.076, 0.062, 0.32, 7)),
+      glove: markShared(new THREE.BoxGeometry(0.105, 0.105, 0.115)),
+      gunReceiver: markShared(new THREE.BoxGeometry(0.072, 0.115, 0.46)),
+      gunStock: markShared(new THREE.BoxGeometry(0.058, 0.125, 0.24)),
+      gunGrip: markShared(new THREE.BoxGeometry(0.05, 0.12, 0.06)),
+      gunBarrel: markShared(new THREE.CylinderGeometry(0.022, 0.025, 0.38, 6)),
+      gunMag: markShared(new THREE.BoxGeometry(0.052, 0.18, 0.085)),
+      gunOptic: markShared(new THREE.BoxGeometry(0.058, 0.068, 0.11)),
       muzzleFlash: markShared(new THREE.OctahedronGeometry(0.14, 0)),
       rpgLauncherTube,
       rpgWarheadCone,
@@ -390,7 +413,7 @@ function getSharedMaterials(team) {
       warheadMat: markShared(new THREE.MeshStandardMaterial({ color: 0x4b6542, roughness: 0.7, flatShading: true })),
       rpgTubeMat: markShared(new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.75, flatShading: true })),
       rpgShoulderConeMat: markShared(new THREE.MeshStandardMaterial({ color: 0x4b6542, roughness: 0.65, flatShading: true })),
-      gogglesMat: markShared(new THREE.MeshBasicMaterial({ color: 0x161a20, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })),
+      gogglesMat: markShared(new THREE.MeshStandardMaterial({ color: 0x101822, metalness: 0.72, roughness: 0.22, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })),
       tipCmdMat: markShared(new THREE.MeshBasicMaterial({ color: 0xf1c40f })),
       tipSlMat: markShared(new THREE.MeshBasicMaterial({ color: 0x2ecc71 })),
       bandCmdMat: markShared(new THREE.MeshBasicMaterial({ color: 0xf1c40f, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })),
@@ -400,9 +423,10 @@ function getSharedMaterials(team) {
 
   const teamKey = team === 'US' ? 'US' : 'RU';
   if (!sharedMats[teamKey]) {
-    const vestColor = teamKey === 'US' ? 0x263849 : 0x452d25;
-    const helmetColor = teamKey === 'US' ? 0x2980b9 : 0xc0392b;
-    const pouchColor = teamKey === 'US' ? 0x1c2a38 : 0x33201a;
+    // Authentic Military Faction Palette (matches US M1A2 Desert Tan vs RU T-90M Dark Pine-Green!)
+    const vestColor = teamKey === 'US' ? 0x877758 : 0x263623;
+    const helmetColor = teamKey === 'US' ? 0x9e8c68 : 0x2f432b;
+    const pouchColor = teamKey === 'US' ? 0x66583e : 0x1c261b;
     sharedMats[teamKey] = {
       uniformMat: markShared(
         new THREE.MeshStandardMaterial({
@@ -638,6 +662,9 @@ export function createSoldierMesh(
 
   const leftArm = new THREE.Group();
   leftArm.position.set(-0.31, 0.04, 0.04);
+  const leftShoulder = new THREE.Mesh(geos.shoulderPad, uniformMat);
+  leftShoulder.position.set(0.02, 0.02, 0.02);
+  leftShoulder.userData.hitZone = 'leftArm';
   const leftUpper = new THREE.Mesh(geos.upperArm, uniformMat);
   leftUpper.position.set(0.05, -0.1, 0.12);
   leftUpper.rotation.set(-0.75, 0.35, 0);
@@ -646,10 +673,16 @@ export function createSoldierMesh(
   leftFore.position.set(0.18, -0.16, 0.34);
   leftFore.rotation.set(-1.35, 0.52, 0);
   leftFore.userData.hitZone = 'leftArm';
-  leftArm.add(leftUpper, leftFore);
+  const leftGlove = new THREE.Mesh(geos.glove, bootMat);
+  leftGlove.position.set(0.25, -0.17, 0.45);
+  leftGlove.userData.skipHitbox = true;
+  leftArm.add(leftShoulder, leftUpper, leftFore, leftGlove);
 
   const rightArm = new THREE.Group();
   rightArm.position.set(0.31, 0.04, 0.04);
+  const rightShoulder = new THREE.Mesh(geos.shoulderPad, uniformMat);
+  rightShoulder.position.set(-0.02, 0.02, 0.02);
+  rightShoulder.userData.hitZone = 'rightArm';
   const rightUpper = new THREE.Mesh(geos.upperArm, uniformMat);
   rightUpper.position.set(-0.04, -0.1, 0.08);
   rightUpper.rotation.set(-0.65, -0.15, 0);
@@ -658,12 +691,21 @@ export function createSoldierMesh(
   rightFore.position.set(-0.09, -0.15, 0.26);
   rightFore.rotation.set(-1.3, -0.12, 0);
   rightFore.userData.hitZone = 'rightArm';
-  rightArm.add(rightUpper, rightFore);
+  const rightGlove = new THREE.Mesh(geos.glove, bootMat);
+  rightGlove.position.set(-0.11, -0.16, 0.38);
+  rightGlove.userData.skipHitbox = true;
+  rightArm.add(rightShoulder, rightUpper, rightFore, rightGlove);
 
   const gunGroup = new THREE.Group();
   gunGroup.position.set(0.18, -0.1, 0.38);
   const gunReceiver = new THREE.Mesh(geos.gunReceiver, gunMat);
+  const gunStock = new THREE.Mesh(geos.gunStock, pouchMat);
+  gunStock.position.set(0, -0.02, -0.31);
+  const gunGrip = new THREE.Mesh(geos.gunGrip, gunMat);
+  gunGrip.position.set(0, -0.09, -0.14);
+  gunGrip.rotation.x = -0.28;
   const gunBarrel = new THREE.Mesh(geos.gunBarrel, gunMat);
+  gunBarrel.rotation.x = Math.PI / 2;
   gunBarrel.position.set(0, 0.02, 0.34);
   const gunMag = new THREE.Mesh(geos.gunMag, pouchMat);
   gunMag.position.set(0, -0.12, 0.06);
@@ -673,17 +715,17 @@ export function createSoldierMesh(
 
   // Shape the shared-geometry AI weapon by role (zero extra geometries/materials for 250-bot scale!)
   if (packRole === 'RECON') {
-    gunBarrel.scale.set(0.9, 0.9, 1.55);
+    gunBarrel.scale.set(0.9, 1.55, 0.9);
     gunBarrel.position.set(0, 0.02, 0.44);
     gunOptic.scale.set(1.1, 1.25, 1.85);
   } else if (packRole === 'SUPPORT') {
     gunReceiver.scale.set(1.2, 1.15, 1.12);
-    gunBarrel.scale.set(1.15, 1.15, 1.28);
+    gunBarrel.scale.set(1.15, 1.28, 1.15);
     gunBarrel.position.set(0, 0.02, 0.38);
     gunMag.scale.set(1.65, 1.1, 1.35);
   } else if (packRole === 'MEDIC') {
     gunReceiver.scale.set(0.95, 1.0, 0.78);
-    gunBarrel.scale.set(0.95, 0.95, 0.72);
+    gunBarrel.scale.set(0.95, 0.72, 0.95);
     gunBarrel.position.set(0, 0.02, 0.25);
   }
 
@@ -696,7 +738,7 @@ export function createSoldierMesh(
   gunBarrel.userData.skipHitbox = true;
   gunMag.userData.skipHitbox = true;
   gunOptic.userData.skipHitbox = true;
-  gunGroup.add(gunReceiver, gunBarrel, gunMag, gunOptic, muzzleFlash);
+  gunGroup.add(gunReceiver, gunStock, gunGrip, gunBarrel, gunMag, gunOptic, muzzleFlash);
 
   const rpgShoulderGroup = new THREE.Group();
   rpgShoulderGroup.position.set(0.24, 0.12, 0.18);
