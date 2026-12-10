@@ -6,8 +6,8 @@
 //  3. jurassic_island  — JURASSIC ERA (Prehistoric Jungle Island — Humans vs Dinosaurs)
 // ============================================================================
 
-import { TERRAIN } from '../config.js?v=200';
-import { FRUGIS_RIVER_MAP } from './frugis-river.js?v=200';
+import { TERRAIN } from '../config.js?v=201';
+import { FRUGIS_RIVER_MAP } from './frugis-river.js?v=201';
 
 export const MEDIEVAL_CITADEL_MAP = {
   id: 'medieval_citadel',

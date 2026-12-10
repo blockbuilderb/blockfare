@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=200';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=200';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=200';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=200';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=200';
-import { events } from '../events.js?v=200';
+import { sound } from '../audio.js?v=201';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=201';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=201';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=201';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=201';
+import { events } from '../events.js?v=201';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=200';
+} from '../core/StateMachines.js?v=201';
 
 function markShared(asset) {
   if (asset) {
@@ -207,6 +207,13 @@ export const VehicleControlMethods = {
       sound.playEmptyClick?.();
       if (this.onAwardXp) {
         this.onAwardXp(0, '🔒 SEAT [F1] DRIVER/PILOT IS OCCUPIED BY ALLY TEAMMATE!');
+      }
+      return false;
+    }
+    if (seatIndex === 0 && v.isAircraft && this.squadDoctrineEnabled !== false && this.role !== 'pilot') {
+      sound.playEmptyClick?.();
+      if (this.onAwardXp) {
+        this.onAwardXp(0, '🔒 SEAT [F1] PILOT REQUIRES [COMBAT PILOT] LICENSE — STAY IN [F2+] PASSENGER / DOOR-GUNNER!');
       }
       return false;
     }
@@ -853,12 +860,17 @@ export const VehicleControlMethods = {
     const strictDoctrine = this.squadDoctrineEnabled !== false;
     if (!silent && era === 'modern') {
       if (nearVehicle.isAircraft) {
-        if (strictDoctrine && this.role !== 'pilot') {
+        const isActiveAirliftRide = Boolean(
+          nearVehicle.rideTask &&
+            nearVehicle.rideTask.active &&
+            nearVehicle.rideTask.phase !== 'RTB_DEPART'
+        );
+        if (strictDoctrine && this.role !== 'pilot' && !isActiveAirliftRide) {
           sound.playEmptyClick?.();
           if (this.onAwardXp) {
             this.onAwardXp(
               0,
-              '🔒 REQUIRES [COMBAT PILOT] LICENSE TO FLY JETS & HELICOPTERS! (SWITCH TO PILOT [L] OR TOGGLE DOCTRINE OFF IN ⚙️ SETTINGS)'
+              '🔒 REQUIRES [COMBAT PILOT] LICENSE TO FLY JETS & HELICOPTERS! (SWITCH TO PILOT [L] OR CALL AN AIRLIFT RIDE [K])'
             );
           }
           return false;

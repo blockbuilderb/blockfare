@@ -2,19 +2,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=200';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=200';
-import { PlayerController } from '../src/player/PlayerController.js?v=200';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=200';
-import { VehicleManager } from '../src/vehicles.js?v=200';
-import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=200';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=200';
-import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=200';
-import { evaluateRescueScoreUtility } from '../src/bots/MedicAI.js?v=200';
-import { createVehicleMesh } from '../src/models/vehicle-model.js?v=200';
-import { getMapDefinition } from '../src/maps/index.js?v=200';
-import { createWeaponViewModel } from '../src/models/weapon-model.js?v=200';
-import { WEAPON_DEFS } from '../src/weapons.js?v=200';
+import { MineSystem } from '../src/world/MineSystem.js?v=201';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=201';
+import { PlayerController } from '../src/player/PlayerController.js?v=201';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=201';
+import { VehicleManager } from '../src/vehicles.js?v=201';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=201';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=201';
+import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=201';
+import { evaluateRescueScoreUtility } from '../src/bots/MedicAI.js?v=201';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=201';
+import { getMapDefinition } from '../src/maps/index.js?v=201';
+import { createWeaponViewModel } from '../src/models/weapon-model.js?v=201';
+import { WEAPON_DEFS } from '../src/weapons.js?v=201';
 
 let passed = 0;
 let failed = 0;
@@ -82,8 +82,8 @@ test('4. Ground transports (APC/Humvee) open to regular infantry while helicopte
     'utf8'
   );
   assert.ok(
-    vcSrc.includes('if (strictDoctrine && this.role !== \'pilot\')'),
-    'All aircraft including transport helicopters must require pilot role under strict doctrine'
+    vcSrc.includes("if (strictDoctrine && this.role !== 'pilot' && !isActiveAirliftRide)"),
+    'Non-ride aircraft must require pilot role under strict doctrine while called Airlift Ride helicopters allow passenger boarding'
   );
   assert.ok(
     vcSrc.includes("(nearVehicle.type === 'tank' || nearVehicle.type === 'aa')"),
@@ -489,6 +489,43 @@ test('v200 AI Score-Optimized Revive Utility & Upgraded 3D Weapon Models/Grip Po
   assert.ok(vgripL.position.y < bareL.position.y - 0.02, 'vertical grip pose should place support hand lower than C-clamp');
   const flash = bareMesh.getObjectByName('muzzleFlash');
   assert.ok(flash && flash.material && flash.children.length >= 3, '3D star muzzle flash should be multi-plane group with material');
+});
+
+test('v201 Sniper / non-pilot infantry can board a called Airlift Ride Helicopter into Seat [F2] without hijacking [F1] Pilot', () => {
+  const sniperPlayer = {
+    role: 'sniper',
+    team: 'US',
+    squadDoctrineEnabled: true,
+    world: { era: 'modern', getGroundHeightAt: () => 0 },
+    pos: new THREE.Vector3(0, 0, 0),
+    viewModelGroup: { visible: true },
+    weaponSlots: [],
+    onAwardXp() {}
+  };
+  const airliftHeli = {
+    isAircraft: true,
+    isHelicopter: true,
+    type: 'heli',
+    aircraftRole: 'heli_transport',
+    team: 'US',
+    dead: false,
+    pos: new THREE.Vector3(0, 0, 0),
+    yaw: 0,
+    seatNames: ['PILOT', 'DOOR_GUNNER_L', 'DOOR_GUNNER_R', 'PASSENGER'],
+    crewSeats: [null, null, null, null],
+    rideTask: { active: true, phase: 'HOLDING_FOR_PICKUP', destPending: true, destLabel: 'OBJ C' }
+  };
+  assert.equal(
+    VehicleControlMethods.enterVehicle.call(sniperPlayer, airliftHeli),
+    true,
+    'Sniper MUST be able to board a called Airlift Ride Helicopter as Passenger/Door-Gunner'
+  );
+  assert.equal(sniperPlayer.vehicleSeatIndex, 1, 'Sniper boarding Airlift Ride enters Seat [F2] Passenger/Door-Gunner');
+  assert.equal(
+    VehicleControlMethods.switchVehicleSeat.call(sniperPlayer, 0),
+    false,
+    'Sniper cannot hijack Seat [F1] Pilot controls on Airlift Ride Helicopter under strict doctrine'
+  );
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
