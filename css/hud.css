@@ -239,14 +239,22 @@
 /* Network & Controls Panel (Top Left — Compact Pill) */
 #net-status-panel {
   position: absolute;
-  top: 90px;
+  top: 86px;
   left: 14px;
-  background: rgba(11, 17, 24, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  padding: 5px 9px;
+  background: rgba(11, 17, 24, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  padding: 3px 7px;
   border-radius: 6px;
-  font-size: 9.5px;
-  max-width: 285px;
+  font-size: 9px;
+  max-width: 265px;
+  opacity: 0.72;
+  transition: opacity 0.15s ease;
+}
+#net-status-panel:hover {
+  opacity: 1;
+}
+#veh-banner-controls {
+  display: none !important;
 }
 
 .net-indicator {

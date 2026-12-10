@@ -1,4 +1,4 @@
-import { events } from '../events.js?v=204';
+import { events } from '../events.js?v=205';
 
 export const DamageIndicators = {
   flashDamage(isArmorHit = false) {

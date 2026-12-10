@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { getFactionLabel } from '../config.js?v=204';
+import { getFactionLabel } from '../config.js?v=205';
 
 const MARKER_POOL_TYPES = ['flag', 'ally', 'spot', 'revive', 'airBox', 'leadLine', 'misc'];
 
@@ -310,14 +310,15 @@ export const WorldMarkers = {
     );
     const maxDownedIconDist = isAirPassengerRide ? 0 : isPlayerMedic ? 42 : 28;
     const maxDownedDistSq = maxDownedIconDist * maxDownedIconDist;
-    const maxAllyDistSq = isAirPassengerRide ? 18 * 18 : 55 * 55;
-    const maxSpotDistSq = isAirPassengerRide ? 95 * 95 : 160 * 160;
-    const maxUavDistSq = isAirPassengerRide ? 180 * 180 : 380 * 380;
+    const maxAllyDistSq = isAirPassengerRide ? 18 * 18 : 48 * 48;
+    const maxSpotDistSq = isAirPassengerRide ? 95 * 95 : 130 * 130;
+    const maxUavDistSq = isAirPassengerRide ? 160 * 160 : 240 * 240;
     const plrX = this.player.pos.x;
     const plrY = this.player.pos.y;
     const plrZ = this.player.pos.z;
     const plrTeam = this.player.team;
     const downedClusters = [];
+    const spottedEnemyBots = [];
 
     for (const bot of this.botManager.bots) {
       if (bot.dead) continue;
@@ -401,62 +402,94 @@ export const WorldMarkers = {
         if (distSq >= allowedSq) continue;
         const scr = projectToScreen(bot.pos, 2.25);
         if (scr) {
-          const op = getSightlineOpacity(scr.centerDist, bot.uavRevealed ? 0.88 : 0.85, 0.25);
-          const showDist = bot.uavRevealed && scr.centerDist > 95 && !inAds && distSq < 180 * 180;
-          const slot = this._acquireWorldMarkerSlot('spot');
-          this._configureMarkerSlot(slot, {
-            x: scr.x,
-            y: scr.y,
-            opacity: op,
-            iconClass: 'world-spot-diamond',
-            iconStyle: '',
-            iconText: '',
-            distText: showDist ? `${Math.round(Math.sqrt(distSq))}m` : '',
-            distColor: showDist ? '#ff5252' : ''
-          });
+          spottedEnemyBots.push({ scr, distSq, uav: Boolean(bot.uavRevealed) });
         }
       }
     }
 
-    // 2a. UAV / JTAC / Infantry CAS-Revealed Enemy Armor & Vehicles (3D Orange Target Boxes in World View!)
+    // Cap spotted enemy infantry micro-diamonds to the 8 closest-to-crosshair (prevents screen clutter!)
+    if (spottedEnemyBots.length > 0) {
+      spottedEnemyBots.sort((a, b) => a.scr.centerDist - b.scr.centerDist);
+      const maxInfSpots = Math.min(8, spottedEnemyBots.length);
+      for (let si = 0; si < maxInfSpots; si++) {
+        const item = spottedEnemyBots[si];
+        const op = getSightlineOpacity(item.scr.centerDist, item.uav ? 0.72 : 0.75, inAds ? 0.14 : 0.22);
+        const slot = this._acquireWorldMarkerSlot('spot');
+        this._configureMarkerSlot(slot, {
+          x: item.scr.x,
+          y: item.scr.y,
+          opacity: op,
+          iconClass: 'world-spot-diamond',
+          iconStyle: '',
+          iconText: '',
+          distText: '',
+          distColor: ''
+        });
+      }
+    }
+
+    // 2a. Spotted / UAV / JTAC Enemy Armor & Vehicles (Minimalist hollow amber-red diamond; capped to 5 & deduplicated!)
+    //     No bulky opaque orange text pills covering the screen — short type/distance ONLY when aiming near it or JTAC-painted!
     if (this.vehicleManager && this.vehicleManager.vehicles) {
+      const inAirNow = Boolean(activeVehNow && activeVehNow.isAircraft && !isAirPassengerRide);
+      const maxVehSpotDist = inAirNow ? 520 : 280;
+      const vehCandidates = [];
       for (const v of this.vehicleManager.vehicles) {
         if (v.dead || v.team === this.player.team) continue;
+        const isJtac = Boolean(v.jtacLaserTimer && v.jtacLaserTimer > 0);
         const isPainted =
+          isJtac ||
           (this.player.uavActive && v.uavRevealed) ||
-          (v.jtacLaserTimer && v.jtacLaserTimer > 0) ||
           (v.spottedTimer && v.spottedTimer > 0);
         if (!isPainted) continue;
         const vDist = Math.round(this.player.pos.distanceTo(v.pos));
-        if (vDist > 520) continue;
-        const scr = projectToScreen(v.pos, 3.4);
+        if (!isJtac && vDist > maxVehSpotDist) continue;
+        const scr = projectToScreen(v.pos, 3.2);
         if (scr) {
-          const op = getSightlineOpacity(scr.centerDist, 0.92, 0.28);
-          const vTypeLabel = v.isAircraft
-            ? 'AIRCRAFT'
-            : v.type === 'tank'
-            ? 'TANK'
-            : v.type === 'apc'
-            ? 'BTR/IFV'
-            : v.type === 'aa'
-            ? 'SPAAG AA'
-            : 'ARMORED CAR';
-          const slot = this._acquireWorldMarkerSlot('misc');
-          this._configureMarkerSlot(slot, {
-            x: scr.x,
-            y: scr.y,
-            opacity: op,
-            iconClass: '',
-            iconStyle:
-              'background:rgba(211,84,0,0.88);border:1.5px solid #f1c40f;color:#fff;font-size:9.5px;font-weight:900;padding:1.5px 5px;border-radius:3px;white-space:nowrap;',
-            iconText: `🎯 ${getFactionLabel(
-              v.team,
-              this.world?.era || 'modern',
-              'short'
-            )} ${vTypeLabel} (${vDist}m)`,
-            distText: ''
-          });
+          vehCandidates.push({ v, vDist, scr, isJtac });
         }
+      }
+      vehCandidates.sort((a, b) => (b.isJtac ? 1 : 0) - (a.isJtac ? 1 : 0) || a.scr.centerDist - b.scr.centerDist);
+      const placedVehPts = [];
+      let shownVehCount = 0;
+      for (let vi = 0; vi < vehCandidates.length && shownVehCount < 5; vi++) {
+        const { v, vDist, scr, isJtac } = vehCandidates[vi];
+        // Skip stacked overlapping vehicle markers within 36px on screen
+        let overlaps = false;
+        for (let pi = 0; pi < placedVehPts.length; pi++) {
+          if (Math.hypot(placedVehPts[pi].x - scr.x, placedVehPts[pi].y - scr.y) < 36) {
+            overlaps = true;
+            break;
+          }
+        }
+        if (overlaps && !isJtac) continue;
+        placedVehPts.push(scr);
+        shownVehCount++;
+
+        const op = getSightlineOpacity(scr.centerDist, isJtac ? 0.92 : 0.76, inAds ? 0.16 : 0.24);
+        const showCompactTag = isJtac || (!inAds && scr.centerDist < 90);
+        const vTypeShort = v.isAircraft
+          ? 'AIR'
+          : v.type === 'tank'
+          ? 'TANK'
+          : v.type === 'apc'
+          ? 'IFV'
+          : v.type === 'aa'
+          ? 'AA'
+          : 'VEH';
+        const slot = this._acquireWorldMarkerSlot('misc');
+        this._configureMarkerSlot(slot, {
+          x: scr.x,
+          y: scr.y,
+          opacity: op,
+          iconClass: '',
+          iconStyle: isJtac
+            ? 'width:12px;height:12px;background:rgba(231,76,60,0.45);border:1.5px solid #ffd32a;transform:rotate(45deg);box-sizing:border-box;'
+            : 'width:10px;height:10px;background:rgba(211,84,0,0.34);border:1.5px solid #ff9f43;transform:rotate(45deg);box-sizing:border-box;',
+          iconText: '',
+          distText: showCompactTag ? `${vTypeShort} ${vDist}m` : '',
+          distColor: isJtac ? '#ffd32a' : '#ff9f43'
+        });
       }
     }
 
