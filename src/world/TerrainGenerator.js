@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../textures.js?v=202';
-import { TERRAIN } from '../config.js?v=202';
-import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=202';
+import { TEXTURES } from '../textures.js?v=203';
+import { TERRAIN } from '../config.js?v=203';
+import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=203';
 
 const VOXEL_SIZE = 1.25;
 
@@ -483,6 +483,79 @@ export const TerrainGenerator = {
       }
     }
 
+    // Deterministic Thermal + Hydraulic Erosion Pass (inspired by threeErosion / THREE.Terrain):
+    // Carves realistic mountain gullies & talus slopes on elevated hills (h > 2.6m) while keeping
+    // all graded FOB pads, runways, valley roads, bridges, and riverbeds 100% flat & untouched!
+    if (!(this.mapDef && this.mapDef.isInfantryCqb)) {
+      const talus = 0.85;
+      const thermalRate = 0.22;
+      for (let iter = 0; iter < 2; iter++) {
+        for (let iz = 2; iz < HM_ROWS - 2; iz++) {
+          const row = iz * HM_COLS;
+          for (let ix = 2; ix < HM_COLS - 2; ix++) {
+            const idx = row + ix;
+            const h0 = hm[idx];
+            if (h0 <= 2.8) continue;
+            const nL = hm[idx - 1];
+            const nR = hm[idx + 1];
+            const nU = hm[idx - HM_COLS];
+            const nD = hm[idx + HM_COLS];
+            const dL = h0 - nL;
+            const dR = h0 - nR;
+            const dU = h0 - nU;
+            const dD = h0 - nD;
+            const maxD = Math.max(dL, dR, dU, dD);
+            if (maxD > talus) {
+              const transfer = (maxD - talus) * thermalRate * 0.5;
+              hm[idx] -= transfer;
+              if (dL === maxD && nL > 2.2) hm[idx - 1] += transfer;
+              else if (dR === maxD && nR > 2.2) hm[idx + 1] += transfer;
+              else if (dU === maxD && nU > 2.2) hm[idx - HM_COLS] += transfer;
+              else if (nD > 2.2) hm[idx + HM_COLS] += transfer;
+            }
+          }
+        }
+      }
+      // Fast deterministic hydraulic gully droplets on elevated ridges (1,400 droplets -> <4ms)
+      let rng = 0x51a7c3d1;
+      const nextRand = () => {
+        rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+        return rng / 4294967296;
+      };
+      for (let d = 0; d < 1400; d++) {
+        let px = 4 + Math.floor(nextRand() * (HM_COLS - 8));
+        let pz = 4 + Math.floor(nextRand() * (HM_ROWS - 8));
+        let sed = 0;
+        for (let step = 0; step < 18; step++) {
+          const idx = pz * HM_COLS + px;
+          const h0 = hm[idx];
+          if (h0 <= 3.6) break;
+          let bestIdx = idx;
+          let bestH = h0;
+          const cands = [idx - 1, idx + 1, idx - HM_COLS, idx + HM_COLS];
+          for (let ci = 0; ci < 4; ci++) {
+            const ch = hm[cands[ci]];
+            if (ch < bestH) {
+              bestH = ch;
+              bestIdx = cands[ci];
+            }
+          }
+          if (bestIdx === idx) {
+            hm[idx] += sed * 0.35;
+            break;
+          }
+          const drop = h0 - bestH;
+          const erode = Math.min(drop * 0.24, 0.32);
+          hm[idx] -= erode;
+          sed = sed * 0.72 + erode * 0.65;
+          if (bestH > 3.2) hm[bestIdx] += sed * 0.18;
+          pz = (bestIdx / HM_COLS) | 0;
+          px = bestIdx - pz * HM_COLS;
+          if (px <= 2 || px >= HM_COLS - 3 || pz <= 2 || pz >= HM_ROWS - 3) break;
+        }
+      }
+    }
+
     this._heightmap = hm;
     this._bakedPadsLen = pads.length;
     this._bakedEra = era;
@@ -843,9 +916,17 @@ export const TerrainGenerator = {
         cOut.lerp(strataBlend > 0.48 ? cRock : cCliffDark, cliffT * 0.88);
       }
 
-      // Subtle micro-tone variation & ridge/valley contrast
+      // Subtle micro-tone variation, eroded gully ambient occlusion & sunlit ridge crest contrast
       if (!onValleyRoad) {
-        const reliefShade = Math.max(0.86, Math.min(1.08, microTone + (vy > 5 ? 0.025 : -0.015)));
+        const hAvg4 =
+          0.25 *
+          (this.getTerrainHeight(vx + 5.0, vz) +
+            this.getTerrainHeight(vx - 5.0, vz) +
+            this.getTerrainHeight(vx, vz + 5.0) +
+            this.getTerrainHeight(vx, vz - 5.0));
+        const curvature = vy - hAvg4; // positive on ridge crests, negative in eroded gullies
+        const gullyAo = Math.max(-0.14, Math.min(0.10, curvature * 0.085));
+        const reliefShade = Math.max(0.78, Math.min(1.12, microTone + gullyAo + (vy > 5 ? 0.025 : -0.015)));
         cOut.multiplyScalar(reliefShade);
       }
 

@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { getFactionLabel } from '../config.js?v=202';
+import { getFactionLabel } from '../config.js?v=203';
 
 const MARKER_POOL_TYPES = ['flag', 'ally', 'spot', 'revive', 'airBox', 'leadLine', 'misc'];
 

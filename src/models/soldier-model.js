@@ -5,11 +5,11 @@
 // ============================================================================
 
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../assets/textures.js?v=202';
-import { WEAPON_DEFS } from '../assets/weapon-defs.js?v=202';
-import { createWeaponViewModel } from './weapon-model.js?v=202';
-import { applySoldierAccessories } from './soldier-accessories.js?v=202';
-export { applySoldierAccessories } from './soldier-accessories.js?v=202';
+import { TEXTURES } from '../assets/textures.js?v=203';
+import { WEAPON_DEFS } from '../assets/weapon-defs.js?v=203';
+import { createWeaponViewModel } from './weapon-model.js?v=203';
+import { applySoldierAccessories } from './soldier-accessories.js?v=203';
+export { applySoldierAccessories } from './soldier-accessories.js?v=203';
 
 export function getDefaultWeaponIdForRole(team = 'US', role = 'ASSAULT') {
   const r = String(role || 'ASSAULT').toUpperCase();
@@ -603,8 +603,23 @@ export function createSoldierMesh(
   helmet.userData.hitZone = 'head';
 
   const nvgMount = new THREE.Mesh(geos.nvgMount, gunMat);
-  nvgMount.position.set(0, 0.14, 0.22);
+  nvgMount.position.set(0, 0.04, 0.22);
   helmet.add(nvgMount);
+
+  // FAST Ballistic Helmet Side ARC Rails & Peltor ComTac Tactical Ear-Pro Cups
+  if (!geos._fastArcRail) {
+    geos._fastArcRail = markShared(new THREE.BoxGeometry(0.032, 0.055, 0.26));
+    geos._comtacCup = markShared(new THREE.BoxGeometry(0.055, 0.115, 0.105));
+  }
+  const arcRailL = new THREE.Mesh(geos._fastArcRail, gunMat);
+  arcRailL.position.set(-0.22, -0.02, 0.0);
+  const arcRailR = new THREE.Mesh(geos._fastArcRail, gunMat);
+  arcRailR.position.set(0.22, -0.02, 0.0);
+  const earCupL = new THREE.Mesh(geos._comtacCup, gunMat);
+  earCupL.position.set(-0.23, -0.11, -0.02);
+  const earCupR = new THREE.Mesh(geos._comtacCup, gunMat);
+  earCupR.position.set(0.23, -0.11, -0.02);
+  helmet.add(arcRailL, arcRailR, earCupL, earCupR);
 
   if (commandRank === 'COMMANDER' || commandRank === 'SQUAD_LEADER') {
     const rankBand = new THREE.Mesh(

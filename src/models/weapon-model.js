@@ -18,7 +18,7 @@
 // ============================================================================
 
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../assets/textures.js?v=202';
+import { TEXTURES } from '../assets/textures.js?v=203';
 
 // Cached shared BLOCKY geometries & flat-shaded materials for 1st-person Operator Arms, Watch & Tactical Gloves
 // Matches 3rd-person blocky voxel-operator limb aesthetic (`soldier-model.js` BoxGeometry limbs, zero round noodle cylinders!)
@@ -1622,6 +1622,21 @@ export function createWeaponViewModel(def, team = 'US', custom = {}) {
       );
       brassDefl.position.set(recWidth * 0.52, 0.012, -0.2);
       group.add(brassDefl);
+
+      // Machined Top Picatinny Rail Spine & Serrated Rail Teeth along upper receiver
+      const topRailSpine = new THREE.Mesh(
+        new THREE.BoxGeometry(recWidth * 0.42, 0.0085, recLen * 0.92),
+        darkSteelMat
+      );
+      topRailSpine.position.set(0, recHeight * 0.5 + 0.004, isBullpup ? -0.18 : -0.22);
+      group.add(topRailSpine);
+      const toothGeo = new THREE.BoxGeometry(recWidth * 0.48, 0.0045, 0.011);
+      const railStartZ = (isBullpup ? -0.18 : -0.22) - recLen * 0.42;
+      for (let ti = 0; ti < 7; ti++) {
+        const tooth = new THREE.Mesh(toothGeo, accentMat);
+        tooth.position.set(0, recHeight * 0.5 + 0.009, railStartZ + ti * (recLen * 0.13));
+        group.add(tooth);
+      }
 
       // Left & right fire-selector lever switches above pistol grip
       const selLeverL = new THREE.Mesh(

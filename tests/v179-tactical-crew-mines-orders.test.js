@@ -2,19 +2,20 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=202';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=202';
-import { PlayerController } from '../src/player/PlayerController.js?v=202';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=202';
-import { VehicleManager } from '../src/vehicles.js?v=202';
-import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=202';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=202';
-import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=202';
-import { evaluateRescueScoreUtility } from '../src/bots/MedicAI.js?v=202';
-import { createVehicleMesh } from '../src/models/vehicle-model.js?v=202';
-import { getMapDefinition } from '../src/maps/index.js?v=202';
-import { createWeaponViewModel } from '../src/models/weapon-model.js?v=202';
-import { WEAPON_DEFS } from '../src/weapons.js?v=202';
+import { MineSystem } from '../src/world/MineSystem.js?v=203';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=203';
+import { PlayerController } from '../src/player/PlayerController.js?v=203';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=203';
+import { VehicleManager } from '../src/vehicles.js?v=203';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=203';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=203';
+import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=203';
+import { evaluateRescueScoreUtility } from '../src/bots/MedicAI.js?v=203';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=203';
+import { getMapDefinition } from '../src/maps/index.js?v=203';
+import { createWeaponViewModel } from '../src/models/weapon-model.js?v=203';
+import { parseGlbBuffer } from '../src/models/gltf-asset-loader.js?v=203';
+import { WEAPON_DEFS } from '../src/weapons.js?v=203';
 
 let passed = 0;
 let failed = 0;
@@ -545,6 +546,41 @@ test('v202 CoD Gun-Feel Pool: 3D brass/12G shell ejection, muzzle smoke wisps & 
   assert.equal(p._brassPool[0].mesh.visible, false, 'ejected brass recycles cleanly after flight');
   assert.equal(p._muzzleSmokePool[0].mesh.visible, false, 'muzzle smoke fades and hides cleanly');
   assert.equal(p._muzzleFlashLight.intensity, 0, 'dynamic muzzle flash light extinguishes after 1-2 frames');
+});
+
+test('v203 Zero-Dependency Binary glTF (.glb) Parser loads CC0 low-poly meshes cleanly', () => {
+  // Construct a minimal valid binary glTF 2.0 (.glb) single-triangle buffer in memory
+  const verts = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  const binLen = verts.byteLength; // 36 bytes (already 4-byte aligned)
+  const jsonObj = {
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: binLen }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: binLen }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+    materials: [{ pbrMetallicRoughness: { baseColorFactor: [0.2, 0.25, 0.3, 1], roughnessFactor: 0.5, metallicFactor: 0.7 } }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }]
+  };
+  let jsonStr = JSON.stringify(jsonObj);
+  while (jsonStr.length % 4 !== 0) jsonStr += ' ';
+  const jsonBytes = new TextEncoder().encode(jsonStr);
+  const totalLen = 12 + 8 + jsonBytes.byteLength + 8 + binLen;
+  const buf = new ArrayBuffer(totalLen);
+  const dv = new DataView(buf);
+  dv.setUint32(0, 0x46546c67, true); // 'glTF'
+  dv.setUint32(4, 2, true);
+  dv.setUint32(8, totalLen, true);
+  dv.setUint32(12, jsonBytes.byteLength, true);
+  dv.setUint32(16, 0x4e4f534a, true); // 'JSON'
+  new Uint8Array(buf, 20, jsonBytes.byteLength).set(jsonBytes);
+  const binChunkOff = 20 + jsonBytes.byteLength;
+  dv.setUint32(binChunkOff, binLen, true);
+  dv.setUint32(binChunkOff + 4, 0x004e4942, true); // 'BIN\0'
+  new Uint8Array(buf, binChunkOff + 8, binLen).set(new Uint8Array(verts.buffer));
+
+  const parsed = parseGlbBuffer(buf);
+  assert.equal(parsed.name, 'glbAssetRoot');
+  assert.equal(parsed.children.length, 1, 'GLB parser should produce 1 Three.js mesh');
+  assert.equal(parsed.children[0].geometry.attributes.position.count, 3, 'GLB mesh should have 3 parsed vertices');
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);
