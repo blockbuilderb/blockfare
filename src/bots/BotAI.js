@@ -1,9 +1,9 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=203';
-import { BOT } from '../config.js?v=203';
-import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=203';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=203';
-import { events } from '../events.js?v=203';
+import { sound } from '../audio.js?v=204';
+import { BOT } from '../config.js?v=204';
+import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=204';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=204';
+import { events } from '../events.js?v=204';
 
 const BACKBLAST_COLOR = new THREE.Color(0x95a5a6);
 
@@ -1124,6 +1124,7 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
   ) ** 2;
 
   const frameNowMs = performance.now();
+  this._animFrameCounter = ((this._animFrameCounter || 0) + 1) | 0;
 
   for (let bIdx = 0; bIdx < this.bots.length; bIdx++) {
     const bot = this.bots[bIdx];
@@ -3488,7 +3489,7 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
       bot.velZ = (bot.velZ || 0) + (dvz / dvMag) * maxDeltaV;
     }
 
-    const actualSpeed = Math.hypot(bot.velX, bot.velZ);
+    let actualSpeed = Math.hypot(bot.velX, bot.velZ);
 
     // AI Mounted Knight Cavalry Trample: Warhorses charging at canter/gallop (>= 4.8 m/s) run over enemy foot soldiers!
     if (bot.isMountedKnight && actualSpeed >= 4.8) {
@@ -3963,9 +3964,11 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
     if (distSqCam > fullGaitDistSq) {
       continue;
     }
-    if (distSqCam > halfRateGaitDistSq && ((bIdx + (this._frameRaycasts || 0)) & 1) === 1) {
+    const halfRateAnim = distSqCam > halfRateGaitDistSq;
+    if (halfRateAnim && ((bIdx + (this._animFrameCounter || 0)) & 1) === 1) {
       continue;
     }
+    const gaitDt = halfRateAnim ? dt * 2 : dt;
 
     // Multi-Joint Gait Cycle + True Asymmetric One-Knee & Full Prone Articulation
     const pr = bot.proneAmount || 0;
@@ -3985,7 +3988,7 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
       parts.pelvisGroup.rotation.x = THREE.MathUtils.lerp(parts.pelvisGroup.rotation.x || 0, 0, Math.min(1, dt * 12));
       parts.leftLeg.rotation.z = 0;
       parts.rightLeg.rotation.z = 0;
-      bot.animPhase += dt * actualSpeed * 1.85 * walkDirSign;
+      bot.animPhase += gaitDt * actualSpeed * 1.85 * walkDirSign;
       const isSprinting = !inCombat && actualSpeed > 5.8;
       const hipAmp = isSprinting ? 0.82 : 0.56;
       const kneeAmp = isSprinting ? 1.05 : 0.72;

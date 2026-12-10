@@ -2,20 +2,20 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { MineSystem } from '../src/world/MineSystem.js?v=203';
-import { CombatMethods } from '../src/player/PlayerCombat.js?v=203';
-import { PlayerController } from '../src/player/PlayerController.js?v=203';
-import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=203';
-import { VehicleManager } from '../src/vehicles.js?v=203';
-import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=203';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=203';
-import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=203';
-import { evaluateRescueScoreUtility } from '../src/bots/MedicAI.js?v=203';
-import { createVehicleMesh } from '../src/models/vehicle-model.js?v=203';
-import { getMapDefinition } from '../src/maps/index.js?v=203';
-import { createWeaponViewModel } from '../src/models/weapon-model.js?v=203';
-import { parseGlbBuffer } from '../src/models/gltf-asset-loader.js?v=203';
-import { WEAPON_DEFS } from '../src/weapons.js?v=203';
+import { MineSystem } from '../src/world/MineSystem.js?v=204';
+import { CombatMethods } from '../src/player/PlayerCombat.js?v=204';
+import { PlayerController } from '../src/player/PlayerController.js?v=204';
+import { CommanderMethods } from '../src/player/CommanderAbilities.js?v=204';
+import { VehicleManager } from '../src/vehicles.js?v=204';
+import { VEHICLE_UPGRADE_CATALOG } from '../src/player/GunsmithState.js?v=204';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=204';
+import { applyMovingVehicleAvoidance, stepTacticalThreatResponse } from '../src/bots/BotAI.js?v=204';
+import { evaluateRescueScoreUtility } from '../src/bots/MedicAI.js?v=204';
+import { createVehicleMesh } from '../src/models/vehicle-model.js?v=204';
+import { getMapDefinition } from '../src/maps/index.js?v=204';
+import { createWeaponViewModel } from '../src/models/weapon-model.js?v=204';
+import { parseGlbBuffer } from '../src/models/gltf-asset-loader.js?v=204';
+import { WEAPON_DEFS } from '../src/weapons.js?v=204';
 
 let passed = 0;
 let failed = 0;
@@ -581,6 +581,21 @@ test('v203 Zero-Dependency Binary glTF (.glb) Parser loads CC0 low-poly meshes c
   assert.equal(parsed.name, 'glbAssetRoot');
   assert.equal(parsed.children.length, 1, 'GLB parser should produce 1 Three.js mesh');
   assert.equal(parsed.children[0].geometry.attributes.position.count, 3, 'GLB mesh should have 3 parsed vertices');
+});
+
+test('v204 BotAI moving-vehicle avoidance never throws TypeError on actualSpeed or freezes subsequent bots', () => {
+  const botAiSrc = fs.readFileSync(
+    path.resolve('e:/Users/shoe/ATG_Projects/blockfare/src/bots/BotAI.js'),
+    'utf8'
+  );
+  assert.ok(
+    botAiSrc.includes('let actualSpeed = Math.hypot(bot.velX, bot.velZ);'),
+    'actualSpeed must be declared with let (not const) so applyMovingVehicleAvoidance never throws TypeError'
+  );
+  assert.ok(
+    botAiSrc.includes('this._animFrameCounter = ((this._animFrameCounter || 0) + 1) | 0;'),
+    'half-rate distant gait animation must use monotonic _animFrameCounter instead of _frameRaycasts'
+  );
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

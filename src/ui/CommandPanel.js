@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { SQUAD_DEFS } from '../bots.js?v=203';
-import { getFactionLabel } from '../config.js?v=203';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=203';
+import { SQUAD_DEFS } from '../bots.js?v=204';
+import { getFactionLabel } from '../config.js?v=204';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=204';
 
 const escHtml = (s) =>
   String(s ?? '')
