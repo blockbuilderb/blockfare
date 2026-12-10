@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=207';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=207';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=207';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=207';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=207';
-import { events } from '../events.js?v=207';
+import { sound } from '../audio.js?v=208';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=208';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=208';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=208';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=208';
+import { events } from '../events.js?v=208';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=207';
+} from '../core/StateMachines.js?v=208';
 
 function markShared(asset) {
   if (asset) {
@@ -4739,6 +4739,7 @@ export const VehicleControlMethods = {
       });
       const pathLine = new THREE.Line(pathGeo, pathMat);
       pathLine.frustumCulled = false;
+      pathLine.visible = false; // Keep only the 3D approach square gates & touchdown ring (no trail line!)
       grp.add(pathLine);
 
       // 5 Glowing 3D Flight-Director Sky-Gate Rings along the Takeoff / ILS Glideslope Trail

@@ -11,13 +11,13 @@ import {
   PRIMARY_WEAPON_CATEGORIES,
   SECONDARY_WEAPON_CATEGORIES,
   getWeaponCategory
-} from '../src/weapons.js?v=207';
+} from '../src/weapons.js?v=208';
 import {
   createWeaponViewModel,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../src/models/weapon-model.js?v=207';
-import { GunsmithMethods } from '../src/player/GunsmithState.js?v=207';
+} from '../src/models/weapon-model.js?v=208';
+import { GunsmithMethods } from '../src/player/GunsmithState.js?v=208';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
