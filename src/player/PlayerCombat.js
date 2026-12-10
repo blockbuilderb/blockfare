@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=209';
+import { sound } from '../audio.js?v=210';
 import {
   DEV_OPTIONS,
   PLAYER,
@@ -9,22 +9,22 @@ import {
   DEPLOYABLES,
   getAllowedRoleIds,
   resolveRoleForEra
-} from '../config.js?v=209';
-import { events } from '../events.js?v=209';
+} from '../config.js?v=210';
+import { events } from '../events.js?v=210';
 import {
   WEAPON_DEFS,
   ATTACHMENT_CATALOG,
   createWeaponViewModel,
   getWeaponHipOffsetX
-} from '../weapons.js?v=209';
-import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=209';
+} from '../weapons.js?v=210';
+import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=210';
 import {
   evaluateMarksmanShot,
   computeBallisticSolution,
   syncActiveMarksmanTitle,
   saveMarksmanProfile,
   loadMarksmanProfile
-} from './MarksmanSystem.js?v=209';
+} from './MarksmanSystem.js?v=210';
 
 function markShared(asset) {
   if (asset) {

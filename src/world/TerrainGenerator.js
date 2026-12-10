@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../textures.js?v=209';
-import { TERRAIN } from '../config.js?v=209';
-import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=209';
+import { TEXTURES } from '../textures.js?v=210';
+import { TERRAIN } from '../config.js?v=210';
+import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=210';
 
 const VOXEL_SIZE = 1.25;
 
@@ -390,7 +390,24 @@ export const TerrainGenerator = {
           sinX011[ix] * cosZ013 +
           (sinX028[ix] * cosZ024 + cosX028[ix] * sinZ024) +
           (cosX006[ix] * cosZ009 + sinX006[ix] * sinZ009);
-        let h = 1.65 + 0.52 * rawWave + 0.46 * (Math.sqrt(rawWave * rawWave + 4.0) - 2.0);
+        // Ridged multifractal crests + sculpted battlefield micro-relief + limestone terracing
+        // (previously only in _computeRawTerrainHeight — now baked across the entire playable valley!)
+        const ridgeA = 1.0 - Math.abs(Math.sin(x * 0.0085 + z * 0.0072));
+        const ridgeB = 1.0 - Math.abs(Math.cos(x * 0.017 - z * 0.0145));
+        const ridgeLift = ridgeA * ridgeA * 3.4 + ridgeB * ridgeB * 1.45;
+        const microRelief =
+          Math.sin(x * 0.062 + Math.cos(z * 0.055) * 1.4) * 0.42 +
+          Math.cos(z * 0.088 - x * 0.041) * 0.28;
+        let h =
+          1.35 +
+          0.52 * rawWave +
+          0.46 * (Math.sqrt(rawWave * rawWave + 4.0) - 2.0) +
+          ridgeLift * 0.72 +
+          microRelief;
+        if (h > 5.8) {
+          const above = h - 5.8;
+          h += Math.sin(above * 1.2) * 0.42 * Math.min(1.0, above / 3.0);
+        }
 
         const absXForRim = x < 0 ? -x : x;
         if (absXForRim > rimThreshX) {
@@ -909,11 +926,11 @@ export const TerrainGenerator = {
         }
       }
 
-      // Slope-based cliff rock exposure (exposes dark/grey rock strata on steep cliffs & river bluffs!)
-      if (!onValleyRoad && slope > 0.26) {
-        const cliffT = Math.min(1, (slope - 0.26) / 0.38);
-        const strataBlend = Math.sin(vy * 1.45) * 0.5 + 0.5;
-        cOut.lerp(strataBlend > 0.48 ? cRock : cCliffDark, cliffT * 0.88);
+      // Slope-based cliff rock exposure (exposes dark/grey stratified rock on steep cliffs, terraces & river bluffs!)
+      if (!onValleyRoad && slope > 0.17) {
+        const cliffT = Math.min(1, (slope - 0.17) / 0.34);
+        const strataBlend = Math.sin(vy * 1.65) * 0.5 + 0.5;
+        cOut.lerp(strataBlend > 0.46 ? cRock : cCliffDark, cliffT * 0.92);
       }
 
       // Subtle micro-tone variation, eroded gully ambient occlusion & sunlit ridge crest contrast
@@ -925,8 +942,8 @@ export const TerrainGenerator = {
             this.getTerrainHeight(vx, vz + 5.0) +
             this.getTerrainHeight(vx, vz - 5.0));
         const curvature = vy - hAvg4; // positive on ridge crests, negative in eroded gullies
-        const gullyAo = Math.max(-0.14, Math.min(0.10, curvature * 0.085));
-        const reliefShade = Math.max(0.78, Math.min(1.12, microTone + gullyAo + (vy > 5 ? 0.025 : -0.015)));
+        const gullyAo = Math.max(-0.22, Math.min(0.14, curvature * 0.15));
+        const reliefShade = Math.max(0.72, Math.min(1.16, microTone + gullyAo + (vy > 5 ? 0.035 : -0.015)));
         cOut.multiplyScalar(reliefShade);
       }
 
@@ -936,11 +953,48 @@ export const TerrainGenerator = {
     groundGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     groundGeo.computeVertexNormals();
 
+    // Procedural high-detail terrain micro-relief bumpMap (eliminates flat plastic low-poly triangle look!)
+    let terrainBumpMap = null;
+    if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      const bCanv = document.createElement('canvas');
+      bCanv.width = 256;
+      bCanv.height = 256;
+      const bCtx = bCanv.getContext('2d');
+      if (bCtx) {
+        const img = bCtx.createImageData(256, 256);
+        const d = img.data;
+        let seed = 0x2f6e2b1;
+        for (let py = 0; py < 256; py++) {
+          for (let px = 0; px < 256; px++) {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+            const nFine = (seed >>> 24) / 255;
+            const nMed =
+              (Math.sin((px / 256) * Math.PI * 12 + Math.cos((py / 256) * Math.PI * 8)) * 0.5 + 0.5) * 0.5 +
+              (Math.cos((py / 256) * Math.PI * 16 - (px / 256) * Math.PI * 6) * 0.5 + 0.5) * 0.5;
+            const val = Math.max(0, Math.min(255, Math.round((nMed * 0.58 + nFine * 0.42) * 255)));
+            const o = (py * 256 + px) * 4;
+            d[o] = val;
+            d[o + 1] = val;
+            d[o + 2] = val;
+            d[o + 3] = 255;
+          }
+        }
+        bCtx.putImageData(img, 0, 0);
+        terrainBumpMap = new THREE.CanvasTexture(bCanv);
+        terrainBumpMap.wrapS = THREE.RepeatWrapping;
+        terrainBumpMap.wrapT = THREE.RepeatWrapping;
+        terrainBumpMap.repeat.set(185, 130);
+      }
+    }
+
     const groundMat = new THREE.MeshStandardMaterial({
       map: TEXTURES.grass,
+      bumpMap: terrainBumpMap,
+      bumpScale: 0.78,
       vertexColors: true,
-      roughness: 0.94,
-      flatShading: true
+      roughness: 0.92,
+      metalness: 0.02,
+      flatShading: false
     });
     const ground = new THREE.Mesh(groundGeo, groundMat);
     ground.receiveShadow = true;
