@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { stepInfantryArmorCooperation } from '../src/bots/BotAI.js?v=208';
-import { computeEndOfRoundAceMedals } from '../src/ui/VictoryScreen.js?v=208';
+import { stepInfantryArmorCooperation } from '../src/bots/BotAI.js?v=209';
+import { computeEndOfRoundAceMedals } from '../src/ui/VictoryScreen.js?v=209';
 
 let passed = 0;
 let failed = 0;

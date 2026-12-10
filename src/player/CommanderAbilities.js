@@ -1,14 +1,14 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=208';
-import { COMBAT, DEPLOYABLES } from '../config.js?v=208';
-import { events } from '../events.js?v=208';
+import { sound } from '../audio.js?v=209';
+import { COMBAT, DEPLOYABLES } from '../config.js?v=209';
+import { events } from '../events.js?v=209';
 import {
   COMMANDER_UAV_EVENTS,
   COMMANDER_AIRSTRIKE_EVENTS,
   COMMANDER_AIRSTRIKE_STATES,
   DEPLOYABLE_EVENTS,
   syncSquadDeployablesFSM
-} from '../core/StateMachines.js?v=208';
+} from '../core/StateMachines.js?v=209';
 
 function markShared(asset) {
   if (asset) {

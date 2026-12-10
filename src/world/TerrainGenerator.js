@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../textures.js?v=208';
-import { TERRAIN } from '../config.js?v=208';
-import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=208';
+import { TEXTURES } from '../textures.js?v=209';
+import { TERRAIN } from '../config.js?v=209';
+import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=209';
 
 const VOXEL_SIZE = 1.25;
 
@@ -618,7 +618,7 @@ export const TerrainGenerator = {
     let affected = false;
     for (let i = 0; i < this.riverBridges.length; i++) {
       const b = this.riverBridges[i];
-      if (!b || b.destroyed) continue;
+      if (!b || b.destroyed || b.indestructible) continue;
       if (Math.abs(wx) > 22 + radius) continue;
       if (Math.abs(wz - b.z) > b.halfW + radius + 4) continue;
       b.hp = Math.max(0, b.hp - damage * 1.15);
@@ -1928,6 +1928,7 @@ export const TerrainGenerator = {
         halfW: isCentral ? 18.0 : 9.0,
         hp: isCentral ? 3800 : 2000,
         maxHp: isCentral ? 3800 : 2000,
+        indestructible: isCentral, // Central Plaza Bridge at Obj C stays structurally solid; only flanking bridges (±400) collapse!
         destroyed: false,
         centerMesh: centerSpan,
         centerMat,
