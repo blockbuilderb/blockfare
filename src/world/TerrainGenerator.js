@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../textures.js?v=210';
-import { TERRAIN } from '../config.js?v=210';
-import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=210';
+import { TEXTURES } from '../textures.js?v=211';
+import { TERRAIN } from '../config.js?v=211';
+import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=211';
 
 const VOXEL_SIZE = 1.25;
 
@@ -996,6 +996,75 @@ export const TerrainGenerator = {
       metalness: 0.02,
       flatShading: false
     });
+    // Next-Gen GLSL Procedural World-Space Terrain Splat Detail (rock strata on cliffs, meadow mottling, wet riverbanks)
+    groundMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying vec3 vTerrainWorldPos;
+          varying vec3 vTerrainWorldNormal;`
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          vec4 tWorldPos = modelMatrix * vec4(transformed, 1.0);
+          vTerrainWorldPos = tWorldPos.xyz;
+          vTerrainWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying vec3 vTerrainWorldPos;
+          varying vec3 vTerrainWorldNormal;
+          float tHash(vec2 p) {
+            p = fract(p * vec2(127.1, 311.7));
+            p += dot(p, p + 34.23);
+            return fract(p.x * p.y);
+          }
+          float tNoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(tHash(i), tHash(i + vec2(1.0, 0.0)), f.x),
+              mix(tHash(i + vec2(0.0, 1.0)), tHash(i + vec2(1.0, 1.0)), f.x),
+              f.y
+            );
+          }`
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          float tSlope = 1.0 - clamp(vTerrainWorldNormal.y, 0.0, 1.0);
+          vec2 wp = vTerrainWorldPos.xz;
+          float nMacro = tNoise(wp * 0.045);
+          float nMed = tNoise(wp * 0.22 + vec2(11.3, 4.7));
+          float nFine = tNoise(wp * 1.15);
+          // Meadow & soil micro-variation (breaks up texture tiling completely)
+          float groundDetail = (nMacro * 0.55 + nMed * 0.30 + nFine * 0.15) - 0.5;
+          diffuseColor.rgb *= (1.0 + groundDetail * 0.24);
+          // Tri-planar limestone/basalt rock strata on steep cliffs & hillsides
+          float rockMask = smoothstep(0.16, 0.42, tSlope);
+          if (rockMask > 0.01) {
+            float strata = sin(vTerrainWorldPos.y * 1.65 + nMed * 3.4) * 0.5 + 0.5;
+            float crack = smoothstep(0.62, 0.92, tNoise(vec2(wp.x + wp.y, vTerrainWorldPos.y * 2.2) * 0.38));
+            vec3 rockCol = mix(vec3(0.31, 0.32, 0.34), vec3(0.49, 0.47, 0.43), strata);
+            rockCol *= (1.0 - crack * 0.28);
+            diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, rockMask * 0.78);
+          }
+          // Damp darkened sediment along river waterline
+          float wetBand = 1.0 - smoothstep(-0.6, 1.45, vTerrainWorldPos.y);
+          diffuseColor.rgb *= mix(1.0, 0.72, wetBand * 0.65);`
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+          float tWetRough = 1.0 - smoothstep(-0.6, 1.25, vTerrainWorldPos.y);
+          roughnessFactor = mix(roughnessFactor, 0.34, tWetRough * 0.85);`
+        );
+    };
     const ground = new THREE.Mesh(groundGeo, groundMat);
     ground.receiveShadow = true;
     ground.matrixAutoUpdate = false;
@@ -1239,17 +1308,86 @@ export const TerrainGenerator = {
     }
     riverGeo.computeVertexNormals();
 
+    const riverShaderUniforms = {
+      uTime: { value: 0 },
+      uSunDir: { value: new THREE.Vector3(0.42, 0.68, 0.60).normalize() },
+      uSkyColor: { value: new THREE.Color(0xcce4f7) },
+      uDayFactor: { value: 1.0 }
+    };
+    this.riverShaderUniforms = riverShaderUniforms;
+
     const riverMat = new THREE.MeshStandardMaterial({
-      color: 0x2684bf,
+      color: 0x1b6d9e,
       map: riverTex,
-      roughness: 0.16,
-      metalness: 0.48,
+      roughness: 0.12,
+      metalness: 0.35,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.93,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -4
     });
+    // Next-Gen Animated Fresnel River Water Shader (dual-scrolling waves, sky reflection, sun glint, shoreline foam)
+    riverMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = riverShaderUniforms.uTime;
+      shader.uniforms.uSunDir = riverShaderUniforms.uSunDir;
+      shader.uniforms.uSkyColor = riverShaderUniforms.uSkyColor;
+      shader.uniforms.uDayFactor = riverShaderUniforms.uDayFactor;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform float uTime;
+          varying vec3 vWaterWorldPos;
+          varying float vRiverEdge;`
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          vRiverEdge = abs(uv.x - 0.5) * 2.0;
+          vec4 wPos0 = modelMatrix * vec4(transformed, 1.0);
+          float wRipple = sin(wPos0.z * 0.24 - uTime * 2.2 + wPos0.x * 0.18) * 0.065
+                        + cos(wPos0.x * 0.35 + uTime * 1.7) * 0.035;
+          transformed.y += wRipple * (1.0 - smoothstep(0.75, 1.0, vRiverEdge));
+          vWaterWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform float uTime;
+          uniform vec3 uSunDir;
+          uniform vec3 uSkyColor;
+          uniform float uDayFactor;
+          varying vec3 vWaterWorldPos;
+          varying float vRiverEdge;`
+        )
+        .replace(
+          '#include <fog_fragment>',
+          `vec2 wp = vWaterWorldPos.xz;
+          float w1 = sin(wp.y * 0.42 - uTime * 2.6 + sin(wp.x * 0.28 + uTime * 0.9) * 1.4);
+          float w2 = cos(wp.x * 0.68 - wp.y * 0.22 + uTime * 2.1);
+          float w3 = sin((wp.x + wp.y) * 1.35 - uTime * 3.4) * 0.45;
+          vec3 wNorm = normalize(vec3((w1 + w3) * 0.09, 1.0, (w2 - w3) * 0.09));
+          vec3 wView = normalize(cameraPosition - vWaterWorldPos);
+          float fresnel = pow(1.0 - clamp(dot(wView, wNorm), 0.0, 1.0), 3.4);
+          vec3 deepWater = vec3(0.05, 0.23, 0.36) * mix(0.25, 1.0, uDayFactor);
+          vec3 shallowWater = vec3(0.11, 0.42, 0.52) * mix(0.28, 1.0, uDayFactor);
+          vec3 waterBase = mix(deepWater, shallowWater, smoothstep(0.45, 0.92, vRiverEdge));
+          vec3 skyRefl = mix(uSkyColor * 0.65, uSkyColor * 1.08, fresnel);
+          vec3 finalWater = mix(waterBase, skyRefl, clamp(fresnel * 0.78 + 0.14, 0.0, 0.92));
+          // Crisp animated sun specular sparkles
+          vec3 halfV = normalize(normalize(uSunDir) + wView);
+          float spec = pow(max(dot(wNorm, halfV), 0.0), 96.0) * (0.95 + w3 * 0.35);
+          finalWater += vec3(1.0, 0.95, 0.82) * spec * uDayFactor * 1.35;
+          // Lapping white shoreline foam along riverbanks
+          float foamNoise = (w1 * 0.5 + 0.5) * 0.6 + (w2 * 0.5 + 0.5) * 0.4;
+          float foamMask = smoothstep(0.76, 0.96, vRiverEdge + (foamNoise - 0.5) * 0.14);
+          finalWater = mix(finalWater, vec3(0.86, 0.93, 0.96) * mix(0.35, 1.0, uDayFactor), foamMask * 0.72);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, finalWater, 0.82);
+          #include <fog_fragment>`
+        );
+    };
     const river = new THREE.Mesh(riverGeo, riverMat);
     river.position.set(0, -0.85, 0);
     river.receiveShadow = true;
@@ -1258,6 +1396,171 @@ export const TerrainGenerator = {
     this.riverMesh = river;
     this.scene.add(river);
     if (this._ownedWorldObjects) this._ownedWorldObjects.push(river);
+
+    // 2A. Next-Gen GPU Instanced Ground Foliage (Wind-Swaying Grass Tufts) & Craggy Boulders (2 Draw Calls Total!)
+    this.grassShaderUniforms = null;
+    if (!(this.mapDef && this.mapDef.isInfantryCqb)) {
+      const grassMatrices = [];
+      const grassColors = [];
+      const boulderMatrices = [];
+      const boulderColors = [];
+
+      const fobCenters = [
+        [-660, -280, 72],
+        [-320, 320, 72],
+        [330, -320, 72],
+        [660, 280, 72]
+      ];
+      const isClearForFoliage = (fx, fz, riverPad = 29) => {
+        if (Math.abs(fx) > 840) return false; // Airbase runways & aprons
+        if (Math.abs(fx) < 188 && Math.abs(fz) < 142) return false; // Midtown C city grid
+        if (Math.abs(fz) < 16 || Math.abs(Math.abs(fz) - 400) < 16) return false; // E-W highways & bridge decks
+        const rx = this.getRiverCenterX(fz);
+        if (Math.abs(fx - rx) < riverPad) return false;
+        for (let fi = 0; fi < fobCenters.length; fi++) {
+          const dx = fx - fobCenters[fi][0];
+          const dz = fz - fobCenters[fi][1];
+          const rr = fobCenters[fi][2];
+          if (dx * dx + dz * dz < rr * rr) return false;
+        }
+        return true;
+      };
+
+      const grassPalette = isJurassic
+        ? [0x3b6e2d, 0x4b7f36, 0x2f5a24, 0x5c8c3d]
+        : [0x4c7c32, 0x5e8d3b, 0x3f6b29, 0x739642, 0x527a34];
+      const boulderPalette = isJurassic
+        ? [0x585c54, 0x4a4e46, 0x676b5e]
+        : [0x686c70, 0x7a7870, 0x565a5e, 0x868276];
+
+      let rng = 0x51a7c9e3;
+      const nextRand = () => {
+        rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+        return rng / 4294967296;
+      };
+
+      // Scatter ~4,200 wind-swaying grass tufts across meadows & rolling hills
+      for (let gi = 0; gi < 6200 && grassMatrices.length < 4200 * 16; gi++) {
+        const gx = (nextRand() - 0.5) * 2100;
+        const gz = (nextRand() - 0.5) * 1440;
+        if (!isClearForFoliage(gx, gz, 28)) continue;
+        const gy = this.getTerrainHeight(gx, gz);
+        if (gy < 0.7 || gy > 24.5) continue;
+        // Skip steep cliffs
+        const hDx = Math.abs(this.getTerrainHeight(gx + 2.0, gz) - gy);
+        const hDz = Math.abs(this.getTerrainHeight(gx, gz + 2.0) - gy);
+        if (hDx + hDz > 1.25) continue;
+
+        const sc = 0.72 + nextRand() * 0.92;
+        const sy = sc * (0.75 + nextRand() * 0.55);
+        _instPos.set(gx, gy - 0.05, gz);
+        _instEuler.set(0, nextRand() * Math.PI * 2, 0);
+        _instQuat.setFromEuler(_instEuler);
+        _instScale.set(sc, sy, sc);
+        _instWorldMat.compose(_instPos, _instQuat, _instScale);
+        for (let k = 0; k < 16; k++) grassMatrices.push(_instWorldMat.elements[k]);
+
+        _instColor.setHex(grassPalette[(nextRand() * grassPalette.length) | 0]);
+        const shade = 0.86 + nextRand() * 0.26;
+        grassColors.push(_instColor.r * shade, _instColor.g * shade, _instColor.b * shade);
+      }
+
+      // Build lightweight 3-blade crossed grass tuft geometry (9 vertices, 3 double-sided triangles)
+      const grassPositions = new Float32Array([
+        // Blade 1 (0 deg)
+        -0.38, 0.0, 0.0, 0.38, 0.0, 0.0, 0.02, 0.85, 0.06,
+        // Blade 2 (60 deg)
+        -0.19, 0.0, -0.33, 0.19, 0.0, 0.33, -0.04, 0.76, 0.02,
+        // Blade 3 (120 deg)
+        -0.19, 0.0, 0.33, 0.19, 0.0, -0.33, 0.03, 0.68, -0.05
+      ]);
+      const grassGeo = new THREE.BufferGeometry();
+      grassGeo.setAttribute('position', new THREE.BufferAttribute(grassPositions, 3));
+      grassGeo.computeVertexNormals();
+
+      const grassShaderUniforms = { uTime: { value: 0 } };
+      this.grassShaderUniforms = grassShaderUniforms;
+      const grassMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.88,
+        metalness: 0.0,
+        side: THREE.DoubleSide
+      });
+      grassMat.onBeforeCompile = (shader) => {
+        shader.uniforms.uTime = grassShaderUniforms.uTime;
+        shader.vertexShader = shader.vertexShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+            uniform float uTime;`
+          )
+          .replace(
+            '#include <begin_vertex>',
+            `#include <begin_vertex>
+            float tipMask = clamp(position.y / 0.85, 0.0, 1.0);
+            vec4 gInstWorld = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+            float wind = sin(uTime * 2.15 + gInstWorld.x * 0.11 + gInstWorld.z * 0.09) * 0.17
+                       + cos(uTime * 3.4 - gInstWorld.z * 0.16) * 0.05;
+            transformed.x += wind * tipMask * tipMask;
+            transformed.z += wind * 0.45 * tipMask * tipMask;`
+          );
+      };
+
+      const grassInst = buildStaticInstancedBatch(grassGeo, grassMat, grassMatrices, grassColors, false, true);
+      if (grassInst) {
+        grassInst.name = 'NextGenGrassTufts';
+        this.scene.add(grassInst);
+        if (this._ownedWorldObjects) this._ownedWorldObjects.push(grassInst);
+      }
+
+      // Scatter ~340 craggy hillside & riverbank boulders (1 draw call)
+      for (let bi = 0; bi < 1600 && boulderMatrices.length < 340 * 16; bi++) {
+        const bx = (nextRand() - 0.5) * 2150;
+        const bz = (nextRand() - 0.5) * 1480;
+        if (!isClearForFoliage(bx, bz, 25)) continue;
+        const by = this.getTerrainHeight(bx, bz);
+        const rx = this.getRiverCenterX(bz);
+        const nearRiverBank = Math.abs(bx - rx) < 42 && by > -0.2;
+        if (by < 2.2 && !nearRiverBank) continue;
+
+        const sx = 0.85 + nextRand() * 1.75;
+        const sy = 0.55 + nextRand() * 1.05;
+        const sz = 0.85 + nextRand() * 1.65;
+        _instPos.set(bx, by + sy * 0.28 - 0.25, bz);
+        _instEuler.set(nextRand() * 0.5, nextRand() * Math.PI * 2, nextRand() * 0.5);
+        _instQuat.setFromEuler(_instEuler);
+        _instScale.set(sx, sy, sz);
+        _instWorldMat.compose(_instPos, _instQuat, _instScale);
+        for (let k = 0; k < 16; k++) boulderMatrices.push(_instWorldMat.elements[k]);
+
+        _instColor.setHex(boulderPalette[(nextRand() * boulderPalette.length) | 0]);
+        const bShade = 0.82 + nextRand() * 0.30;
+        boulderColors.push(_instColor.r * bShade, _instColor.g * bShade, _instColor.b * bShade);
+      }
+
+      const boulderGeo = new THREE.DodecahedronGeometry(1.0, 0);
+      const bPos = boulderGeo.attributes.position;
+      for (let vi = 0; vi < bPos.count; vi++) {
+        const vx = bPos.getX(vi);
+        const vy = bPos.getY(vi);
+        const vz = bPos.getZ(vi);
+        const jitter = 0.86 + 0.28 * Math.abs(Math.sin(vx * 7.3 + vy * 11.1 + vz * 5.7));
+        bPos.setXYZ(vi, vx * jitter, vy * (vy < 0 ? 0.72 : jitter), vz * jitter);
+      }
+      boulderGeo.computeVertexNormals();
+      const boulderMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.93,
+        metalness: 0.03,
+        flatShading: true
+      });
+      const boulderInst = buildStaticInstancedBatch(boulderGeo, boulderMat, boulderMatrices, boulderColors, false, true);
+      if (boulderInst) {
+        boulderInst.name = 'NextGenBoulders';
+        this.scene.add(boulderInst);
+        if (this._ownedWorldObjects) this._ownedWorldObjects.push(boulderInst);
+      }
+    }
 
     if (isModern) {
       const pushWorldMatrix = (arr, px, py, pz, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
