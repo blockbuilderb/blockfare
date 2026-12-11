@@ -1,12 +1,12 @@
 import * as THREE from '../vendor/three.module.js';
-import { VoxelWorld } from './world.js?v=210';
-import { VehicleManager } from './vehicles.js?v=210';
-import { BotManager } from './bots.js?v=210';
-import { PlayerController } from './player.js?v=210';
-import { NetworkManager } from './network.js?v=210';
-import { UIManager } from './ui.js?v=210';
-import { TelemetryLogger } from './telemetry.js?v=210';
-import { sound } from './audio.js?v=210';
+import { VoxelWorld } from './world.js?v=211';
+import { VehicleManager } from './vehicles.js?v=211';
+import { BotManager } from './bots.js?v=211';
+import { PlayerController } from './player.js?v=211';
+import { NetworkManager } from './network.js?v=211';
+import { UIManager } from './ui.js?v=211';
+import { TelemetryLogger } from './telemetry.js?v=211';
+import { sound } from './audio.js?v=211';
 import {
   CAMERA,
   LIGHTING,
@@ -15,11 +15,11 @@ import {
   WEATHER,
   SKY_FOG_COLOR,
   getFactionLabel
-} from './config.js?v=210';
-import { events, makeEventBridge } from './events.js?v=210';
-import { GameStateMachineRegistry } from './core/StateMachines.js?v=210';
-import { SideMissionSystem } from './world/SideMissionSystem.js?v=210';
-import { MineSystem } from './world/MineSystem.js?v=210';
+} from './config.js?v=211';
+import { events, makeEventBridge } from './events.js?v=211';
+import { GameStateMachineRegistry } from './core/StateMachines.js?v=211';
+import { SideMissionSystem } from './world/SideMissionSystem.js?v=211';
+import { MineSystem } from './world/MineSystem.js?v=211';
 
 const WATCHDOG_STAGES = ['world', 'vehicles', 'player', 'bots', 'network', 'audio', 'ui', 'render'];
 const _tmpCommsPos = new THREE.Vector3();
@@ -57,9 +57,14 @@ class BattleBitGame {
       Math.min(window.devicePixelRatio, isCoarseMobileBoot ? 1.35 : CAMERA.PIXEL_RATIO_CAP)
     );
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.BasicShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    if ('outputColorSpace' in this.renderer && THREE.SRGBColorSpace) {
+      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    }
     this.container.appendChild(this.renderer.domElement);
 
     this.setupLighting();
@@ -765,7 +770,136 @@ class BattleBitGame {
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.04;
     this.scene.add(this.sunLight);
+
+    // Next-Gen Procedural Sky Environment Map (PMREM IBL): gives rifles, optics, tanks, jets & water real PBR sky reflections!
+    if (this.renderer && typeof THREE.PMREMGenerator === 'function') {
+      try {
+        const pmrem = new THREE.PMREMGenerator(this.renderer);
+        pmrem.compileEquirectangularShader();
+        const envScene = new THREE.Scene();
+        const envSkyGeo = new THREE.SphereGeometry(40, 24, 16);
+        const envSkyMat = new THREE.ShaderMaterial({
+          side: THREE.BackSide,
+          uniforms: {
+            uTop: { value: new THREE.Color(0x2d6cb5) },
+            uHorizon: { value: new THREE.Color(0xcde2f2) },
+            uGround: { value: new THREE.Color(0x4d5940) },
+            uSunDir: { value: this.sunLight.position.clone().normalize() }
+          },
+          vertexShader: `
+            varying vec3 vDir;
+            void main() {
+              vDir = normalize(position);
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+          `,
+          fragmentShader: `
+            uniform vec3 uTop;
+            uniform vec3 uHorizon;
+            uniform vec3 uGround;
+            uniform vec3 uSunDir;
+            varying vec3 vDir;
+            void main() {
+              vec3 d = normalize(vDir);
+              float h = d.y;
+              vec3 col = h >= 0.0
+                ? mix(uHorizon, uTop, pow(clamp(h, 0.0, 1.0), 0.58))
+                : mix(uHorizon * 0.72, uGround, pow(clamp(-h, 0.0, 1.0), 0.45));
+              float sunAmt = max(dot(d, normalize(uSunDir)), 0.0);
+              col += vec3(1.0, 0.92, 0.75) * (pow(sunAmt, 24.0) * 0.65 + pow(sunAmt, 280.0) * 2.4);
+              gl_FragColor = vec4(col, 1.0);
+            }
+          `
+        });
+        envScene.add(new THREE.Mesh(envSkyGeo, envSkyMat));
+        const envRT = pmrem.fromScene(envScene, 0.04);
+        this.scene.environment = envRT.texture;
+        this._pmremEnvRT = envRT;
+        envSkyGeo.dispose();
+        envSkyMat.dispose();
+        pmrem.dispose();
+      } catch (_) {
+        // Headless / WebGL fallback
+      }
+    }
+
+    // Atmospheric Rayleigh/Mie Sky Dome with glowing solar disc & drifting high-altitude cirrus clouds
+    const skyDomeGeo = new THREE.SphereGeometry(42000, 32, 20);
+    const skyDomeMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uTime: { value: 0 },
+        uSunDir: { value: this.sunLight.position.clone().normalize() },
+        uZenith: { value: new THREE.Color(0x2862a8) },
+        uHorizon: { value: new THREE.Color(0xcfe4f5) },
+        uSunCol: { value: new THREE.Color(0xfff1cc) },
+        uDayFactor: { value: 1.0 }
+      },
+      vertexShader: `
+        varying vec3 vWorldDir;
+        void main() {
+          vWorldDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uSunDir;
+        uniform vec3 uZenith;
+        uniform vec3 uHorizon;
+        uniform vec3 uSunCol;
+        uniform float uDayFactor;
+        varying vec3 vWorldDir;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = hash21(i);
+          float b = hash21(i + vec2(1.0, 0.0));
+          float c = hash21(i + vec2(0.0, 1.0));
+          float d = hash21(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+
+        void main() {
+          vec3 d = normalize(vWorldDir);
+          float h = clamp(d.y, 0.0, 1.0);
+          vec3 sky = mix(uHorizon, uZenith, pow(h, 0.55));
+          // Mie golden sun halo + crisp solar disc
+          float sunDot = max(dot(d, normalize(uSunDir)), 0.0);
+          sky += uSunCol * pow(sunDot, 10.0) * 0.24 * uDayFactor;
+          sky += uSunCol * pow(sunDot, 160.0) * 0.95 * uDayFactor;
+          sky += vec3(1.0, 0.98, 0.92) * smoothstep(0.9992, 0.9997, sunDot) * 2.2 * uDayFactor;
+          // Drifting high-altitude cirrus cloud wisps
+          if (d.y > 0.04) {
+            vec2 cuv = (d.xz / (d.y + 0.18)) * 1.45 + vec2(uTime * 0.0045, uTime * 0.0018);
+            float c1 = vnoise(cuv * 2.2);
+            float c2 = vnoise(cuv * 4.8 + 7.1);
+            float cloud = smoothstep(0.54, 0.84, c1 * 0.65 + c2 * 0.35);
+            float horizonFade = smoothstep(0.04, 0.24, d.y);
+            vec3 cloudCol = mix(vec3(0.88, 0.92, 0.98), uSunCol, pow(sunDot, 4.0) * 0.55);
+            sky = mix(sky, cloudCol, cloud * horizonFade * 0.42 * (0.25 + 0.75 * uDayFactor));
+          }
+          gl_FragColor = vec4(sky, 1.0);
+        }
+      `
+    });
+    this.skyDomeMesh = new THREE.Mesh(skyDomeGeo, skyDomeMat);
+    this.skyDomeMesh.name = 'NextGenSkyDome';
+    this.skyDomeMesh.frustumCulled = false;
+    this.skyDomeMesh.renderOrder = -100;
+    this.scene.add(this.skyDomeMesh);
     if (this.world) {
       this.world._hemiLight = this.hemiLight;
       this.world._sunLight = this.sunLight;
@@ -2074,9 +2208,47 @@ class BattleBitGame {
           this.scene.fog.density = savedDayHazeDensity * (inAir && curFov < 36 ? 0.34 : 0.48);
         }
       }
+      // Sync next-gen atmospheric sky dome, animated river water, and wind-swaying grass uniforms
+      const nowSec = performance.now() * 0.001;
+      const sunIntensity = this.sunLight ? this.sunLight.intensity : 1.25;
+      const dayFactor = Math.max(0.0, Math.min(1.0, (sunIntensity - 0.14) / 1.05));
+      if (this.skyDomeMesh) {
+        this.skyDomeMesh.position.copy(this.camera.position);
+        this.skyDomeMesh.visible = !flirRestore;
+        const skyU = this.skyDomeMesh.material?.uniforms;
+        if (skyU && !flirRestore) {
+          skyU.uTime.value = nowSec;
+          if (this.sunLight) {
+            skyU.uSunDir.value.copy(this.sunLight.position).normalize();
+            skyU.uSunCol.value.copy(this.sunLight.color);
+          }
+          skyU.uDayFactor.value = dayFactor;
+          const horizonSrc = this.scene.fog?.color || this.scene.background;
+          if (horizonSrc && horizonSrc.isColor) {
+            skyU.uHorizon.value.copy(horizonSrc);
+            skyU.uZenith.value
+              .setHex(dayFactor > 0.35 ? 0x245ea6 : 0x091326)
+              .lerp(horizonSrc, 0.28);
+          }
+        }
+      }
+      if (this.world?.riverShaderUniforms) {
+        const ru = this.world.riverShaderUniforms;
+        ru.uTime.value = nowSec;
+        if (this.sunLight && ru.uSunDir) {
+          ru.uSunDir.value.copy(this.sunLight.position).normalize();
+        }
+        if (ru.uDayFactor) ru.uDayFactor.value = dayFactor;
+        const hCol = this.scene.fog?.color || this.scene.background;
+        if (ru.uSkyColor && hCol?.isColor) ru.uSkyColor.value.copy(hCol);
+      }
+      if (this.world?.grassShaderUniforms) {
+        this.world.grassShaderUniforms.uTime.value = nowSec;
+      }
       try {
         this.renderer.render(this.scene, this.camera);
       } finally {
+        if (this.skyDomeMesh) this.skyDomeMesh.visible = true;
         if (savedDayHazeDensity !== null && this.scene.fog) {
           this.scene.fog.density = savedDayHazeDensity;
         }

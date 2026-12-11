@@ -1,22 +1,22 @@
 import * as THREE from '../../vendor/three.module.js';
-import { BOT, FORMATION, SQUAD_KIT_CAPS } from '../config.js?v=210';
-import { sound } from '../audio.js?v=210';
-import { tmpVec3 } from '../utils/VectorPool.js?v=210';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=210';
-import { events, makeEventBridge } from '../events.js?v=210';
+import { BOT, FORMATION, SQUAD_KIT_CAPS } from '../config.js?v=211';
+import { sound } from '../audio.js?v=211';
+import { tmpVec3 } from '../utils/VectorPool.js?v=211';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=211';
+import { events, makeEventBridge } from '../events.js?v=211';
 import {
   createSoldierMesh,
   updateSoldierEquippedWeapon,
   getDefaultWeaponIdForRole
-} from './SoldierMeshFactory.js?v=210';
-import { pickAiSoldierAppearance } from '../assets/soldier-cosmetics.js?v=210';
-import { SightlineMethods } from './SightlineSystem.js?v=210';
-import { MedicAIMethods } from './MedicAI.js?v=210';
-import { BotAIMethods } from './BotAI.js?v=210';
+} from './SoldierMeshFactory.js?v=211';
+import { pickAiSoldierAppearance } from '../assets/soldier-cosmetics.js?v=211';
+import { SightlineMethods } from './SightlineSystem.js?v=211';
+import { MedicAIMethods } from './MedicAI.js?v=211';
+import { BotAIMethods } from './BotAI.js?v=211';
 import {
   createBaseProtectionFSM,
   syncBaseProtectionFSM
-} from '../core/StateMachines.js?v=210';
+} from '../core/StateMachines.js?v=211';
 
 // Shared 3D geometry & additive materials for AI Tarkov "4x Portable Sun" flashlight sweatlords!
 const _botQuadSunOrbGeo = new THREE.SphereGeometry(0.18, 8, 8);
