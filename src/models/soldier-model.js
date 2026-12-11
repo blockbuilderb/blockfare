@@ -5,11 +5,11 @@
 // ============================================================================
 
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../assets/textures.js?v=213';
-import { WEAPON_DEFS } from '../assets/weapon-defs.js?v=213';
-import { createWeaponViewModel } from './weapon-model.js?v=213';
-import { applySoldierAccessories } from './soldier-accessories.js?v=213';
-export { applySoldierAccessories } from './soldier-accessories.js?v=213';
+import { TEXTURES } from '../assets/textures.js?v=214';
+import { WEAPON_DEFS } from '../assets/weapon-defs.js?v=214';
+import { createWeaponViewModel } from './weapon-model.js?v=214';
+import { applySoldierAccessories } from './soldier-accessories.js?v=214';
+export { applySoldierAccessories } from './soldier-accessories.js?v=214';
 
 export function getDefaultWeaponIdForRole(team = 'US', role = 'ASSAULT') {
   const r = String(role || 'ASSAULT').toUpperCase();
@@ -416,8 +416,8 @@ function getSharedMaterials(team) {
       gogglesMat: markShared(new THREE.MeshStandardMaterial({ color: 0x101822, metalness: 0.72, roughness: 0.22, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })),
       tipCmdMat: markShared(new THREE.MeshBasicMaterial({ color: 0xf1c40f })),
       tipSlMat: markShared(new THREE.MeshBasicMaterial({ color: 0x2ecc71 })),
-      bandCmdMat: markShared(new THREE.MeshBasicMaterial({ color: 0xf1c40f, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })),
-      bandSlMat: markShared(new THREE.MeshBasicMaterial({ color: 0x00d2d3, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }))
+      bandCmdMat: markShared(new THREE.MeshBasicMaterial({ color: 0xb59b5c, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })),
+      bandSlMat: markShared(new THREE.MeshBasicMaterial({ color: 0x6f7d68, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }))
     };
   }
 

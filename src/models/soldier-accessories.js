@@ -10,7 +10,7 @@ import * as THREE from '../../vendor/three.module.js';
 import {
   SPECIAL_CHARACTERS,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=213';
+} from '../assets/soldier-cosmetics.js?v=214';
 
 const _geoCache = new Map();
 const _tmpMat = new THREE.Matrix4();
@@ -112,17 +112,18 @@ function bakePrimitives(specs) {
 
 function getTeamPalette(team) {
   const isRU = team === 'RU';
+  // Authentic Military Faction Accessory Palette (US NATO Desert Tan/Coyote vs RU EMR Dark Pine-Green — zero arcade blue/red blocks!)
   return {
-    primary: isRU ? 0xb83227 : 0x2471a3,
-    dark: isRU ? 0x3b251e : 0x1d2d3d,
-    cloth: isRU ? 0x5c2b22 : 0x263f59,
-    accent: isRU ? 0xe74c3c : 0x3498db,
-    gold: 0xd4af37,
+    primary: isRU ? 0x32422c : 0x8c7b5b,
+    dark: isRU ? 0x1e261c : 0x4d4332,
+    cloth: isRU ? 0x2b3826 : 0x7a6c50,
+    accent: isRU ? 0x4c5c42 : 0xa89774,
+    gold: 0xc2a34f,
     gunmetal: 0x22262b,
-    olive: isRU ? 0x4e5938 : 0x4a5d42,
-    tan: 0xb0986b,
-    white: 0xeef2f6,
-    glow: isRU ? 0xff4757 : 0x00e5ff
+    olive: isRU ? 0x384730 : 0x5e6649,
+    tan: 0xa6926c,
+    white: 0xdce0e3,
+    glow: isRU ? 0x7f9473 : 0x9ab094
   };
 }
 

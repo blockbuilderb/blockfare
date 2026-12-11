@@ -1,22 +1,22 @@
 import * as THREE from '../../vendor/three.module.js';
-import { BOT, FORMATION, SQUAD_KIT_CAPS } from '../config.js?v=213';
-import { sound } from '../audio.js?v=213';
-import { tmpVec3 } from '../utils/VectorPool.js?v=213';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=213';
-import { events, makeEventBridge } from '../events.js?v=213';
+import { BOT, FORMATION, SQUAD_KIT_CAPS } from '../config.js?v=214';
+import { sound } from '../audio.js?v=214';
+import { tmpVec3 } from '../utils/VectorPool.js?v=214';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=214';
+import { events, makeEventBridge } from '../events.js?v=214';
 import {
   createSoldierMesh,
   updateSoldierEquippedWeapon,
   getDefaultWeaponIdForRole
-} from './SoldierMeshFactory.js?v=213';
-import { pickAiSoldierAppearance } from '../assets/soldier-cosmetics.js?v=213';
-import { SightlineMethods } from './SightlineSystem.js?v=213';
-import { MedicAIMethods } from './MedicAI.js?v=213';
-import { BotAIMethods } from './BotAI.js?v=213';
+} from './SoldierMeshFactory.js?v=214';
+import { pickAiSoldierAppearance } from '../assets/soldier-cosmetics.js?v=214';
+import { SightlineMethods } from './SightlineSystem.js?v=214';
+import { MedicAIMethods } from './MedicAI.js?v=214';
+import { BotAIMethods } from './BotAI.js?v=214';
 import {
   createBaseProtectionFSM,
   syncBaseProtectionFSM
-} from '../core/StateMachines.js?v=213';
+} from '../core/StateMachines.js?v=214';
 
 // Shared 3D geometry & additive materials for AI Tarkov "4x Portable Sun" flashlight sweatlords!
 const _botQuadSunOrbGeo = new THREE.SphereGeometry(0.18, 8, 8);
@@ -80,8 +80,8 @@ export const SQUAD_9MAN_ROSTERS = {
   VIPER:   ['ASSAULT', 'ASSAULT', 'MEDIC', 'ASSAULT', 'SUPPORT', 'ASSAULT', 'MEDIC', 'ASSAULT', 'ENGINEER']
 };
 
-const HELMET_COLOR_US = new THREE.Color(0x2980b9);
-const HELMET_COLOR_RU = new THREE.Color(0xc0392b);
+const HELMET_COLOR_US = new THREE.Color(0x9e8c68);
+const HELMET_COLOR_RU = new THREE.Color(0x2f432b);
 const TEAMS = ['US', 'RU'];
 const GARRISON_PRIORITY = ['CHARLIE', 'DELTA', 'ECHO', 'ALPHA', 'BRAVO', 'FALCON'];
 const COMPASS_DIRS = ['NORTH', 'NE', 'EAST', 'SE', 'SOUTH', 'SW', 'WEST', 'NW'];
