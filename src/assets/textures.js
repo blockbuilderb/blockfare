@@ -246,23 +246,25 @@ export const TEXTURES = {
     ctx.fillRect(160, h / 2 - 4, 72, 8);
   }, 24, 1),
 
+  // Authentic US OCP / MultiCam Desert Tan Uniform Pattern
   camoUS: makeCanvasTexture(64, 64, (ctx, w, h) => {
-    ctx.fillStyle = '#3f5870';
+    ctx.fillStyle = '#978868';
     ctx.fillRect(0, 0, w, h);
-    const cols = ['#2f4356', '#4f6b88', '#5d687a'];
-    for (let i = 0; i < 28; i++) {
+    const cols = ['#7d6f51', '#b0a17f', '#6b6d52', '#5b4f3c'];
+    for (let i = 0; i < 36; i++) {
       ctx.fillStyle = cols[i % cols.length];
-      ctx.fillRect((i * 19) % w, (i * 29) % h, 12, 9);
+      ctx.fillRect((i * 19) % w, (i * 29) % h, 10 + (i % 6), 7 + (i % 5));
     }
   }),
 
+  // Authentic RU EMR Digital Flora Dark Pine-Green Uniform Pattern
   camoRU: makeCanvasTexture(64, 64, (ctx, w, h) => {
-    ctx.fillStyle = '#5e493a';
+    ctx.fillStyle = '#364630';
     ctx.fillRect(0, 0, w, h);
-    const cols = ['#46352a', '#705543', '#4d583b'];
-    for (let i = 0; i < 28; i++) {
+    const cols = ['#263421', '#48593f', '#1e281b', '#525a41'];
+    for (let i = 0; i < 42; i++) {
       ctx.fillStyle = cols[i % cols.length];
-      ctx.fillRect((i * 23) % w, (i * 31) % h, 12, 9);
+      ctx.fillRect((i * 17) % w, (i * 23) % h, 7 + (i % 5), 6 + (i % 4));
     }
   })
 };

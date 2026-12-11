@@ -38,125 +38,180 @@ const _seatedSoldierMat = _markOccShared(
 );
 
 function _buildSeatedSoldierGeo(pose = 'bench', isUS = true) {
-  const key = `occ:${pose}:${isUS ? 'US' : 'RU'}`;
+  const key = `occ_v2:${pose}:${isUS ? 'US' : 'RU'}`;
   let cached = _occupantGeoCache.get(key);
   if (cached) return cached;
 
-  // Exact faction colors matching walking soldiers in soldier-model.js
-  const uniformHex = isUS ? 0x465868 : 0x4b533b;
-  const vestHex = isUS ? 0x263849 : 0x452d25;
-  const pouchHex = isUS ? 0x1c2a38 : 0x33201a;
-  const helmetHex = isUS ? 0x2980b9 : 0xc0392b;
-  const skinHex = 0xe0b899;
+  // Authentic Military Faction Palette (matches walking v207 Tactical Operators in soldier-model.js!)
+  const uniformHex = isUS ? 0x978868 : 0x364630;
+  const vestHex = isUS ? 0x877758 : 0x263623;
+  const pouchHex = isUS ? 0x66583e : 0x1c261b;
+  const helmetHex = isUS ? 0x9e8c68 : 0x2f432b;
+  const skinHex = 0xdfb796;
   const darkHex = 0x1b1e21;
   const gunHex = 0x1e2226;
-  const visorHex = pose === 'pilot' ? 0x0abde3 : 0x161a20;
+  const visorHex = pose === 'pilot' ? 0x182634 : 0x161c22;
 
-  const boxes = [];
+  const parts = [];
+  const addGeo = (geo, x, y, z, hex, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
+    parts.push({ geo, x, y, z, hex, rx, ry, rz, sx, sy, sz });
+  };
   const addBox = (w, h, d, x, y, z, hex, rx = 0, ry = 0, rz = 0) => {
-    boxes.push({ w, h, d, x, y, z, hex, rx, ry, rz });
+    addGeo('box', x, y, z, hex, rx, ry, rz, w, h, d);
+  };
+  const addCyl = (rTop, rBot, h, x, y, z, hex, rx = 0, ry = 0, rz = 0) => {
+    addGeo(
+      new THREE.CylinderGeometry(rTop, rBot, h, 7),
+      x,
+      y,
+      z,
+      hex,
+      rx,
+      ry,
+      rz,
+      1,
+      1,
+      1
+    );
+  };
+  const addDome = (r, x, y, z, hex, sx = 1, sy = 1, sz = 1) => {
+    addGeo('dome', x, y, z, hex, 0, 0, 0, r * sx, r * sy, r * sz);
+  };
+  const addSphere = (r, x, y, z, hex, sx = 1, sy = 1, sz = 1) => {
+    addGeo('sphere', x, y, z, hex, 0, 0, 0, r * sx, r * sy, r * sz);
   };
 
   const s = 0.78;
   const leanX = pose === 'gunner' ? -0.14 : pose === 'pilot' ? 0.04 : 0;
 
-  // 1. Pelvis, Camo Torso, Tactical Plate Carrier & 3 Front MOLLE Mag Pouches
-  addBox(0.42 * s, 0.14 * s, 0.28 * s, 0, 0.07 * s, 0, uniformHex);
-  addBox(0.46 * s, 0.52 * s, 0.25 * s, 0, 0.36 * s, leanX * 0.12, uniformHex, leanX, 0, 0);
-  addBox(0.5 * s, 0.4 * s, 0.31 * s, 0, 0.38 * s, leanX * 0.12, vestHex, leanX, 0, 0);
-  for (const mx of [-0.12 * s, 0, 0.12 * s]) {
-    addBox(0.095 * s, 0.15 * s, 0.055 * s, mx, 0.32 * s, -0.17 * s + leanX * 0.1, pouchHex, leanX, 0, 0);
+  // 1. Tactical Belt, V-Taper Sculpted Torso, Contoured Plate Carrier & 3 Front MOLLE Mag Pouches
+  addCyl(0.21 * s, 0.2 * s, 0.14 * s, 0, 0.07 * s, 0, pouchHex);
+  addCyl(0.26 * s, 0.21 * s, 0.52 * s, 0, 0.36 * s, leanX * 0.12, uniformHex, leanX, 0, 0);
+  addCyl(0.28 * s, 0.24 * s, 0.39 * s, 0, 0.38 * s, leanX * 0.12, vestHex, leanX, 0, 0);
+  for (const mx of [-0.11 * s, 0, 0.11 * s]) {
+    addBox(0.085 * s, 0.14 * s, 0.055 * s, mx, 0.32 * s, -0.23 * s + leanX * 0.1, pouchHex, leanX, 0, 0);
+  }
+  // Tactical Backpack
+  addBox(0.32 * s, 0.34 * s, 0.13 * s, 0, 0.37 * s, 0.22 * s + leanX * 0.12, pouchHex, leanX, 0, 0);
+
+  // 2. Neck, Tapered Jaw Head, Balaclava, Tinted Goggles & Domed FAST Ballistic Helmet + ComTac Ear-Pro
+  const headZ = leanX * 0.25;
+  addCyl(0.08 * s, 0.095 * s, 0.12 * s, 0, 0.65 * s, headZ, pouchHex);
+  addCyl(0.145 * s, 0.115 * s, 0.27 * s, 0, 0.8 * s, headZ, skinHex);
+  addCyl(0.15 * s, 0.128 * s, 0.14 * s, 0, 0.74 * s, headZ, pouchHex);
+  addBox(0.26 * s, 0.085 * s, 0.07 * s, 0, 0.83 * s, headZ - 0.13 * s, visorHex);
+  // Domed ballistic helmet shell + NVG mount + ComTac ear-pro cups
+  addDome(0.215 * s, 0, 0.85 * s, headZ, helmetHex, 1.0, 0.94, 1.08);
+  addBox(0.075 * s, 0.075 * s, 0.045 * s, 0, 0.93 * s, headZ - 0.2 * s, darkHex);
+  for (const side of [-1, 1]) {
+    addBox(0.045 * s, 0.1 * s, 0.095 * s, side * 0.21 * s, 0.81 * s, headZ, darkHex);
   }
 
-  // 2. Neck, Head, Balaclava, Tactical Goggles/Visor & Faction Combat Helmet (US Blue vs RU Red!)
-  const headZ = leanX * 0.25;
-  addBox(0.2 * s, 0.1 * s, 0.2 * s, 0, 0.64 * s, headZ, skinHex);
-  addBox(0.32 * s, 0.31 * s, 0.32 * s, 0, 0.79 * s, headZ, skinHex);
-  addBox(0.33 * s, 0.14 * s, 0.33 * s, 0, 0.72 * s, headZ, darkHex);
-  addBox(0.31 * s, 0.1 * s, 0.06 * s, 0, 0.82 * s, headZ - 0.15 * s, visorHex);
-  addBox(0.39 * s, 0.19 * s, 0.4 * s, 0, 0.91 * s, headZ, helmetHex);
-  addBox(0.09 * s, 0.08 * s, 0.05 * s, 0, 0.92 * s, headZ - 0.21 * s, darkHex);
-
-  // 3. Seated Legs & Combat Boots + Pose-Specific Arms & Rifle
+  // 3. Sculpted Tapered Legs, Knee Pads, Combat Boots + Articulated Arms, Shoulder Pads, Gloves & Rifle
   if (pose === 'door_sill') {
-    // Open-door helicopter sill pose: boots dangling out over the cabin edge, rifle cradled across chest
     for (const side of [-1, 1]) {
-      addBox(0.19 * s, 0.17 * s, 0.38 * s, side * 0.14 * s, 0.05 * s, -0.18 * s, uniformHex, -0.22, side * -0.08, 0);
-      addBox(0.17 * s, 0.34 * s, 0.17 * s, side * 0.15 * s, -0.19 * s, -0.37 * s, uniformHex, 0.12, 0, 0);
-      addBox(0.19 * s, 0.12 * s, 0.25 * s, side * 0.15 * s, -0.38 * s, -0.41 * s, darkHex);
-      addBox(0.15 * s, 0.28 * s, 0.15 * s, side * 0.29 * s, 0.44 * s, -0.05 * s, uniformHex, -0.45, 0, side * -0.18);
-      addBox(0.13 * s, 0.13 * s, 0.26 * s, side * 0.2 * s, 0.34 * s, -0.22 * s, uniformHex, 0, side * 0.45, 0);
+      // Tapered thigh, knee pad, tapered shin & boot dangling over helicopter door sill
+      addCyl(0.1 * s, 0.082 * s, 0.38 * s, side * 0.13 * s, 0.05 * s, -0.18 * s, uniformHex, Math.PI * 0.5 - 0.22, side * -0.08, 0);
+      addSphere(0.075 * s, side * 0.14 * s, -0.01 * s, -0.35 * s, darkHex, 1, 0.95, 0.7);
+      addCyl(0.082 * s, 0.068 * s, 0.34 * s, side * 0.14 * s, -0.19 * s, -0.37 * s, uniformHex, 0.12, 0, 0);
+      addBox(0.14 * s, 0.11 * s, 0.24 * s, side * 0.14 * s, -0.38 * s, -0.41 * s, darkHex);
+      // Deltoid shoulder pad, upper arm, forearm, tactical glove
+      addSphere(0.095 * s, side * 0.27 * s, 0.54 * s, -0.01 * s, uniformHex);
+      addCyl(0.074 * s, 0.062 * s, 0.27 * s, side * 0.28 * s, 0.43 * s, -0.05 * s, uniformHex, -0.45, 0, side * -0.18);
+      addCyl(0.06 * s, 0.048 * s, 0.25 * s, side * 0.19 * s, 0.34 * s, -0.21 * s, uniformHex, Math.PI * 0.5, side * 0.45, 0);
+      addSphere(0.052 * s, side * 0.1 * s, 0.34 * s, -0.26 * s, darkHex);
     }
     // Assault rifle held diagonally across plate carrier
-    addBox(0.58 * s, 0.1 * s, 0.075 * s, 0.02 * s, 0.36 * s, -0.24 * s, gunHex, 0, 0.08, 0.22);
-    addBox(0.32 * s, 0.04 * s, 0.04 * s, -0.36 * s, 0.27 * s, -0.26 * s, gunHex, 0, 0.08, 0.22);
-    addBox(0.08 * s, 0.17 * s, 0.055 * s, 0.06 * s, 0.25 * s, -0.24 * s, darkHex, 0, 0, 0.22);
+    addBox(0.56 * s, 0.09 * s, 0.07 * s, 0.02 * s, 0.36 * s, -0.26 * s, gunHex, 0, 0.08, 0.22);
+    addCyl(0.022 * s, 0.022 * s, 0.32 * s, -0.36 * s, 0.27 * s, -0.28 * s, gunHex, 0, 0.08, Math.PI * 0.5 + 0.22);
+    addBox(0.07 * s, 0.16 * s, 0.05 * s, 0.06 * s, 0.25 * s, -0.26 * s, pouchHex, 0, 0, 0.22);
   } else if (pose === 'gunner' || pose === 'pilot') {
-    // Gunner / Pilot reaching forward to spade grips or flight cyclic
     for (const side of [-1, 1]) {
-      addBox(0.19 * s, 0.17 * s, 0.36 * s, side * 0.13 * s, 0.08 * s, -0.16 * s, uniformHex);
-      addBox(0.17 * s, 0.3 * s, 0.17 * s, side * 0.13 * s, -0.12 * s, -0.31 * s, uniformHex);
-      addBox(0.18 * s, 0.11 * s, 0.24 * s, side * 0.13 * s, -0.29 * s, -0.35 * s, darkHex);
-      addBox(0.15 * s, 0.26 * s, 0.15 * s, side * 0.28 * s, 0.46 * s, -0.08 * s, uniformHex, -0.78, 0, 0);
-      addBox(0.13 * s, 0.13 * s, 0.28 * s, side * 0.22 * s, 0.42 * s, -0.28 * s, uniformHex, -0.15, side * 0.2, 0);
+      addCyl(0.1 * s, 0.082 * s, 0.36 * s, side * 0.13 * s, 0.08 * s, -0.16 * s, uniformHex, Math.PI * 0.5, 0, 0);
+      addCyl(0.082 * s, 0.068 * s, 0.3 * s, side * 0.13 * s, -0.12 * s, -0.31 * s, uniformHex);
+      addBox(0.14 * s, 0.11 * s, 0.23 * s, side * 0.13 * s, -0.29 * s, -0.35 * s, darkHex);
+      addSphere(0.095 * s, side * 0.27 * s, 0.54 * s, -0.02 * s, uniformHex);
+      addCyl(0.074 * s, 0.062 * s, 0.26 * s, side * 0.27 * s, 0.45 * s, -0.08 * s, uniformHex, -0.78, 0, 0);
+      addCyl(0.06 * s, 0.048 * s, 0.27 * s, side * 0.21 * s, 0.42 * s, -0.27 * s, uniformHex, Math.PI * 0.5 - 0.15, side * 0.2, 0);
+      addSphere(0.052 * s, side * 0.17 * s, 0.44 * s, -0.39 * s, darkHex);
     }
   } else {
-    // 'bench': Seated infantry on 6x6 wooden bench / heli bench holding rifle upright between knees!
+    // 'bench': Seated Tactical Operator on 6x6 truck bench / heli bench holding rifle upright between knees
     for (const side of [-1, 1]) {
-      addBox(0.19 * s, 0.17 * s, 0.38 * s, side * 0.14 * s, 0.08 * s, -0.17 * s, uniformHex);
-      addBox(0.2 * s, 0.09 * s, 0.06 * s, side * 0.14 * s, 0.09 * s, -0.36 * s, darkHex);
-      addBox(0.17 * s, 0.34 * s, 0.17 * s, side * 0.14 * s, -0.14 * s, -0.33 * s, uniformHex);
-      addBox(0.19 * s, 0.12 * s, 0.25 * s, side * 0.14 * s, -0.34 * s, -0.37 * s, darkHex);
-      addBox(0.15 * s, 0.28 * s, 0.15 * s, side * 0.29 * s, 0.43 * s, -0.04 * s, uniformHex, -0.42, 0, side * -0.15);
-      addBox(0.13 * s, 0.13 * s, 0.26 * s, side * 0.16 * s, 0.33 * s, -0.21 * s, uniformHex, 0, side * 0.42, 0);
+      addCyl(0.1 * s, 0.084 * s, 0.38 * s, side * 0.14 * s, 0.08 * s, -0.17 * s, uniformHex, Math.PI * 0.5, 0, 0);
+      addSphere(0.075 * s, side * 0.14 * s, 0.08 * s, -0.35 * s, darkHex, 1, 0.95, 0.7);
+      addCyl(0.084 * s, 0.068 * s, 0.34 * s, side * 0.14 * s, -0.14 * s, -0.33 * s, uniformHex);
+      addBox(0.14 * s, 0.11 * s, 0.24 * s, side * 0.14 * s, -0.34 * s, -0.37 * s, darkHex);
+      addSphere(0.095 * s, side * 0.27 * s, 0.54 * s, 0, uniformHex);
+      addCyl(0.074 * s, 0.062 * s, 0.27 * s, side * 0.28 * s, 0.43 * s, -0.04 * s, uniformHex, -0.42, 0, side * -0.15);
+      addCyl(0.06 * s, 0.048 * s, 0.25 * s, side * 0.16 * s, 0.33 * s, -0.2 * s, uniformHex, Math.PI * 0.5, side * 0.42, 0);
+      addSphere(0.052 * s, side * 0.07 * s, 0.34 * s, -0.27 * s, darkHex);
     }
     // Upright M4A1 / AK-15 rifle barrel & receiver resting between knees
-    addBox(0.07 * s, 0.52 * s, 0.11 * s, 0, 0.3 * s, -0.28 * s, gunHex, -0.12, 0, 0);
-    addBox(0.038 * s, 0.38 * s, 0.038 * s, 0, 0.68 * s, -0.33 * s, gunHex, -0.12, 0, 0);
-    addBox(0.055 * s, 0.08 * s, 0.16 * s, 0, 0.36 * s, -0.38 * s, darkHex, -0.12, 0, 0);
+    addBox(0.068 * s, 0.5 * s, 0.1 * s, 0, 0.3 * s, -0.29 * s, gunHex, -0.12, 0, 0);
+    addCyl(0.022 * s, 0.022 * s, 0.38 * s, 0, 0.67 * s, -0.34 * s, gunHex, -0.12, 0, 0);
+    addBox(0.052 * s, 0.08 * s, 0.15 * s, 0, 0.36 * s, -0.38 * s, pouchHex, -0.12, 0, 0);
   }
 
-  // Merge all boxes into a single non-indexed vertex-colored BufferGeometry (1 draw call!)
-  const unitBox = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
-  const basePos = unitBox.attributes.position.array;
-  const baseNorm = unitBox.attributes.normal.array;
-  const vertsPerBox = unitBox.attributes.position.count;
-  const totalVerts = boxes.length * vertsPerBox;
+  // Merge all sculpted primitives into a single non-indexed vertex-colored BufferGeometry (1 draw call!)
+  const baseUnitBox = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
+  const baseDome = new THREE.SphereGeometry(1, 9, 6, 0, Math.PI * 2, 0, Math.PI * 0.62).toNonIndexed();
+  const baseSphere = new THREE.SphereGeometry(1, 7, 5).toNonIndexed();
+
+  const resolvedParts = [];
+  let totalVerts = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    let srcGeo;
+    let ownsGeo = false;
+    if (p.geo === 'box') {
+      srcGeo = baseUnitBox;
+    } else if (p.geo === 'dome') {
+      srcGeo = baseDome;
+    } else if (p.geo === 'sphere') {
+      srcGeo = baseSphere;
+    } else {
+      srcGeo = p.geo.index ? p.geo.toNonIndexed() : p.geo;
+      if (srcGeo !== p.geo) p.geo.dispose();
+      ownsGeo = true;
+    }
+    const vCount = srcGeo.attributes.position.count;
+    resolvedParts.push({ p, srcGeo, vCount, ownsGeo });
+    totalVerts += vCount;
+  }
 
   const positions = new Float32Array(totalVerts * 3);
   const normals = new Float32Array(totalVerts * 3);
   const colors = new Float32Array(totalVerts * 3);
 
-  const tmpGeo = new THREE.BufferGeometry();
-  tmpGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(basePos.length), 3));
-  tmpGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(baseNorm.length), 3));
-
   let vOffset = 0;
-  for (let i = 0; i < boxes.length; i++) {
-    const b = boxes[i];
-    tmpGeo.attributes.position.array.set(basePos);
-    tmpGeo.attributes.normal.array.set(baseNorm);
-    _occPos.set(b.x, b.y, b.z);
-    _occEuler.set(b.rx, b.ry, b.rz);
+  for (let i = 0; i < resolvedParts.length; i++) {
+    const { p, srcGeo, vCount, ownsGeo } = resolvedParts[i];
+    const tmpGeo = srcGeo.clone();
+    _occPos.set(p.x, p.y, p.z);
+    _occEuler.set(p.rx, p.ry, p.rz);
     _occQuat.setFromEuler(_occEuler);
-    _occScale.set(b.w, b.h, b.d);
+    _occScale.set(p.sx, p.sy, p.sz);
     _occMat4.compose(_occPos, _occQuat, _occScale);
     tmpGeo.applyMatrix4(_occMat4);
 
     positions.set(tmpGeo.attributes.position.array, vOffset * 3);
     normals.set(tmpGeo.attributes.normal.array, vOffset * 3);
 
-    _occCol.setHex(b.hex);
-    for (let k = 0; k < vertsPerBox; k++) {
+    _occCol.setHex(p.hex);
+    for (let k = 0; k < vCount; k++) {
       const ci = (vOffset + k) * 3;
       colors[ci] = _occCol.r;
       colors[ci + 1] = _occCol.g;
       colors[ci + 2] = _occCol.b;
     }
-    vOffset += vertsPerBox;
+    vOffset += vCount;
+    tmpGeo.dispose();
+    if (ownsGeo) srcGeo.dispose();
   }
-  unitBox.dispose();
-  tmpGeo.dispose();
+  baseUnitBox.dispose();
+  baseDome.dispose();
+  baseSphere.dispose();
 
   const merged = new THREE.BufferGeometry();
   merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));

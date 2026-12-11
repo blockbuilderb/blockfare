@@ -1,31 +1,31 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=212';
-import { sound } from '../audio.js?v=212';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=212';
+import { VOXEL_SIZE } from '../world.js?v=213';
+import { sound } from '../audio.js?v=213';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=213';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=212';
+} from '../utils/KeyboardShortcuts.js?v=213';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=212';
-import { events, makeEventBridge } from '../events.js?v=212';
-import { GunsmithMethods } from './GunsmithState.js?v=212';
-import { FortificationMethods } from './FortificationBuilder.js?v=212';
-import { CommanderMethods } from './CommanderAbilities.js?v=212';
-import { VehicleControlMethods } from './VehicleControl.js?v=212';
-import { CombatMethods } from './PlayerCombat.js?v=212';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=212';
+} from '../models/weapon-model.js?v=213';
+import { events, makeEventBridge } from '../events.js?v=213';
+import { GunsmithMethods } from './GunsmithState.js?v=213';
+import { FortificationMethods } from './FortificationBuilder.js?v=213';
+import { CommanderMethods } from './CommanderAbilities.js?v=213';
+import { VehicleControlMethods } from './VehicleControl.js?v=213';
+import { CombatMethods } from './PlayerCombat.js?v=213';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=213';
 import {
   loadSavedSoldierAppearance,
   saveSoldierAppearance,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=212';
+} from '../assets/soldier-cosmetics.js?v=213';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -33,7 +33,7 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=212';
+} from '../core/StateMachines.js?v=213';
 
 const _pcUpAxis = new THREE.Vector3(0, 1, 0);
 const _pcAnchorOrigin = new THREE.Vector3();
