@@ -1,12 +1,12 @@
 import * as THREE from '../vendor/three.module.js';
-import { VoxelWorld } from './world.js?v=211';
-import { VehicleManager } from './vehicles.js?v=211';
-import { BotManager } from './bots.js?v=211';
-import { PlayerController } from './player.js?v=211';
-import { NetworkManager } from './network.js?v=211';
-import { UIManager } from './ui.js?v=211';
-import { TelemetryLogger } from './telemetry.js?v=211';
-import { sound } from './audio.js?v=211';
+import { VoxelWorld } from './world.js?v=212';
+import { VehicleManager } from './vehicles.js?v=212';
+import { BotManager } from './bots.js?v=212';
+import { PlayerController } from './player.js?v=212';
+import { NetworkManager } from './network.js?v=212';
+import { UIManager } from './ui.js?v=212';
+import { TelemetryLogger } from './telemetry.js?v=212';
+import { sound } from './audio.js?v=212';
 import {
   CAMERA,
   LIGHTING,
@@ -15,11 +15,11 @@ import {
   WEATHER,
   SKY_FOG_COLOR,
   getFactionLabel
-} from './config.js?v=211';
-import { events, makeEventBridge } from './events.js?v=211';
-import { GameStateMachineRegistry } from './core/StateMachines.js?v=211';
-import { SideMissionSystem } from './world/SideMissionSystem.js?v=211';
-import { MineSystem } from './world/MineSystem.js?v=211';
+} from './config.js?v=212';
+import { events, makeEventBridge } from './events.js?v=212';
+import { GameStateMachineRegistry } from './core/StateMachines.js?v=212';
+import { SideMissionSystem } from './world/SideMissionSystem.js?v=212';
+import { MineSystem } from './world/MineSystem.js?v=212';
 
 const WATCHDOG_STAGES = ['world', 'vehicles', 'player', 'bots', 'network', 'audio', 'ui', 'render'];
 const _tmpCommsPos = new THREE.Vector3();
@@ -60,8 +60,9 @@ class BattleBitGame {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMapping =
+      THREE.AgXToneMapping ?? THREE.NeutralToneMapping ?? THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.88;
     if ('outputColorSpace' in this.renderer && THREE.SRGBColorSpace) {
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     }
@@ -784,9 +785,9 @@ class BattleBitGame {
         const envSkyMat = new THREE.ShaderMaterial({
           side: THREE.BackSide,
           uniforms: {
-            uTop: { value: new THREE.Color(0x2d6cb5) },
-            uHorizon: { value: new THREE.Color(0xcde2f2) },
-            uGround: { value: new THREE.Color(0x4d5940) },
+            uTop: { value: new THREE.Color(0x4b6e91) },
+            uHorizon: { value: new THREE.Color(0xc8d3dc) },
+            uGround: { value: new THREE.Color(0x474e40) },
             uSunDir: { value: this.sunLight.position.clone().normalize() }
           },
           vertexShader: `
@@ -809,14 +810,16 @@ class BattleBitGame {
                 ? mix(uHorizon, uTop, pow(clamp(h, 0.0, 1.0), 0.58))
                 : mix(uHorizon * 0.72, uGround, pow(clamp(-h, 0.0, 1.0), 0.45));
               float sunAmt = max(dot(d, normalize(uSunDir)), 0.0);
-              col += vec3(1.0, 0.92, 0.75) * (pow(sunAmt, 24.0) * 0.65 + pow(sunAmt, 280.0) * 2.4);
-              gl_FragColor = vec4(col, 1.0);
+              col += vec3(1.0, 0.94, 0.84) * (pow(sunAmt, 24.0) * 0.25 + pow(sunAmt, 280.0) * 1.1);
+              // Keep IBL subtle so it gives crisp metallic reflections without over-brightening or oversaturating diffuse surfaces
+              gl_FragColor = vec4(col * 0.36, 1.0);
             }
           `
         });
         envScene.add(new THREE.Mesh(envSkyGeo, envSkyMat));
         const envRT = pmrem.fromScene(envScene, 0.04);
         this.scene.environment = envRT.texture;
+        if ('environmentIntensity' in this.scene) this.scene.environmentIntensity = 0.65;
         this._pmremEnvRT = envRT;
         envSkyGeo.dispose();
         envSkyMat.dispose();
@@ -2227,8 +2230,8 @@ class BattleBitGame {
           if (horizonSrc && horizonSrc.isColor) {
             skyU.uHorizon.value.copy(horizonSrc);
             skyU.uZenith.value
-              .setHex(dayFactor > 0.35 ? 0x245ea6 : 0x091326)
-              .lerp(horizonSrc, 0.28);
+              .setHex(dayFactor > 0.35 ? 0x456b8e : 0x0b1526)
+              .lerp(horizonSrc, 0.38);
           }
         }
       }

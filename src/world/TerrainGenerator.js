@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../textures.js?v=211';
-import { TERRAIN } from '../config.js?v=211';
-import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=211';
+import { TEXTURES } from '../textures.js?v=212';
+import { TERRAIN } from '../config.js?v=212';
+import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=212';
 
 const VOXEL_SIZE = 1.25;
 
@@ -1056,7 +1056,10 @@ export const TerrainGenerator = {
           }
           // Damp darkened sediment along river waterline
           float wetBand = 1.0 - smoothstep(-0.6, 1.45, vTerrainWorldPos.y);
-          diffuseColor.rgb *= mix(1.0, 0.72, wetBand * 0.65);`
+          diffuseColor.rgb *= mix(1.0, 0.76, wetBand * 0.65);
+          // Grounded military-theater filmic color grading (prevents neon/oversaturated greens under ACES/AgX)
+          float tLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+          diffuseColor.rgb = mix(vec3(tLuma), diffuseColor.rgb, 0.72);`
         )
         .replace(
           '#include <roughnessmap_fragment>',
@@ -1371,20 +1374,20 @@ export const TerrainGenerator = {
           vec3 wNorm = normalize(vec3((w1 + w3) * 0.09, 1.0, (w2 - w3) * 0.09));
           vec3 wView = normalize(cameraPosition - vWaterWorldPos);
           float fresnel = pow(1.0 - clamp(dot(wView, wNorm), 0.0, 1.0), 3.4);
-          vec3 deepWater = vec3(0.05, 0.23, 0.36) * mix(0.25, 1.0, uDayFactor);
-          vec3 shallowWater = vec3(0.11, 0.42, 0.52) * mix(0.28, 1.0, uDayFactor);
+          vec3 deepWater = vec3(0.06, 0.16, 0.22) * mix(0.25, 1.0, uDayFactor);
+          vec3 shallowWater = vec3(0.12, 0.25, 0.30) * mix(0.28, 1.0, uDayFactor);
           vec3 waterBase = mix(deepWater, shallowWater, smoothstep(0.45, 0.92, vRiverEdge));
-          vec3 skyRefl = mix(uSkyColor * 0.65, uSkyColor * 1.08, fresnel);
-          vec3 finalWater = mix(waterBase, skyRefl, clamp(fresnel * 0.78 + 0.14, 0.0, 0.92));
+          vec3 skyRefl = mix(uSkyColor * 0.55, uSkyColor * 0.88, fresnel);
+          vec3 finalWater = mix(waterBase, skyRefl, clamp(fresnel * 0.62 + 0.10, 0.0, 0.80));
           // Crisp animated sun specular sparkles
           vec3 halfV = normalize(normalize(uSunDir) + wView);
           float spec = pow(max(dot(wNorm, halfV), 0.0), 96.0) * (0.95 + w3 * 0.35);
-          finalWater += vec3(1.0, 0.95, 0.82) * spec * uDayFactor * 1.35;
+          finalWater += vec3(0.98, 0.95, 0.88) * spec * uDayFactor * 0.85;
           // Lapping white shoreline foam along riverbanks
           float foamNoise = (w1 * 0.5 + 0.5) * 0.6 + (w2 * 0.5 + 0.5) * 0.4;
-          float foamMask = smoothstep(0.76, 0.96, vRiverEdge + (foamNoise - 0.5) * 0.14);
-          finalWater = mix(finalWater, vec3(0.86, 0.93, 0.96) * mix(0.35, 1.0, uDayFactor), foamMask * 0.72);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, finalWater, 0.82);
+          float foamMask = smoothstep(0.78, 0.97, vRiverEdge + (foamNoise - 0.5) * 0.14);
+          finalWater = mix(finalWater, vec3(0.78, 0.83, 0.86) * mix(0.35, 1.0, uDayFactor), foamMask * 0.58);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, finalWater, 0.78);
           #include <fog_fragment>`
         );
     };
@@ -1427,8 +1430,8 @@ export const TerrainGenerator = {
       };
 
       const grassPalette = isJurassic
-        ? [0x3b6e2d, 0x4b7f36, 0x2f5a24, 0x5c8c3d]
-        : [0x4c7c32, 0x5e8d3b, 0x3f6b29, 0x739642, 0x527a34];
+        ? [0x3b5930, 0x476438, 0x314a28, 0x526b3e]
+        : [0x4a5b36, 0x56643e, 0x3e4d2e, 0x626a44, 0x4d5938];
       const boulderPalette = isJurassic
         ? [0x585c54, 0x4a4e46, 0x676b5e]
         : [0x686c70, 0x7a7870, 0x565a5e, 0x868276];
