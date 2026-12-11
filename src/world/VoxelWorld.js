@@ -1,14 +1,14 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../assets/textures.js?v=215';
-import { VOXEL_SIZE, MAT_DEFS } from '../assets/voxel-materials.js?v=215';
-import { getMapDefinition } from '../maps/index.js?v=215';
-import { WEATHER, TERRAIN, MAT_HP, DISTANCES } from '../config.js?v=215';
-import { events, makeEventBridge } from '../events.js?v=215';
-import { TerrainGenerator } from './TerrainGenerator.js?v=215';
-import { BuildingFactory } from './BuildingFactory.js?v=215';
-import { ConquestSystem } from './ConquestSystem.js?v=215';
-import { ProjectileManager } from './ProjectileManager.js?v=215';
-import { WeatherSystem } from './WeatherSystem.js?v=215';
+import { TEXTURES } from '../assets/textures.js?v=216';
+import { VOXEL_SIZE, MAT_DEFS } from '../assets/voxel-materials.js?v=216';
+import { getMapDefinition } from '../maps/index.js?v=216';
+import { WEATHER, TERRAIN, MAT_HP, DISTANCES } from '../config.js?v=216';
+import { events, makeEventBridge } from '../events.js?v=216';
+import { TerrainGenerator } from './TerrainGenerator.js?v=216';
+import { BuildingFactory } from './BuildingFactory.js?v=216';
+import { ConquestSystem } from './ConquestSystem.js?v=216';
+import { ProjectileManager } from './ProjectileManager.js?v=216';
+import { WeatherSystem } from './WeatherSystem.js?v=216';
 
 export { VOXEL_SIZE, MAT_DEFS };
 

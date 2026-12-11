@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=215';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=215';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=215';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=215';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=215';
-import { events } from '../events.js?v=215';
+import { sound } from '../audio.js?v=216';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=216';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=216';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=216';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=216';
+import { events } from '../events.js?v=216';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=215';
+} from '../core/StateMachines.js?v=216';
 
 function markShared(asset) {
   if (asset) {
@@ -4782,11 +4782,39 @@ export const VehicleControlMethods = {
     grp.visible = true;
     const { pathLine, pathMat, gates, gateMat, tdRing, tdMat, pathSegs } = grp.userData;
     const { mode, active, isUs, airbaseX, runwayCz, runwayY } = elig;
-    const colHex = active ? 0x2ecc71 : mode === 'TAKEOFF' ? 0x00d2d3 : 0xffbe0b;
+    const isWrightVis = Boolean(v.isWrightFlyer || v.aircraftRole === 'wright_flyer');
+    const minSpdVis = v.minSpeed || 28;
+    const safeTouchdownSpd = isWrightVis ? 10.5 : Math.min(34, Math.max(22, minSpdVis * 0.92));
+    const cautionApproachSpd = safeTouchdownSpd * 1.25;
+    const maxSafeApproachSpd = safeTouchdownSpd * 1.55;
+    const curApproachSpd = Math.abs(v.forwardSpeed || 0);
+    let colHex;
+    let tdColHex;
+    let speedStatus = 'SAFE';
+    if (mode === 'TAKEOFF') {
+      colHex = active ? 0x2ecc71 : 0x00d2d3;
+      tdColHex = active ? 0x2ecc71 : 0xffd32a;
+    } else {
+      // Dynamic speed-coded Auto-Landing indicator:
+      // RED = too fast (safe landing condition NOT met), AMBER = slowing/caution, GREEN = safe landing speed!
+      if (!v._autoLandTouchdown && curApproachSpd > maxSafeApproachSpd) {
+        colHex = 0xff3b30;
+        tdColHex = 0xff3b30;
+        speedStatus = 'TOO_FAST';
+      } else if (!v._autoLandTouchdown && curApproachSpd > cautionApproachSpd) {
+        colHex = 0xffbe0b;
+        tdColHex = 0xffbe0b;
+        speedStatus = 'CAUTION';
+      } else {
+        colHex = 0x2ecc71;
+        tdColHex = 0x2ecc71;
+        speedStatus = 'SAFE';
+      }
+    }
     pathMat.color.setHex(colHex);
     gateMat.color.setHex(colHex);
-    gateMat.opacity = active ? 0.88 : 0.65;
-    tdMat.color.setHex(active ? 0x2ecc71 : 0xffd32a);
+    gateMat.opacity = speedStatus === 'TOO_FAST' ? 0.92 : active ? 0.88 : 0.72;
+    tdMat.color.setHex(tdColHex);
 
     const posArr = pathLine.geometry.attributes.position.array;
     const outDirX = isUs ? 1 : -1; // Direction from Rear Airbase out toward Battlefield
@@ -4841,12 +4869,13 @@ export const VehicleControlMethods = {
 
       if (!active && this.onAwardXp) {
         const nowMs = performance.now();
-        if (nowMs - (v._lastIlsHintMs || 0) > 16000) {
+        if (nowMs - (v._lastIlsHintMs || 0) > 12000) {
           v._lastIlsHintMs = nowMs;
-          this.onAwardXp(
-            0,
-            '🛬 ILS RUNWAY GLIDESLOPE READY — PRESS [R] FOR AUTOMATIC RUNWAY LANDING & PART REPAIR!'
-          );
+          const hintMsg =
+            speedStatus === 'TOO_FAST'
+              ? `🔴 APPROACH TOO FAST (${Math.round(curApproachSpd * 1.94)} kt) — SLOW DOWN UNTIL SQUARES TURN GREEN! ([R] AUTO-LAND)`
+              : '🟢 ILS LANDING SPEED SAFE — PRESS [R] FOR AUTOMATIC RUNWAY LANDING & REPAIR!';
+          this.onAwardXp(0, hintMsg);
         }
       }
 
@@ -6240,15 +6269,20 @@ export const VehicleControlMethods = {
         } else if (v.autoFlightMode === 'LANDING') {
           if (typeof v._lockedLandDirX !== 'number') {
             v._lockedLandDirX = v.pos.x < rwyCx ? 1 : -1;
-            v._landBrakeRamp = 0.25;
+            v._landBrakeRamp = 0.55;
             v._autoLandTouchdown = false;
           }
           const landDirX = v._lockedLandDirX;
           const threshX = rwyCx - landDirX * 156;
           const stopX = rwyCx + landDirX * 135;
-          const approachSpd = isWright ? 11.5 : Math.max((minSpd || 32) * 1.12, stallSpd * 1.15);
+          // Realistic slow-flight approach speed so fast jets (F-15/Su-35) never arrive too hot for the 360m runway
+          const baseApproachSpd = isWright ? 10.5 : Math.min(34, Math.max(22, (minSpd || 28) * 0.92));
           // Smooth localizer capture onto exact paved asphalt centerline `z = rwyCz` (`-68` US / `+68` RU)!
           const distBeforeThresh = (threshX - v.pos.x) * landDirX;
+          const approachSpd =
+            distBeforeThresh < 220
+              ? baseApproachSpd * 0.84
+              : baseApproachSpd;
           const aimX =
             distBeforeThresh > 60
               ? threshX - landDirX * Math.min(240, distBeforeThresh * 0.32)
@@ -6275,17 +6309,19 @@ export const VehicleControlMethods = {
           }
 
           if (v._autoLandTouchdown) {
-            // Progressive Anti-Skid Wheel Braking & Drag Chute Rollout (`<= 14.5 m/s^2`) + gear settle onto tarmac!
-            v.throttle = THREE.MathUtils.lerp(v.throttle ?? 0.25, 0, Math.min(1, dt * 6.0));
+            // Distance-Aware Anti-Skid Wheel Braking, Airbrake & Drag Chute Rollout — guarantees full stop BEFORE runway end!
+            v.throttle = THREE.MathUtils.lerp(v.throttle ?? 0.2, 0, Math.min(1, dt * 8.0));
             v.isStalling = false;
             v.stallSinkVel = 0;
-            v._landBrakeRamp = Math.min(1.0, (v._landBrakeRamp || 0.28) + dt * 1.45);
+            v._landBrakeRamp = Math.min(1.0, (v._landBrakeRamp || 0.55) + dt * 2.4);
             const curRollSpd = v.forwardSpeed || 0;
+            const distToStopEnd = Math.max(14, (stopX - v.pos.x) * landDirX);
+            const kinematicReqDecel = (curRollSpd * curRollSpd) / (2 * distToStopEnd);
             const smoothWheelDecel =
-              Math.min(14.5, 4.2 + curRollSpd * 0.45) * v._landBrakeRamp;
-            v.pitch = THREE.MathUtils.lerp(v.pitch || 0, 0, Math.min(1, dt * 6.0));
-            v.roll = THREE.MathUtils.lerp(v.roll || 0, 0, Math.min(1, dt * 6.0));
-            v.pos.y = THREE.MathUtils.lerp(v.pos.y, groundH, Math.min(1, dt * 9.0));
+              Math.max(15.5, Math.min(38.0, kinematicReqDecel * 1.22 + 6.5)) * v._landBrakeRamp;
+            v.pitch = THREE.MathUtils.lerp(v.pitch || 0, 0, Math.min(1, dt * 6.5));
+            v.roll = THREE.MathUtils.lerp(v.roll || 0, 0, Math.min(1, dt * 6.5));
+            v.pos.y = THREE.MathUtils.lerp(v.pos.y, groundH, Math.min(1, dt * 9.5));
             if (v.pos.y <= groundH + 0.08) v.pos.y = groundH;
             v.forwardSpeed = Math.max(0, curRollSpd - smoothWheelDecel * dt);
             this.yaw = THREE.MathUtils.lerp(this.yaw, v.yaw, Math.min(1, dt * 4.5));
@@ -6310,15 +6346,16 @@ export const VehicleControlMethods = {
               }
             }
           } else {
-            // Airborne ILS Glideslope Descent & Gentle Negative-Sink Flare (never pitches positive to hover above runway!)
+            // Airborne ILS Glideslope Descent with Strong Airbrake Deceleration (`-22 m/s^2`) so fast jets bleed speed before touchdown
             v.isStalling = false;
             v.stallSinkVel = 0;
-            v._landBrakeRamp = 0.25;
-            v.throttle = THREE.MathUtils.lerp(v.throttle ?? 0.5, 0.26, Math.min(1, dt * 3.2));
+            v._landBrakeRamp = 0.55;
+            v.throttle = THREE.MathUtils.lerp(v.throttle ?? 0.4, 0.14, Math.min(1, dt * 4.5));
             const curAirSpd = v.forwardSpeed || approachSpd;
             const airSpdErr = approachSpd - curAirSpd;
+            const airbrakeDecel = curAirSpd > approachSpd * 1.35 ? 24.0 : 16.5;
             v.forwardSpeed =
-              curAirSpd + THREE.MathUtils.clamp(airSpdErr, -8.8 * dt, 6.8 * dt);
+              curAirSpd + THREE.MathUtils.clamp(airSpdErr, -airbrakeDecel * dt, 6.8 * dt);
             const horizToTouchdown = Math.max(25, Math.hypot(v.pos.x - (threshX + landDirX * 30), v.pos.z - rwyCz));
             const glideAngle = -Math.atan2(Math.max(0.5, v.pos.y - runwayY), horizToTouchdown);
             const flarePitch =

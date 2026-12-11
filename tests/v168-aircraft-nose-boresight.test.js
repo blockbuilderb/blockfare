@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from '../vendor/three.module.js';
-import { HudRenderer } from '../src/ui/HudRenderer.js?v=215';
+import { HudRenderer } from '../src/ui/HudRenderer.js?v=216';
 
 let passed = 0;
 let failed = 0;
