@@ -1,19 +1,19 @@
 import * as THREE from '../vendor/three.module.js';
-import { sound } from './audio.js?v=217';
-import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=217';
+import { sound } from './audio.js?v=218';
+import { VEHICLE_STATS, ECONOMY, PROJECTILES } from './config.js?v=218';
 import {
   VEHICLE_DEFS,
   MEDIEVAL_VEHICLE_DEFS,
   JURASSIC_VEHICLE_DEFS
-} from './assets/vehicle-defs.js?v=217';
+} from './assets/vehicle-defs.js?v=218';
 import {
   createVehicleMesh,
   syncMotoWheeliePose,
   syncVehicleOccupantMeshes
-} from './models/vehicle-model.js?v=217';
-import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=217';
-import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=217';
-import { events, makeEventBridge } from './events.js?v=217';
+} from './models/vehicle-model.js?v=218';
+import { tmpVec3, tmpVec3Copy } from './utils/VectorPool.js?v=218';
+import { getRideShortcutLabel } from './utils/KeyboardShortcuts.js?v=218';
+import { events, makeEventBridge } from './events.js?v=218';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   AIRCRAFT_FLIGHT_STATES,
@@ -26,7 +26,7 @@ import {
   syncAircraftFlightFSM,
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM
-} from './core/StateMachines.js?v=217';
+} from './core/StateMachines.js?v=218';
 
 function markShared(item) {
   item.userData.shared = true;
@@ -7867,6 +7867,8 @@ export class VehicleManager {
 
     // Solid Mass-Aware 2D OBB Vehicle-vs-Vehicle Collision & Ramming Solver (Zero Ghosting!)
     this.resolveGroundVehicleCollisions(dt, player);
+    // Solid 3D Aircraft-vs-Aircraft Mid-Air & Runway Collision Solver (Planes & Helicopters!)
+    this.resolveAircraftCollisions(dt, player);
 
     // Fast O(36) 3D Frustum & Fog-Horizon Visibility Culling across all multi-part vehicles & parked HQ aircraft!
     if (hasVehFrustum || player) {
@@ -7927,6 +7929,174 @@ export class VehicleManager {
         player.yaw || 0
       );
     }
+  }
+
+  getAircraftCollisionProfile(v) {
+    const role = v.aircraftRole || '';
+    if (role === 'b2_spirit' || role === 'gunship') {
+      return { radiusXZ: 13.5, halfH: 3.4, mass: 75 };
+    }
+    if (v.isHelicopter || role === 'heli_transport' || role === 'heli_attack') {
+      return { radiusXZ: 6.4, halfH: 2.8, mass: 11 };
+    }
+    if (v.isWrightFlyer || role === 'wright_flyer') {
+      return { radiusXZ: 4.4, halfH: 2.0, mass: 2.5 };
+    }
+    // Fighters (F-15, F-22, Su-35) & CAS (A-10)
+    return { radiusXZ: 6.2, halfH: 2.5, mass: 20 };
+  }
+
+  /**
+   * Solid 3D Aircraft-vs-Aircraft Collision Solver (Planes & Helicopters — Mid-Air & Runway):
+   * - Prevents aircraft from flying or taxiing through each other.
+   * - Separates overlapping airframes inversely proportional to mass, applies roll/yaw knockback,
+   *   metallic sparks, camera shake, and closing-speed-scaled collision damage (gentle runway bump
+   *   at low speed; devastating mid-air impact at high jet closing speeds!).
+   */
+  resolveAircraftCollisions(dt, player) {
+    const list = this.vehicles;
+    if (!Array.isArray(list) || list.length < 2) return 0;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    let collisionsResolved = 0;
+
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (!a || a.dead || !a.isAircraft || a.b2LockedUntilKills) continue;
+      const pA = this.getAircraftCollisionProfile(a);
+
+      for (let j = i + 1; j < list.length; j++) {
+        const b = list[j];
+        if (!b || b.dead || !b.isAircraft || b.b2LockedUntilKills) continue;
+
+        // Skip pairs of stationary unmanned HQ-parked aircraft
+        const aSpd = Math.abs(a.forwardSpeed || 0);
+        const bSpd = Math.abs(b.forwardSpeed || 0);
+        if (!a.driver && !a.npcDriver && !b.driver && !b.npcDriver && aSpd < 0.6 && bSpd < 0.6) {
+          continue;
+        }
+
+        const pB = this.getAircraftCollisionProfile(b);
+        const dx = b.pos.x - a.pos.x;
+        const dy = b.pos.y - a.pos.y;
+        const dz = b.pos.z - a.pos.z;
+        const sumH = pA.halfH + pB.halfH;
+        const absDy = Math.abs(dy);
+        if (absDy >= sumH) continue;
+
+        const sumR = pA.radiusXZ + pB.radiusXZ;
+        const distXZSq = dx * dx + dz * dz;
+        if (distXZSq >= sumR * sumR) continue;
+
+        const distXZ = Math.sqrt(distXZSq);
+        const penXZ = sumR - distXZ;
+        const penY = sumH - absDy;
+
+        // Choose minimum separation axis (horizontal vs vertical)
+        let nx = 0;
+        let ny = 0;
+        let nz = 0;
+        let pen = 0;
+        if (penY < penXZ * 0.72) {
+          ny = dy >= 0 ? 1 : -1;
+          pen = penY;
+        } else if (distXZ > 0.001) {
+          nx = dx / distXZ;
+          nz = dz / distXZ;
+          pen = penXZ;
+        } else {
+          nx = 1;
+          pen = sumR;
+        }
+
+        // Mass-weighted push-out (heavier airframe budges less)
+        const invA = 1 / pA.mass;
+        const invB = 1 / pB.mass;
+        const invSum = invA + invB;
+        const sepA = (pen + 0.15) * (invA / invSum);
+        const sepB = (pen + 0.15) * (invB / invSum);
+
+        a.pos.x -= nx * sepA;
+        a.pos.y -= ny * sepA;
+        a.pos.z -= nz * sepA;
+        b.pos.x += nx * sepB;
+        b.pos.y += ny * sepB;
+        b.pos.z += nz * sepB;
+
+        // Keep aircraft above ground after vertical push-out
+        if (this.world?.getGroundHeightAt) {
+          const gA = this.world.getGroundHeightAt(a.pos.x, a.pos.z) + (a.isHelicopter ? 0.5 : 0.2);
+          const gB = this.world.getGroundHeightAt(b.pos.x, b.pos.z) + (b.isHelicopter ? 0.5 : 0.2);
+          if (a.pos.y < gA) a.pos.y = gA;
+          if (b.pos.y < gB) b.pos.y = gB;
+        }
+
+        if (a.mesh) a.mesh.position.copy(a.pos);
+        if (b.mesh) b.mesh.position.copy(b.pos);
+        collisionsResolved++;
+
+        // Compute 3D closing velocity
+        const aPitch = a.pitch || 0;
+        const bPitch = b.pitch || 0;
+        const aCosP = Math.cos(aPitch);
+        const bCosP = Math.cos(bPitch);
+        const aVx = -Math.sin(a.yaw || 0) * aCosP * (a.forwardSpeed || 0);
+        const aVy = Math.sin(aPitch) * (a.forwardSpeed || 0) + (a.vy || 0);
+        const aVz = -Math.cos(a.yaw || 0) * aCosP * (a.forwardSpeed || 0);
+        const bVx = -Math.sin(b.yaw || 0) * bCosP * (b.forwardSpeed || 0);
+        const bVy = Math.sin(bPitch) * (b.forwardSpeed || 0) + (b.vy || 0);
+        const bVz = -Math.cos(b.yaw || 0) * bCosP * (b.forwardSpeed || 0);
+
+        const rvx = aVx - bVx;
+        const rvy = aVy - bVy;
+        const rvz = aVz - bVz;
+        const closingSpd = Math.max(0, rvx * nx + rvy * ny + rvz * nz);
+        const relSpd = Math.hypot(rvx, rvy, rvz);
+        const impactSpd = Math.max(closingSpd, relSpd * 0.45);
+
+        // Damp speed & apply physical roll/yaw knockback
+        if (impactSpd > 3.5) {
+          const damp = Math.max(0.55, 1.0 - Math.min(0.42, impactSpd * 0.008));
+          a.forwardSpeed = (a.forwardSpeed || 0) * damp;
+          b.forwardSpeed = (b.forwardSpeed || 0) * damp;
+          const kick = Math.min(0.65, impactSpd * 0.012);
+          a.roll = (a.roll || 0) + (nx >= 0 ? -kick : kick) * (invA / invSum) * 2;
+          b.roll = (b.roll || 0) + (nx >= 0 ? kick : -kick) * (invB / invSum) * 2;
+        }
+
+        // Cooldown-gated impact effects & damage (0.45s per airframe)
+        const canHitA = nowMs - (a._lastAirCollideMs || 0) > 450;
+        const canHitB = nowMs - (b._lastAirCollideMs || 0) > 450;
+        if (impactSpd > 6.5 && (canHitA || canHitB)) {
+          a._lastAirCollideMs = nowMs;
+          b._lastAirCollideMs = nowMs;
+
+          const midPos = tmpVec3((a.pos.x + b.pos.x) * 0.5, (a.pos.y + b.pos.y) * 0.5, (a.pos.z + b.pos.z) * 0.5);
+          if (this.world?.spawnDebris) {
+            this.world.spawnDebris(midPos, COLOR_ERA_SPARK, impactSpd > 32 ? 12 : 5);
+          }
+          if (player && (a === player.activeVehicle || b === player.activeVehicle)) {
+            player.addShake?.(Math.min(0.95, 0.2 + impactSpd * 0.018));
+            sound.playExplosion?.(midPos, player.pos, 0.35 + Math.min(0.65, impactSpd * 0.012));
+          }
+
+          // Low-speed runway/apron bump (< 14 m/s): harmless scrape; Mid-air impact (>= 14 m/s): real collision damage!
+          if (impactSpd >= 14.0) {
+            const baseDmg = Math.round((impactSpd - 10) * 16.5);
+            const dmgToA = Math.round(baseDmg * (pB.mass / (pA.mass + pB.mass)) * 2.0);
+            const dmgToB = Math.round(baseDmg * (pA.mass / (pA.mass + pB.mass)) * 2.0);
+            const aName = a.driver ? 'YOU' : a.npcDriver?.name || a.name || 'AIRCRAFT';
+            const bName = b.driver ? 'YOU' : b.npcDriver?.name || b.name || 'AIRCRAFT';
+            if (dmgToA > 0 && !a.dead) {
+              this.damageVehicle(a, dmgToA, bName, b.team, null, false, 'MID-AIR COLLISION');
+            }
+            if (dmgToB > 0 && !b.dead) {
+              this.damageVehicle(b, dmgToB, aName, a.team, null, false, 'MID-AIR COLLISION');
+            }
+          }
+        }
+      }
+    }
+    return collisionsResolved;
   }
 
   /**
