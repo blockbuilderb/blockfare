@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=214';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=214';
-import { sound } from '../audio.js?v=214';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=215';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=215';
+import { sound } from '../audio.js?v=215';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>

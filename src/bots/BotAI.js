@@ -1,9 +1,9 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=214';
-import { BOT } from '../config.js?v=214';
-import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=214';
-import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=214';
-import { events } from '../events.js?v=214';
+import { sound } from '../audio.js?v=215';
+import { BOT } from '../config.js?v=215';
+import { tmpVec3, tmpVec3Copy } from '../utils/VectorPool.js?v=215';
+import { SpatialGrid2D } from '../utils/SpatialGrid2D.js?v=215';
+import { events } from '../events.js?v=215';
 
 const BACKBLAST_COLOR = new THREE.Color(0x95a5a6);
 
@@ -3453,7 +3453,10 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
     // - Mounted Knights on Warhorses build up stride momentum across walk -> trot -> canter -> gallop
     //   and trample enemy foot soldiers when galloping through their ranks!
     const speedMult = bot.isMountedKnight ? 1.48 : bot.isDinosaur ? 1.38 : 1.0;
-    const targetSpeedTotal = desiredSpeed * speedMult;
+    // Realistic stance transition weight: soldiers must finish pushing up off the ground before sprinting
+    const curProneAmt = bot.proneAmount || 0;
+    const proneMoveScale = curProneAmt > 0.1 ? Math.max(0.12, 1.0 - curProneAmt * 0.88) : 1.0;
+    const targetSpeedTotal = desiredSpeed * speedMult * proneMoveScale;
     const targetVelX = desiredDir.x * targetSpeedTotal;
     const targetVelZ = desiredDir.z * targetSpeedTotal;
     const curBotSpeed = Math.hypot(bot.velX || 0, bot.velZ || 0);
@@ -3929,12 +3932,30 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
       Math.min(1, dt * 12)
     );
 
-    // Smooth 3-Stance Interpolation: Standing vs. Asymmetric One-Knee vs. Full Prone
-    const wantProneNow = Boolean(bot.isProne && actualSpeed <= 0.45 && bot.isGrounded && !bot.isSwimming);
-    const targetProne = wantProneNow ? 1 : 0;
-    bot.proneAmount = ((bot.proneAmount || 0) + (targetProne - (bot.proneAmount || 0)) * Math.min(1, dt * 8.5));
-    const targetCrouch = bot.isCrouching && !wantProneNow ? 1 : 0;
-    bot.crouchAmount += (targetCrouch - bot.crouchAmount) * Math.min(1, dt * 10.5);
+    // Realistic 3-Stance Transition Timing: dropping prone (~0.55s) and pushing back up (~0.72s) take physical time!
+    if ((bot._proneCommitTimer || 0) > 0) {
+      bot._proneCommitTimer = Math.max(0, bot._proneCommitTimer - dt);
+    }
+    const rawWantProne = Boolean(bot.isProne && bot.isGrounded && !bot.isSwimming);
+    if (rawWantProne && (bot.proneAmount || 0) > 0.35 && (bot._proneCommitTimer || 0) <= 0) {
+      bot._proneCommitTimer = 1.15;
+    }
+    // Keep bot committed briefly once prone unless actively evading an oncoming vehicle (high speed)
+    const holdProneCommit = Boolean((bot._proneCommitTimer || 0) > 0 && actualSpeed < 3.2 && bot.isGrounded && !bot.isSwimming);
+    const wantProneNow = rawWantProne || holdProneCommit;
+    const curPr = bot.proneAmount || 0;
+    if (wantProneNow) {
+      bot.proneAmount = Math.min(1, curPr + dt / 0.55);
+    } else {
+      bot.proneAmount = Math.max(0, curPr - dt / 0.72);
+    }
+    const targetCrouch = bot.isCrouching && bot.proneAmount < 0.25 ? 1 : 0;
+    const curCr = bot.crouchAmount || 0;
+    if (targetCrouch > curCr) {
+      bot.crouchAmount = Math.min(1, curCr + dt / 0.28);
+    } else {
+      bot.crouchAmount = Math.max(0, curCr - dt / 0.30);
+    }
 
     const targetLean = bot.leanDir;
     bot.leanAmount += (targetLean - bot.leanAmount) * Math.min(1, dt * 10);
@@ -3974,15 +3995,16 @@ export function update(dt, player, onKillFn, onTicketBleedFn, vehicleManager = n
     const pr = bot.proneAmount || 0;
     const cr = bot.crouchAmount || 0;
     let bounceY = 0;
-    if (pr > 0.08 && actualSpeed <= 0.45) {
-      // Prone Stance: Legs extended straight back on the ground, slightly splayed for stability
-      parts.leftLeg.rotation.x = THREE.MathUtils.lerp(parts.leftLeg.rotation.x, 0.06 * pr, Math.min(1, dt * 10));
-      parts.rightLeg.rotation.x = THREE.MathUtils.lerp(parts.rightLeg.rotation.x, 0.06 * pr, Math.min(1, dt * 10));
-      parts.leftLeg.rotation.z = -0.15 * pr;
-      parts.rightLeg.rotation.z = 0.15 * pr;
-      parts.leftShin.rotation.x = THREE.MathUtils.lerp(parts.leftShin.rotation.x, 0.12 * pr, Math.min(1, dt * 10));
-      parts.rightShin.rotation.x = THREE.MathUtils.lerp(parts.rightShin.rotation.x, 0.12 * pr, Math.min(1, dt * 10));
-      parts.pelvisGroup.rotation.x = 1.48 * pr;
+    if (pr > 0.05) {
+      // Prone Stance & Get-Up/Drop-Down Transition: smooth body pitch & leg extension
+      const easePr = pr * pr * (3 - 2 * pr);
+      parts.leftLeg.rotation.x = THREE.MathUtils.lerp(parts.leftLeg.rotation.x, 0.06 * easePr, Math.min(1, dt * 10));
+      parts.rightLeg.rotation.x = THREE.MathUtils.lerp(parts.rightLeg.rotation.x, 0.06 * easePr, Math.min(1, dt * 10));
+      parts.leftLeg.rotation.z = -0.15 * easePr;
+      parts.rightLeg.rotation.z = 0.15 * easePr;
+      parts.leftShin.rotation.x = THREE.MathUtils.lerp(parts.leftShin.rotation.x, 0.12 * easePr, Math.min(1, dt * 10));
+      parts.rightShin.rotation.x = THREE.MathUtils.lerp(parts.rightShin.rotation.x, 0.12 * easePr, Math.min(1, dt * 10));
+      parts.pelvisGroup.rotation.x = 1.48 * easePr;
       parts.pelvisGroup.rotation.z = 0;
     } else if (actualSpeed > 0.2 && bot.isGrounded) {
       parts.pelvisGroup.rotation.x = THREE.MathUtils.lerp(parts.pelvisGroup.rotation.x || 0, 0, Math.min(1, dt * 12));

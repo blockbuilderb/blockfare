@@ -1,31 +1,31 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=214';
-import { sound } from '../audio.js?v=214';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=214';
+import { VOXEL_SIZE } from '../world.js?v=215';
+import { sound } from '../audio.js?v=215';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=215';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=214';
+} from '../utils/KeyboardShortcuts.js?v=215';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=214';
-import { events, makeEventBridge } from '../events.js?v=214';
-import { GunsmithMethods } from './GunsmithState.js?v=214';
-import { FortificationMethods } from './FortificationBuilder.js?v=214';
-import { CommanderMethods } from './CommanderAbilities.js?v=214';
-import { VehicleControlMethods } from './VehicleControl.js?v=214';
-import { CombatMethods } from './PlayerCombat.js?v=214';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=214';
+} from '../models/weapon-model.js?v=215';
+import { events, makeEventBridge } from '../events.js?v=215';
+import { GunsmithMethods } from './GunsmithState.js?v=215';
+import { FortificationMethods } from './FortificationBuilder.js?v=215';
+import { CommanderMethods } from './CommanderAbilities.js?v=215';
+import { VehicleControlMethods } from './VehicleControl.js?v=215';
+import { CombatMethods } from './PlayerCombat.js?v=215';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=215';
 import {
   loadSavedSoldierAppearance,
   saveSoldierAppearance,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=214';
+} from '../assets/soldier-cosmetics.js?v=215';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -33,7 +33,7 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=214';
+} from '../core/StateMachines.js?v=215';
 
 const _pcUpAxis = new THREE.Vector3(0, 1, 0);
 const _pcAnchorOrigin = new THREE.Vector3();
@@ -191,6 +191,8 @@ export class PlayerController {
     this.isGrounded = false;
     this.crouching = false;
     this.prone = false;
+    this._proneProgress = 0;
+    this._crouchProgress = 0;
     this.vaultTimer = 0;
     this.leanTarget = 0;
     this.leanAmount = 0;
@@ -2441,6 +2443,8 @@ export class PlayerController {
     this.magPackProgress = 0;
     this.crouching = false;
     this.prone = false;
+    this._proneProgress = 0;
+    this._crouchProgress = 0;
     this.downed = false;
     this.downedTimer = 0;
     this.giveUpProgress = 0;
@@ -2539,18 +2543,20 @@ export class PlayerController {
   }
 
   syncCameraTransform() {
+    const pr = Math.max(0, Math.min(1, this._proneProgress || 0));
+    const cr = Math.max(0, Math.min(1, this._crouchProgress || 0));
+    const easePr = pr * pr * (3 - 2 * pr);
+    const easeCr = cr * cr * (3 - 2 * cr);
+    const standToCrouchY =
+      PLAYER.EYE_HEIGHT_STAND + (PLAYER.EYE_HEIGHT_CROUCH - PLAYER.EYE_HEIGHT_STAND) * easeCr;
     const targetEyeHeight = this.downed
       ? PLAYER.EYE_HEIGHT_DOWNED
-      : this.prone
-      ? PLAYER.EYE_HEIGHT_PRONE
-      : this.crouching
-      ? PLAYER.EYE_HEIGHT_CROUCH
-      : PLAYER.EYE_HEIGHT_STAND;
+      : standToCrouchY + (PLAYER.EYE_HEIGHT_PRONE - standToCrouchY) * easePr;
     if (typeof this._smoothEyeHeight !== 'number' || !Number.isFinite(this._smoothEyeHeight)) {
       this._smoothEyeHeight = targetEyeHeight;
     } else {
       const dtCam = this._lastFrameDt || 0.016;
-      const alphaEye = 1 - Math.exp(-dtCam * 16);
+      const alphaEye = 1 - Math.exp(-dtCam * 18);
       this._smoothEyeHeight += (targetEyeHeight - this._smoothEyeHeight) * alphaEye;
       if (Math.abs(targetEyeHeight - this._smoothEyeHeight) < 0.0001) {
         this._smoothEyeHeight = targetEyeHeight;
@@ -3312,6 +3318,24 @@ export class PlayerController {
       }
     }
 
+    // Realistic stance transition timing: dropping prone (~0.50s) & pushing back up (~0.65s) take physical time!
+    const proneTarget = this.prone && !this.downed ? 1 : 0;
+    const curProneP = this._proneProgress || 0;
+    if (proneTarget > curProneP) {
+      this._proneProgress = Math.min(1, curProneP + dt / 0.50);
+    } else if (proneTarget < curProneP) {
+      this._proneProgress = Math.max(0, curProneP - dt / 0.65);
+    }
+    const crouchTarget = this.crouching && !this.prone && !this.downed ? 1 : 0;
+    const curCrouchP = this._crouchProgress || 0;
+    const isSlidingNow = (this._cqbSlideTimer || 0) > 0;
+    const crouchRate = isSlidingNow ? 1 / 0.10 : 1 / 0.22;
+    if (crouchTarget > curCrouchP) {
+      this._crouchProgress = Math.min(1, curCrouchP + dt * crouchRate);
+    } else if (crouchTarget < curCrouchP) {
+      this._crouchProgress = Math.max(0, curCrouchP - dt * crouchRate);
+    }
+
     const sprinting =
       !modalOpenNow &&
       wantSprint &&
@@ -3319,12 +3343,17 @@ export class PlayerController {
       !this.isAds &&
       !this.crouching &&
       !this.prone &&
+      (this._proneProgress || 0) < 0.22 &&
       !isDraggingBody &&
       (this.keys['KeyW'] || isMoving) &&
       !this.isFiring;
     const cqbArcade = true;
     const classSpdMult = this.classMoveSpeedMult || (CLASS_TRAITS[this.role]?.moveSpeedMult ?? 1.0);
     const fractureMoveMult = !this.isCqbArcadeMode() && this.legFractured ? 0.65 : 1.0;
+    const proneTransitionSpeedScale =
+      (this._proneProgress || 0) > 0.08 && !this.prone
+        ? Math.max(0.32, 1.0 - (this._proneProgress || 0) * 0.68)
+        : 1.0;
     const rawBaseSpeed = this.parachuting
       ? 12.5
       : isDraggingBody
@@ -3348,7 +3377,7 @@ export class PlayerController {
       : 7.0;
     const baseSpeed = this.parachuting
       ? rawBaseSpeed
-      : rawBaseSpeed * classSpdMult * fractureMoveMult * (sprinting ? 1.0 : analogSpeedMult);
+      : rawBaseSpeed * classSpdMult * fractureMoveMult * proneTransitionSpeedScale * (sprinting ? 1.0 : analogSpeedMult);
 
     // [Space]: Stand up from Prone/Crouch, Vault over low wall/window, or Auto-Bunnyhop (when bhopEnabled is ON)!
     const bodyHeightNow = this.prone ? 0.65 : this.crouching ? 1.15 : 1.7;

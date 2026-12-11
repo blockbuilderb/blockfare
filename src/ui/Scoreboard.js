@@ -1,6 +1,6 @@
-import { SQUAD_DEFS } from '../bots.js?v=214';
-import { getFactionLabel } from '../config.js?v=214';
-import { resolveUnitPlaystyleTitle } from '../player/MarksmanSystem.js?v=214';
+import { SQUAD_DEFS } from '../bots.js?v=215';
+import { getFactionLabel } from '../config.js?v=215';
+import { resolveUnitPlaystyleTitle } from '../player/MarksmanSystem.js?v=215';
 
 const escHtml = (s) =>
   String(s ?? '')

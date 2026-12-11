@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../textures.js?v=214';
-import { TERRAIN } from '../config.js?v=214';
-import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=214';
+import { TEXTURES } from '../textures.js?v=215';
+import { TERRAIN } from '../config.js?v=215';
+import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=215';
 
 const VOXEL_SIZE = 1.25;
 
@@ -1536,6 +1536,13 @@ export const TerrainGenerator = {
         _instWorldMat.compose(_instPos, _instQuat, _instScale);
         for (let k = 0; k < 16; k++) boulderMatrices.push(_instWorldMat.elements[k]);
 
+        // Register solid obstacle footprint so cars, trucks, APCs & tanks collide with boulders instead of driving through them
+        if (typeof this.registerStaticStructureBox === 'function') {
+          const rX = sx * 0.82;
+          const rZ = sz * 0.82;
+          this.registerStaticStructureBox(bx - rX, bx + rX, bz - rZ, bz + rZ, 'boulder');
+        }
+
         _instColor.setHex(boulderPalette[(nextRand() * boulderPalette.length) | 0]);
         const bShade = 0.82 + nextRand() * 0.30;
         boulderColors.push(_instColor.r * bShade, _instColor.g * bShade, _instColor.b * bShade);
@@ -2521,6 +2528,9 @@ export const TerrainGenerator = {
           dummy.scale.set(1, 1, 1);
           dummy.updateMatrix();
           rockInst.setMatrixAt(rIdx++, dummy.matrix);
+          if (typeof this.registerStaticStructureBox === 'function') {
+            this.registerStaticStructureBox(rx - 2.05, rx + 2.05, rz - 2.05, rz + 2.05, 'alpine_boulder');
+          }
         }
       }
 
