@@ -1,31 +1,31 @@
 import * as THREE from '../../vendor/three.module.js';
-import { VOXEL_SIZE } from '../world.js?v=218';
-import { sound } from '../audio.js?v=218';
-import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=218';
+import { VOXEL_SIZE } from '../world.js?v=219';
+import { sound } from '../audio.js?v=219';
+import { PLAYER, DISTANCES, CLASS_TRAITS, ERA_ROLES, getEraRoles, getRoleByHotkey, resolveRoleForEra } from '../config.js?v=219';
 import {
   isMacPlatform,
   hasAnyModifier,
   shouldClearStuckKeysOnKeyup,
   shouldControlLeftCrouch,
   resolveFieldRoleShortcutIndex
-} from '../utils/KeyboardShortcuts.js?v=218';
+} from '../utils/KeyboardShortcuts.js?v=219';
 import {
   animateBowOrCrossbowMesh,
   getWeaponHipOffsetX,
   updateFirstPersonArmShoulders
-} from '../models/weapon-model.js?v=218';
-import { events, makeEventBridge } from '../events.js?v=218';
-import { GunsmithMethods } from './GunsmithState.js?v=218';
-import { FortificationMethods } from './FortificationBuilder.js?v=218';
-import { CommanderMethods } from './CommanderAbilities.js?v=218';
-import { VehicleControlMethods } from './VehicleControl.js?v=218';
-import { CombatMethods } from './PlayerCombat.js?v=218';
-import { loadMarksmanProfile } from './MarksmanSystem.js?v=218';
+} from '../models/weapon-model.js?v=219';
+import { events, makeEventBridge } from '../events.js?v=219';
+import { GunsmithMethods } from './GunsmithState.js?v=219';
+import { FortificationMethods } from './FortificationBuilder.js?v=219';
+import { CommanderMethods } from './CommanderAbilities.js?v=219';
+import { VehicleControlMethods } from './VehicleControl.js?v=219';
+import { CombatMethods } from './PlayerCombat.js?v=219';
+import { loadMarksmanProfile } from './MarksmanSystem.js?v=219';
 import {
   loadSavedSoldierAppearance,
   saveSoldierAppearance,
   sanitizeSoldierAppearance
-} from '../assets/soldier-cosmetics.js?v=218';
+} from '../assets/soldier-cosmetics.js?v=219';
 import {
   PLAYER_PARACHUTE_EVENTS,
   createPlayerParachuteFSM,
@@ -33,7 +33,7 @@ import {
   createCommanderAirstrikeFSM,
   createTargetLockScannerFSM,
   createSquadDeployablesFSM
-} from '../core/StateMachines.js?v=218';
+} from '../core/StateMachines.js?v=219';
 
 const _pcUpAxis = new THREE.Vector3(0, 1, 0);
 const _pcAnchorOrigin = new THREE.Vector3();
@@ -3791,7 +3791,7 @@ export class PlayerController {
         ? 0.42
         : 1.0;
       const moveAmp = 1.0 + Math.min(0.85, (this.horizSpeed || 0) * 0.18);
-      const breathAmp = this.isHoldingBreath ? 0.06 : 1.0;
+      const breathAmp = this.isHoldingBreath ? 0.025 : 1.0;
       const suppAmp = 1.0 + (this.suppressionLevel || 0) * 0.85;
       // Scale smoothly with zoom FOV so standing sway is clearly readable in 1x–40x optics
       const fovScale = THREE.MathUtils.clamp((this.camera?.fov || 60) / 65, 0.14, 1.0);
@@ -3957,6 +3957,60 @@ export class PlayerController {
         activeAdsFov = cur.def.adsFov || 55;
       }
     }
+    // Smooth lung-focus optical micro-zoom (`-8.5%` FOV) when holding breath in a magnified optic!
+    const breathFocusTarget = this.isHoldingBreath && this.isAds && !this.activeVehicle ? 1 : 0;
+    this._breathFocusAmount = THREE.MathUtils.lerp(
+      this._breathFocusAmount || 0,
+      breathFocusTarget,
+      Math.min(1, dt * (breathFocusTarget > 0 ? 5.5 : 4.2))
+    );
+    if (this._breathFocusAmount > 0.002 && activeAdsFov < 35) {
+      activeAdsFov *= 1.0 - this._breathFocusAmount * 0.085;
+    }
+
+    // 6 Hz Live In-Scope Optical Range & Mil-Holdover Calculator for Sniper Scopes
+    if (this.isAds && this.adsAmount > 0.72 && !this.activeVehicle && activeAdsFov < 24 && cur?.def) {
+      const nowMsLrf = performance.now();
+      if (nowMsLrf - (this._lastLiveScopeLrfMs || 0) > 165) {
+        this._lastLiveScopeLrfMs = nowMsLrf;
+        const aimDir = _pcForward.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+        const origin = this.camera.position;
+        let hitDist = 0;
+        if (this.world?.raycastVoxel) {
+          const vh = this.world.raycastVoxel(origin, aimDir, 1500);
+          if (vh && vh.point) hitDist = origin.distanceTo(vh.point);
+        }
+        if (hitDist <= 0 && this.world?.getGroundHeightAt) {
+          for (let dStep = 25; dStep <= 1400; dStep += dStep < 300 ? 12 : 28) {
+            const px = origin.x + aimDir.x * dStep;
+            const py = origin.y + aimDir.y * dStep;
+            const pz = origin.z + aimDir.z * dStep;
+            if (py <= this.world.getGroundHeightAt(px, pz) + 0.35) {
+              hitDist = dStep;
+              break;
+            }
+          }
+        }
+        this._liveScopeRangeM = hitDist > 12 ? Math.round(hitDist) : 0;
+        if (this._liveScopeRangeM > 0) {
+          const muzV = cur.def.bulletSpeed || 860;
+          const grav = cur.def.bulletGravity ?? 9.81;
+          const zDist = this.zeroDistance || 100;
+          const tTgt = this._liveScopeRangeM / muzV;
+          const tZero = zDist / muzV;
+          const dropAtTgt = 0.5 * grav * tTgt * tTgt;
+          const dropAtZero = 0.5 * grav * tZero * tZero;
+          const netDrop = dropAtTgt - dropAtZero * (this._liveScopeRangeM / Math.max(1, zDist));
+          this._liveScopeHoldMil = (netDrop / this._liveScopeRangeM) * 1000; // 1 MIL = 1m at 1000m
+        } else {
+          this._liveScopeHoldMil = 0;
+        }
+      }
+    } else {
+      this._liveScopeRangeM = 0;
+      this._liveScopeHoldMil = 0;
+    }
+
     const fovPunchOffset = cqbAdsArcade ? (this._cqbFovPunch || 0) : 0;
     const targetFov = (cur ? THREE.MathUtils.lerp(hipFov, activeAdsFov, this.adsAmount) : hipFov) + fovPunchOffset;
     if (Math.abs(this.camera.fov - targetFov) > 0.0002) {

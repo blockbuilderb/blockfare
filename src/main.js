@@ -1,12 +1,12 @@
 import * as THREE from '../vendor/three.module.js';
-import { VoxelWorld } from './world.js?v=218';
-import { VehicleManager } from './vehicles.js?v=218';
-import { BotManager } from './bots.js?v=218';
-import { PlayerController } from './player.js?v=218';
-import { NetworkManager } from './network.js?v=218';
-import { UIManager } from './ui.js?v=218';
-import { TelemetryLogger } from './telemetry.js?v=218';
-import { sound } from './audio.js?v=218';
+import { VoxelWorld } from './world.js?v=219';
+import { VehicleManager } from './vehicles.js?v=219';
+import { BotManager } from './bots.js?v=219';
+import { PlayerController } from './player.js?v=219';
+import { NetworkManager } from './network.js?v=219';
+import { UIManager } from './ui.js?v=219';
+import { TelemetryLogger } from './telemetry.js?v=219';
+import { sound } from './audio.js?v=219';
 import {
   CAMERA,
   LIGHTING,
@@ -15,11 +15,11 @@ import {
   WEATHER,
   SKY_FOG_COLOR,
   getFactionLabel
-} from './config.js?v=218';
-import { events, makeEventBridge } from './events.js?v=218';
-import { GameStateMachineRegistry } from './core/StateMachines.js?v=218';
-import { SideMissionSystem } from './world/SideMissionSystem.js?v=218';
-import { MineSystem } from './world/MineSystem.js?v=218';
+} from './config.js?v=219';
+import { events, makeEventBridge } from './events.js?v=219';
+import { GameStateMachineRegistry } from './core/StateMachines.js?v=219';
+import { SideMissionSystem } from './world/SideMissionSystem.js?v=219';
+import { MineSystem } from './world/MineSystem.js?v=219';
 
 const WATCHDOG_STAGES = ['world', 'vehicles', 'player', 'bots', 'network', 'audio', 'ui', 'render'];
 const _tmpCommsPos = new THREE.Vector3();
@@ -762,18 +762,33 @@ class BattleBitGame {
     this.sunLight = new THREE.DirectionalLight(0xfff4e0, LIGHTING.SUN_INTENSITY);
     this.sunLight.position.set(LIGHTING.SUN_POSITION[0], LIGHTING.SUN_POSITION[1], LIGHTING.SUN_POSITION[2]);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.width = LIGHTING.SHADOW_MAP_SIZE;
-    this.sunLight.shadow.mapSize.height = LIGHTING.SHADOW_MAP_SIZE;
+    const shadowRes = this.isMobileDevice ? LIGHTING.SHADOW_MAP_SIZE : 2048;
+    this.sunLight.shadow.mapSize.width = shadowRes;
+    this.sunLight.shadow.mapSize.height = shadowRes;
     this.sunLight.shadow.camera.near = LIGHTING.SHADOW_NEAR;
-    this.sunLight.shadow.camera.far = LIGHTING.SHADOW_FAR;
-    const d = LIGHTING.SHADOW_EXTENT;
+    this.sunLight.shadow.camera.far = 680;
+    const d = this.isMobileDevice ? 190 : 155;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0004;
-    this.sunLight.shadow.normalBias = 0.04;
+    this.sunLight.shadow.bias = -0.00035;
+    this.sunLight.shadow.normalBias = 0.035;
     this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+    this._sunBaseOffset = new THREE.Vector3(
+      LIGHTING.SUN_POSITION[0],
+      LIGHTING.SUN_POSITION[1],
+      LIGHTING.SUN_POSITION[2]
+    );
+    this._lastShadowSnapX = 99999;
+    this._lastShadowSnapZ = 99999;
+    this._lastShadowRefreshMs = 0;
+
+    // Subtle cool-sky opposite bounce/rim light (no shadow map = ~0ms GPU cost) for deep 3D vehicle & soldier sculpting
+    this.rimLight = new THREE.DirectionalLight(0xa3b8cc, 0.28);
+    this.rimLight.position.set(-140, 85, -130);
+    this.scene.add(this.rimLight);
 
     // Next-Gen Procedural Sky Environment Map (PMREM IBL): gives rifles, optics, tanks, jets & water real PBR sky reflections!
     if (this.renderer && typeof THREE.PMREMGenerator === 'function') {
@@ -2215,7 +2230,30 @@ class BattleBitGame {
         }
       }
       // Sync next-gen atmospheric sky dome, animated river water, and wind-swaying grass uniforms
-      const nowSec = performance.now() * 0.001;
+      const nowMsRender = performance.now();
+      const nowSec = nowMsRender * 0.001;
+      // Player-centered dynamic sun shadow frustum (snapped to 24m grid so shadows stay razor-sharp everywhere with zero shimmer!)
+      if (this.sunLight && this._sunBaseOffset && this.camera && !flirRestore) {
+        const snapX = Math.round(this.camera.position.x / 24) * 24;
+        const snapZ = Math.round(this.camera.position.z / 24) * 24;
+        if (
+          snapX !== this._lastShadowSnapX ||
+          snapZ !== this._lastShadowSnapZ ||
+          nowMsRender - (this._lastShadowRefreshMs || 0) > 650
+        ) {
+          this._lastShadowSnapX = snapX;
+          this._lastShadowSnapZ = snapZ;
+          this._lastShadowRefreshMs = nowMsRender;
+          this.sunLight.target.position.set(snapX, 0, snapZ);
+          this.sunLight.position.set(
+            snapX + this._sunBaseOffset.x,
+            this._sunBaseOffset.y,
+            snapZ + this._sunBaseOffset.z
+          );
+          this.sunLight.target.updateMatrixWorld();
+          this.renderer.shadowMap.needsUpdate = true;
+        }
+      }
       const sunIntensity = this.sunLight ? this.sunLight.intensity : 1.25;
       const dayFactor = Math.max(0.0, Math.min(1.0, (sunIntensity - 0.14) / 1.05));
       if (this.skyDomeMesh) {
@@ -2224,7 +2262,10 @@ class BattleBitGame {
         const skyU = this.skyDomeMesh.material?.uniforms;
         if (skyU && !flirRestore) {
           skyU.uTime.value = nowSec;
-          if (this.sunLight) {
+          if (this._sunBaseOffset) {
+            skyU.uSunDir.value.copy(this._sunBaseOffset).normalize();
+            if (this.sunLight) skyU.uSunCol.value.copy(this.sunLight.color);
+          } else if (this.sunLight) {
             skyU.uSunDir.value.copy(this.sunLight.position).normalize();
             skyU.uSunCol.value.copy(this.sunLight.color);
           }
@@ -2244,7 +2285,9 @@ class BattleBitGame {
       if (this.world?.riverShaderUniforms) {
         const ru = this.world.riverShaderUniforms;
         ru.uTime.value = nowSec;
-        if (this.sunLight && ru.uSunDir) {
+        if (this._sunBaseOffset && ru.uSunDir) {
+          ru.uSunDir.value.copy(this._sunBaseOffset).normalize();
+        } else if (this.sunLight && ru.uSunDir) {
           ru.uSunDir.value.copy(this.sunLight.position).normalize();
         }
         if (ru.uDayFactor) ru.uDayFactor.value = dayFactor;

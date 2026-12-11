@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { UI, getEraRoles, getFactionLabel } from '../config.js?v=218';
-import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=218';
-import { sound } from '../audio.js?v=218';
+import { UI, getEraRoles, getFactionLabel } from '../config.js?v=219';
+import { isMacPlatform, getShortOrderModifierLabel } from '../utils/KeyboardShortcuts.js?v=219';
+import { sound } from '../audio.js?v=219';
 
 // HTML-escape untrusted text (player/bot callsigns, chat) before innerHTML interpolation.
 const escHtml = (s) =>
@@ -1750,10 +1750,18 @@ export const HudRenderer = {
         const zHint = zLevels && zLevels.length > 1 ? ` [SCROLL/V: ${activeZoom}]` : '';
         const polStr = this.player.scopeThermalPolarity === 'BHOT' ? 'BHOT' : 'WHOT';
         const breathSec = Math.max(0, this.player.breathStamina ?? 4.5).toFixed(1);
+        const liveRngM = this.player._liveScopeRangeM || 0;
+        const liveMil = this.player._liveScopeHoldMil || 0;
+        const rangeMilTag =
+          isBlackout && liveRngM > 0
+            ? Math.abs(liveMil) < 0.12
+              ? ` • ${liveRngM}m ZEROED`
+              : ` • ${liveRngM}m (${liveMil > 0 ? '+' : ''}${liveMil.toFixed(1)} MIL)`
+            : '';
         const breathHint = this.player.isHoldingBreath
-          ? ` • 🎯 STEADY LOCKED (${breathSec}s)`
+          ? ` • 🎯 STEADY (${breathSec}s)${rangeMilTag}`
           : isBlackout
-          ? ' • [SHIFT] HOLD BREATH'
+          ? `${rangeMilTag} • [SHIFT] BREATH`
           : '';
         const opticLabels = {
           rmr: 'TRIJICON RMR TYPE 2 • 1.0X MICRO DOT',

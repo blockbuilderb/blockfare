@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { MAPS, DESERT_CANYON_MAP, getMapDefinition } from '../src/maps/index.js?v=218';
-import { VoxelWorld } from '../src/world/VoxelWorld.js?v=218';
+import { MAPS, DESERT_CANYON_MAP, getMapDefinition } from '../src/maps/index.js?v=219';
+import { VoxelWorld } from '../src/world/VoxelWorld.js?v=219';
 
 let passed = 0;
 let failed = 0;

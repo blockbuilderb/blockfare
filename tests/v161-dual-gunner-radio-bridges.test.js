@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { SoundManager } from '../src/audio/SoundManager.js?v=218';
-import { HudRenderer } from '../src/ui/HudRenderer.js?v=218';
-import { TerrainGenerator } from '../src/world/TerrainGenerator.js?v=218';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=218';
-import { VehicleManager } from '../src/vehicles.js?v=218';
+import { SoundManager } from '../src/audio/SoundManager.js?v=219';
+import { HudRenderer } from '../src/ui/HudRenderer.js?v=219';
+import { TerrainGenerator } from '../src/world/TerrainGenerator.js?v=219';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=219';
+import { VehicleManager } from '../src/vehicles.js?v=219';
 
 let passed = 0;
 let failed = 0;

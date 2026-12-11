@@ -1,18 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=218';
-import { ATTACHMENT_CATALOG } from '../src/assets/attachment-defs.js?v=218';
-import { VoxelWorld } from '../src/world/VoxelWorld.js?v=218';
-import { VehicleManager } from '../src/vehicles.js?v=218';
+import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=219';
+import { ATTACHMENT_CATALOG } from '../src/assets/attachment-defs.js?v=219';
+import { VoxelWorld } from '../src/world/VoxelWorld.js?v=219';
+import { VehicleManager } from '../src/vehicles.js?v=219';
 import {
   evaluateMarksmanShot,
   resolveUnitPlaystyleTitle
-} from '../src/player/MarksmanSystem.js?v=218';
-import { HudRenderer } from '../src/ui/HudRenderer.js?v=218';
-import { CommandPanel } from '../src/ui/CommandPanel.js?v=218';
-import { MinimapRenderer } from '../src/ui/MinimapRenderer.js?v=218';
-import { PlayerController } from '../src/player/PlayerController.js?v=218';
+} from '../src/player/MarksmanSystem.js?v=219';
+import { HudRenderer } from '../src/ui/HudRenderer.js?v=219';
+import { CommandPanel } from '../src/ui/CommandPanel.js?v=219';
+import { MinimapRenderer } from '../src/ui/MinimapRenderer.js?v=219';
+import { PlayerController } from '../src/player/PlayerController.js?v=219';
 
 function makeMockElement(id = '') {
   const classes = new Set();

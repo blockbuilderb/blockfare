@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../textures.js?v=218';
-import { TERRAIN } from '../config.js?v=218';
-import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=218';
+import { TEXTURES } from '../textures.js?v=219';
+import { TERRAIN } from '../config.js?v=219';
+import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=219';
 
 const VOXEL_SIZE = 1.25;
 
@@ -1059,7 +1059,11 @@ export const TerrainGenerator = {
           diffuseColor.rgb *= mix(1.0, 0.76, wetBand * 0.65);
           // Grounded military-theater filmic color grading (prevents neon/oversaturated greens under ACES/AgX)
           float tLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-          diffuseColor.rgb = mix(vec3(tLuma), diffuseColor.rgb, 0.72);`
+          diffuseColor.rgb = mix(vec3(tLuma), diffuseColor.rgb, 0.72);
+          // Aerial perspective: distant hills & ridges shift subtly toward cool dark slate-blue for cinematic depth
+          float tCamDist = length(cameraPosition - vTerrainWorldPos);
+          float tAerial = smoothstep(260.0, 1650.0, tCamDist) * 0.36;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.30, 0.37), tAerial);`
         )
         .replace(
           '#include <roughnessmap_fragment>',

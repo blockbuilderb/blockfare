@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=218';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=218';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=218';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=218';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=218';
-import { events } from '../events.js?v=218';
+import { sound } from '../audio.js?v=219';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=219';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=219';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=219';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=219';
+import { events } from '../events.js?v=219';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=218';
+} from '../core/StateMachines.js?v=219';
 
 function markShared(asset) {
   if (asset) {
@@ -5425,17 +5425,36 @@ export const VehicleControlMethods = {
       const isAttackHeli = v.aircraftRole === 'heli_attack';
       const airframeClimbSpec =
         v.climbRateMs ||
-        (isAttackHeli ? (isRuHeli ? 14.2 : 12.7) : isRuHeli ? 9.4 : 11.2);
+        (isAttackHeli ? (isRuHeli ? 15.2 : 14.5) : isRuHeli ? 9.4 : 11.2);
       const dashFwdTiltMag =
         v.maxFwdTiltRad ||
-        (isAttackHeli ? (isRuHeli ? 0.53 : 0.51) : isRuHeli ? 0.40 : 0.46);
+        (isAttackHeli ? (isRuHeli ? 0.57 : 0.56) : isRuHeli ? 0.40 : 0.46);
       const yawAuthMult =
         v.yawAuthorityMult ||
-        (isAttackHeli ? (isRuHeli ? 1.24 : 1.08) : isRuHeli ? 0.88 : 1.0);
+        (isAttackHeli ? (isRuHeli ? 1.48 : 1.24) : isRuHeli ? 0.88 : 1.0);
       const rollAgilityMult =
         v.rollAgilityMult ||
-        (isAttackHeli ? (isRuHeli ? 1.18 : 1.15) : isRuHeli ? 0.88 : 1.0);
-      const engPowerScale = 0.55 + 0.45 * engFracH;
+        (isAttackHeli ? (isRuHeli ? 1.32 : 1.28) : isRuHeli ? 0.88 : 1.0);
+      // Current body-frame horizontal velocity components (momentum in world airmass)
+      const preFwdX = -Math.sin(v.yaw || 0);
+      const preFwdZ = -Math.cos(v.yaw || 0);
+      const preRightX = Math.cos(v.yaw || 0);
+      const preRightZ = -Math.sin(v.yaw || 0);
+      const preFwdSpd = v._heliVelX * preFwdX + v._heliVelZ * preFwdZ;
+      const preRightSpd = v._heliVelX * preRightX + v._heliVelZ * preRightZ;
+      const preHorizSpd = Math.hypot(v._heliVelX, v._heliVelZ);
+
+      // Realistic Turboshaft Takeoff Spool-Up: lifting off from parked idle spools twin turbines to 100% flight RPM (~1.4s on 4,000-4,800 shp attack helis)
+      const anyPilotPowerCmd = Boolean(isHeliPilot && (throttleInput !== 0 || bankInput !== 0 || dedicatedClimbInput > 0));
+      const spoolTarget = onPadOrRoof && !anyPilotPowerCmd ? 0.38 : 1.0;
+      const spoolRate = isAttackHeli ? 0.68 : 0.46;
+      v._heliTurbineSpool =
+        typeof v._heliTurbineSpool === 'number'
+          ? THREE.MathUtils.lerp(v._heliTurbineSpool, spoolTarget, Math.min(1, dt * (spoolTarget > v._heliTurbineSpool ? spoolRate * 2.2 : 1.4)))
+          : onPadOrRoof
+          ? 0.42
+          : 1.0;
+      const engPowerScale = (0.55 + 0.45 * engFracH) * (0.62 + 0.38 * v._heliTurbineSpool);
       const ratedCruiseSpd = (v.speed || (isAttackHeli ? 74.0 : 68.0)) * engPowerScale;
       const ratedMaxLevelSpd =
         (v.maxSpeed || (v.speed || 68.0) * 1.2) * engPowerScale;
@@ -5448,9 +5467,11 @@ export const VehicleControlMethods = {
       const heliLinDragCoeff = (0.09 * peakDashPropAccel) / vMaxSafe;
       const heliQuadDragCoeff = (0.69 * peakDashPropAccel) / (vMaxSafe * vMaxSafe);
 
-      const maxClimbMs = airframeClimbSpec * engFracH * thinAirCeilFactor;
+      // Effective Translational Lift (ETL): above 10 m/s forward airspeed, clean airflow adds +14% climb margin!
+      const etlLiftBonus = preHorizSpd > 10.0 ? 1.0 + Math.min(0.14, (preHorizSpd - 10.0) * 0.008) : 1.0;
+      const maxClimbMs = airframeClimbSpec * engFracH * thinAirCeilFactor * etlLiftBonus * (0.55 + 0.45 * v._heliTurbineSpool);
       const maxRotorThrust =
-        GRAVITY_G + (4.8 + airframeClimbSpec * 0.22) * engFracH * thinAirCeilFactor;
+        GRAVITY_G + (5.2 + airframeClimbSpec * 0.25) * engFracH * thinAirCeilFactor * etlLiftBonus;
       const heightAbovePad = Math.max(0, v.pos.y - heliSupportY);
       const effHeliMaxSpd = effHeliTargetSpd;
       let collectiveInput = 0;
@@ -5458,15 +5479,6 @@ export const VehicleControlMethods = {
       let cmdRoll = 0;
       let reqRotorThrust = GRAVITY_G;
       let hasHorizInput = false;
-
-      // Current body-frame horizontal velocity components (momentum in world airmass)
-      const preFwdX = -Math.sin(v.yaw || 0);
-      const preFwdZ = -Math.cos(v.yaw || 0);
-      const preRightX = Math.cos(v.yaw || 0);
-      const preRightZ = -Math.sin(v.yaw || 0);
-      const preFwdSpd = v._heliVelX * preFwdX + v._heliVelZ * preFwdZ;
-      const preRightSpd = v._heliVelX * preRightX + v._heliVelZ * preRightZ;
-      const preHorizSpd = Math.hypot(v._heliVelX, v._heliVelZ);
 
       // Aerodynamic translational flare inflow: pitching nose-up at forward speed temporarily balloons rotor lift
       const flareLiftAccel =
@@ -5500,12 +5512,12 @@ export const VehicleControlMethods = {
           let yawErr = (this.yaw || 0) - (v.yaw || 0);
           while (yawErr > Math.PI) yawErr -= Math.PI * 2;
           while (yawErr < -Math.PI) yawErr += Math.PI * 2;
-          const weathercockScale = v.isCoaxialHeli ? 0.88 : 1.0 / (1.0 + preHorizSpd / 62.0);
+          const weathercockScale = v.isCoaxialHeli ? 0.94 : 1.0 / (1.0 + preHorizSpd / 74.0);
           desYawRate =
-            THREE.MathUtils.clamp(yawErr * 1.85, -1.32, 1.32) *
+            THREE.MathUtils.clamp(yawErr * (isAttackHeli ? 2.15 : 1.85), isAttackHeli ? -1.65 : -1.32, isAttackHeli ? 1.65 : 1.32) *
             yawAuthMult *
             tailFracH *
-            (0.46 + 0.54 * weathercockScale);
+            (0.52 + 0.48 * weathercockScale);
         }
         const heliMassScale = isAttackHeli ? 0.9 : 0.76;
         const maxYawAccel = (onPadOrRoof && collectiveInput <= 0 ? 3.8 : 1.95) * yawAuthMult * tailFracH * heliMassScale;
@@ -5557,33 +5569,41 @@ export const VehicleControlMethods = {
               // Active pilot [S] Combat Flare: nose rears up to +26° (+0.46 rad) to bleed forward momentum!
               cmdPitch = THREE.MathUtils.clamp(0.18 + preFwdSpd * 0.048, 0.14, 0.46);
             } else {
-              // Smooth reverse flight once forward speed has bled off (max ~58 km/h tail-down)
-              const revCap = effHeliMaxSpd * 0.28;
-              cmdPitch = THREE.MathUtils.clamp((revCap + preFwdSpd) * 0.028 + 0.07, -0.18, 0.22);
+              // Smooth reverse flight once forward speed has bled off (Ka-52 coaxial reverses faster ~48 kt / 25 m/s!)
+              const revCap = v.isCoaxialHeli ? effHeliMaxSpd * 0.34 : effHeliMaxSpd * 0.28;
+              cmdPitch = THREE.MathUtils.clamp((revCap + preFwdSpd) * 0.028 + 0.07, -0.18, 0.24);
             }
           } else {
             // Hands-off coasting: gentle passenger-safe attitude stabilization (max ~9° soft flare — glides smoothly!)
             cmdPitch = THREE.MathUtils.clamp(preFwdSpd * 0.015, -0.15, 0.16);
           }
 
-          // Lateral AFCS Cyclic (`cmdRoll`) + Coordinated Banking in Forward Turns
+          // Lateral AFCS Cyclic (`cmdRoll`) + Coordinated Banking in Forward Turns (tighter combat turn radius on attack helis!)
+          const maxCombatBank = isAttackHeli ? 0.54 : 0.44;
           const coordTurnBank =
-            v._heliYawRate * THREE.MathUtils.clamp(preFwdSpd / 28.0, 0.12, 1.15) * 0.34;
+            v._heliYawRate * THREE.MathUtils.clamp(preFwdSpd / 24.0, 0.14, 1.25) * (isAttackHeli ? 0.42 : 0.34);
           if (moveRight !== 0) {
-            const targetRight = moveRight * effHeliMaxSpd * 0.62;
+            const latFrac = v.isCoaxialHeli ? 0.72 : isAttackHeli ? 0.66 : 0.58;
+            const targetRight = moveRight * effHeliMaxSpd * latFrac;
             cmdRoll = THREE.MathUtils.clamp(
-              -(targetRight - preRightSpd) * 0.034 + coordTurnBank,
-              -0.46,
-              0.46
+              -(targetRight - preRightSpd) * 0.036 + coordTurnBank,
+              -maxCombatBank,
+              maxCombatBank
             );
           } else {
             const softLatFlare = THREE.MathUtils.clamp(preRightSpd * 0.02, -0.22, 0.22);
-            cmdRoll = THREE.MathUtils.clamp(softLatFlare + coordTurnBank, -0.44, 0.44);
+            cmdRoll = THREE.MathUtils.clamp(softLatFlare + coordTurnBank, -maxCombatBank, maxCombatBank);
           }
         }
 
-        // 3. AFCS Collective Governor (Computes Required Specific Rotor Thrust `T/m` Bounded by Engine Power)
-        const softLandSinkCap = heightAbovePad < 6.0 ? -Math.max(1.4, heightAbovePad * 1.45) : -9.8;
+        // 3. AFCS Collective Governor — Authentic Takeoff Climb vs. VRS-Safe Cushioned Landing Descent!
+        // Real military helicopters climb at ~14.5-15.2 m/s (2,900 fpm) but descend vertically at ~5.5-6.5 m/s (1,200 fpm)
+        // to avoid Vortex Ring State, with a silky In-Ground-Effect (IGE) air cushion below 10m AGL for smooth landings!
+        const safeVertDescent = preHorizSpd > 16.0 ? -8.6 : -6.2;
+        const softLandSinkCap =
+          heightAbovePad < 10.0
+            ? -Math.max(1.15, Math.min(Math.abs(safeVertDescent), 1.15 + (heightAbovePad / 10.0) * 4.4))
+            : safeVertDescent;
         let desVelY = 0;
         if (collectiveInput > 0) {
           desVelY = maxClimbMs;

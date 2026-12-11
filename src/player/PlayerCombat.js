@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=218';
+import { sound } from '../audio.js?v=219';
 import {
   DEV_OPTIONS,
   PLAYER,
@@ -9,22 +9,22 @@ import {
   DEPLOYABLES,
   getAllowedRoleIds,
   resolveRoleForEra
-} from '../config.js?v=218';
-import { events } from '../events.js?v=218';
+} from '../config.js?v=219';
+import { events } from '../events.js?v=219';
 import {
   WEAPON_DEFS,
   ATTACHMENT_CATALOG,
   createWeaponViewModel,
   getWeaponHipOffsetX
-} from '../weapons.js?v=218';
-import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=218';
+} from '../weapons.js?v=219';
+import { evaluateCatastrophicKill } from '../bots/BotManager.js?v=219';
 import {
   evaluateMarksmanShot,
   computeBallisticSolution,
   syncActiveMarksmanTitle,
   saveMarksmanProfile,
   loadMarksmanProfile
-} from './MarksmanSystem.js?v=218';
+} from './MarksmanSystem.js?v=219';
 
 function markShared(asset) {
   if (asset) {
@@ -2356,21 +2356,31 @@ export const CombatMethods = {
         (typeof this.isDevTabEnabled !== 'function' || this.isDevTabEnabled()) &&
         isPrimaryPellet
     );
+    const isSniperVaporRound = Boolean(
+      isPrimaryPellet &&
+        (wepDef?.isBoltSniper || wepDef?.isAntiMateriel || wepDef?.weaponCategory === 'sniper')
+    );
     let tracerLine = null;
-    if ((!hideTracers || isNukeRound) && this.scene && this.activeBullets.length < 140) {
+    if ((!hideTracers || isNukeRound || isSniperVaporRound) && this.scene && this.activeBullets.length < 140) {
       const tracerColor = isNukeRound
         ? 0x7fff00
         : isVenomProj
         ? 0x2ecc71
         : isFireArrow
         ? 0xff5e00
+        : isSniperVaporRound
+        ? 0xe4f3ff
         : isMountedMg
         ? 0xffb142
         : isBrightTracer
         ? 0xffeaa7
         : 0xf6d365;
       const opacity =
-        isNukeRound || isFireArrow || isVenomProj || isBrightTracer || isMountedMg ? 0.96 : 0.55;
+        isNukeRound || isFireArrow || isVenomProj || isBrightTracer || isMountedMg
+          ? 0.96
+          : isSniperVaporRound
+          ? 0.84
+          : 0.55;
       tracerLine = this._acquireTracerLine(
         tracerStart.x,
         tracerStart.y,

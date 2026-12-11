@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { VoxelWorld } from '../src/world/VoxelWorld.js?v=218';
-import { SpatialGrid2D } from '../src/utils/SpatialGrid2D.js?v=218';
+import { VoxelWorld } from '../src/world/VoxelWorld.js?v=219';
+import { SpatialGrid2D } from '../src/utils/SpatialGrid2D.js?v=219';
 
 test('q-world #1: resetWorldForNewRound does not duplicate watchtower ladders or _ownedWorldObjects and disposes transient resources', () => {
   const scene = new THREE.Scene();
