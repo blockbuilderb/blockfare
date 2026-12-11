@@ -1,10 +1,10 @@
 import * as THREE from '../../vendor/three.module.js';
-import { sound } from '../audio.js?v=216';
-import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=216';
-import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=216';
-import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=216';
-import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=216';
-import { events } from '../events.js?v=216';
+import { sound } from '../audio.js?v=217';
+import { PLAYER, PROJECTILES, DISTANCES, VEHICLE_STATS } from '../config.js?v=217';
+import { animateBowOrCrossbowMesh } from '../models/weapon-model.js?v=217';
+import { computeMotoLocalPointWorld } from '../models/vehicle-model.js?v=217';
+import { getRideShortcutLabel } from '../utils/KeyboardShortcuts.js?v=217';
+import { events } from '../events.js?v=217';
 import {
   AIRCRAFT_FLIGHT_EVENTS,
   PLAYER_PARACHUTE_EVENTS,
@@ -13,7 +13,7 @@ import {
   syncGroundVehicleFSM,
   syncVehicleSubsystemsFSM,
   updateTargetLockScanner
-} from '../core/StateMachines.js?v=216';
+} from '../core/StateMachines.js?v=217';
 
 function markShared(asset) {
   if (asset) {
@@ -6632,30 +6632,33 @@ export const VehicleControlMethods = {
             ? THREE.MathUtils.clamp((Math.abs(Math.cos(v.pitch || 0)) - 0.12) / 0.35, 0.15, 1.0)
             : 1.0;
 
+          const canBarrelRollNow = Boolean(!isGunship && v.aircraftRole !== 'b2_spirit');
           let targetRoll = 0;
           if (onRunway) {
             v.roll = THREE.MathUtils.lerp(v.roll || 0, 0, Math.min(1, dt * 8.0));
-          } else if (canAerobaticLoop && bankInput !== 0) {
-            // Advanced Mode (`[G]` OFF): Holding `[A]` or `[D]` drives smooth 360° aileron rolls (allowing ±180° inverted flight!)
+          } else if (canBarrelRollNow && bankInput !== 0) {
+            // Holding `[A]` or `[D]` drives crisp 360° aileron/barrel rolls in ALL flight modes!
             const aileronRate =
-              (v.aircraftRole === 'fighter' ? 2.45 : v.aircraftRole === 'cas' ? 2.0 : 1.75) *
+              (v.aircraftRole === 'fighter' ? 2.85 : v.aircraftRole === 'cas' ? 2.25 : 1.95) *
               (0.68 + 0.32 * wingAvgFrac);
             v.roll = (v.roll || 0) + (bankInput * aileronRate + wingAsymRollBias) * dt;
             while (v.roll > Math.PI) v.roll -= Math.PI * 2;
             while (v.roll <= -Math.PI) v.roll += Math.PI * 2;
             targetRoll = v.roll;
-            // Smooth lift-coupled heading turn (`sin(roll)*cos(roll)` = 0 at 90° knife-edge, never fighting `v.yaw`!)
-            this.yaw +=
-              this.computeAircraftBankedTurnRate(
-                v,
-                v.forwardSpeed || v.speed || 85,
-                v.roll,
-                0,
-                tailAuthority,
-                true
-              ) *
-              (isInvertedLoop ? -1 : 1) *
-              dt;
+            if (canAerobaticLoop) {
+              // Smooth lift-coupled heading turn (`sin(roll)*cos(roll)` = 0 at 90° knife-edge, never fighting `v.yaw`!)
+              this.yaw +=
+                this.computeAircraftBankedTurnRate(
+                  v,
+                  v.forwardSpeed || v.speed || 85,
+                  v.roll,
+                  0,
+                  tailAuthority,
+                  true
+                ) *
+                (isInvertedLoop ? -1 : 1) *
+                dt;
+            }
           } else if (canAerobaticLoop && Math.abs(v.roll || 0) > 2.05) {
             // Advanced Mode (`[G]` OFF): Pilot rolled >117° into inverted flight and released `[A/D]` -> hold UPSIDE-DOWN (±180°)!
             const invCenter = (v.roll || 0) >= 0 ? Math.PI : -Math.PI;

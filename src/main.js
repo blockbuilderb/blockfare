@@ -1,12 +1,12 @@
 import * as THREE from '../vendor/three.module.js';
-import { VoxelWorld } from './world.js?v=216';
-import { VehicleManager } from './vehicles.js?v=216';
-import { BotManager } from './bots.js?v=216';
-import { PlayerController } from './player.js?v=216';
-import { NetworkManager } from './network.js?v=216';
-import { UIManager } from './ui.js?v=216';
-import { TelemetryLogger } from './telemetry.js?v=216';
-import { sound } from './audio.js?v=216';
+import { VoxelWorld } from './world.js?v=217';
+import { VehicleManager } from './vehicles.js?v=217';
+import { BotManager } from './bots.js?v=217';
+import { PlayerController } from './player.js?v=217';
+import { NetworkManager } from './network.js?v=217';
+import { UIManager } from './ui.js?v=217';
+import { TelemetryLogger } from './telemetry.js?v=217';
+import { sound } from './audio.js?v=217';
 import {
   CAMERA,
   LIGHTING,
@@ -15,11 +15,11 @@ import {
   WEATHER,
   SKY_FOG_COLOR,
   getFactionLabel
-} from './config.js?v=216';
-import { events, makeEventBridge } from './events.js?v=216';
-import { GameStateMachineRegistry } from './core/StateMachines.js?v=216';
-import { SideMissionSystem } from './world/SideMissionSystem.js?v=216';
-import { MineSystem } from './world/MineSystem.js?v=216';
+} from './config.js?v=217';
+import { events, makeEventBridge } from './events.js?v=217';
+import { GameStateMachineRegistry } from './core/StateMachines.js?v=217';
+import { SideMissionSystem } from './world/SideMissionSystem.js?v=217';
+import { MineSystem } from './world/MineSystem.js?v=217';
 
 const WATCHDOG_STAGES = ['world', 'vehicles', 'player', 'bots', 'network', 'audio', 'ui', 'render'];
 const _tmpCommsPos = new THREE.Vector3();
@@ -838,9 +838,9 @@ class BattleBitGame {
       uniforms: {
         uTime: { value: 0 },
         uSunDir: { value: this.sunLight.position.clone().normalize() },
-        uZenith: { value: new THREE.Color(0x2862a8) },
-        uHorizon: { value: new THREE.Color(0xcfe4f5) },
-        uSunCol: { value: new THREE.Color(0xfff1cc) },
+        uZenith: { value: new THREE.Color(0x647586) },
+        uHorizon: { value: new THREE.Color(0xc4cbd1) },
+        uSunCol: { value: new THREE.Color(0xfff4df) },
         uDayFactor: { value: 1.0 }
       },
       vertexShader: `
@@ -894,6 +894,9 @@ class BattleBitGame {
             vec3 cloudCol = mix(vec3(0.88, 0.92, 0.98), uSunCol, pow(sunDot, 4.0) * 0.55);
             sky = mix(sky, cloudCol, cloud * horizonFade * 0.42 * (0.25 + 0.75 * uDayFactor));
           }
+          // Desaturate sky gradient into authentic pale overcast/clear military theater steel-grey-blue
+          float skyLuma = dot(sky, vec3(0.299, 0.587, 0.114));
+          sky = mix(vec3(skyLuma), sky, 0.44);
           gl_FragColor = vec4(sky, 1.0);
         }
       `
@@ -2228,10 +2231,13 @@ class BattleBitGame {
           skyU.uDayFactor.value = dayFactor;
           const horizonSrc = this.scene.fog?.color || this.scene.background;
           if (horizonSrc && horizonSrc.isColor) {
-            skyU.uHorizon.value.copy(horizonSrc);
+            // Keep horizon misty neutral silver-grey rather than cartoon cyan-blue
+            skyU.uHorizon.value
+              .copy(horizonSrc)
+              .lerp(this._neutralMistCol || (this._neutralMistCol = new THREE.Color(0xc2c8ce)), 0.55 * dayFactor);
             skyU.uZenith.value
-              .setHex(dayFactor > 0.35 ? 0x456b8e : 0x0b1526)
-              .lerp(horizonSrc, 0.38);
+              .setHex(dayFactor > 0.35 ? 0x5c6d7e : 0x0d1522)
+              .lerp(skyU.uHorizon.value, 0.32);
           }
         }
       }

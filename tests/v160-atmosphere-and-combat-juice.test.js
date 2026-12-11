@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { WeatherSystem } from '../src/world/WeatherSystem.js?v=216';
-import { SoundManager } from '../src/audio/SoundManager.js?v=216';
+import { WeatherSystem } from '../src/world/WeatherSystem.js?v=217';
+import { SoundManager } from '../src/audio/SoundManager.js?v=217';
 import {
   VehicleManager,
   PITCH_LIMITS_TANK_ROOF_HMG,
   PITCH_LIMITS_COMMANDER_RWS
-} from '../src/vehicles.js?v=216';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=216';
+} from '../src/vehicles.js?v=217';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=217';
 
 let passed = 0;
 let failed = 0;

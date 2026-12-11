@@ -1,7 +1,7 @@
 import * as THREE from '../../vendor/three.module.js';
-import { TEXTURES } from '../textures.js?v=216';
-import { TERRAIN } from '../config.js?v=216';
-import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=216';
+import { TEXTURES } from '../textures.js?v=217';
+import { TERRAIN } from '../config.js?v=217';
+import { WAREHOUSE_BAY_CATALOG, OBJECTIVE_MOTORPOOL_BASES } from '../assets/vehicle-defs.js?v=217';
 
 const VOXEL_SIZE = 1.25;
 
@@ -1163,8 +1163,10 @@ export const TerrainGenerator = {
     const skirtPos = new Float32Array(perimCount * numRings * 3);
     const skirtCol = new Float32Array(perimCount * numRings * 3);
     const skirtIdx = [];
-    const cHorizonSky = new THREE.Color(0x87b8d8);
-    const cDistantForest = new THREE.Color(isJurassic ? 0x3f753a : isMedieval ? 0x6c8f54 : 0x729463);
+    const cHorizonSky = new THREE.Color(0x5a6b7d);
+    const cDistantForest = new THREE.Color(isJurassic ? 0x354d34 : isMedieval ? 0x3f4e3c : 0x3b483d);
+    const cFarRidge = new THREE.Color(0x364352);
+    const cFarPeak = new THREE.Color(0x4b5968);
     const cTempSkirt = new THREE.Color();
 
     const basePerimX = new Float64Array(perimCount);
@@ -1229,16 +1231,17 @@ export const TerrainGenerator = {
         skirtPos[vIdx + 1] = vy;
         skirtPos[vIdx + 2] = vz;
 
-        let baseCol = cGrass;
-        if (vy > 52.0 && !isJurassic) {
-          baseCol = cSnow;
-        } else if (vy > 18.0) {
-          baseCol = cRock;
+        let baseCol = cDistantForest;
+        if (vy > 48.0 && !isJurassic) {
+          baseCol = cFarPeak;
+        } else if (vy > 14.0) {
+          baseCol = cFarRidge;
         } else {
           const macroPatch = Math.sin(vx * 0.0019 + 0.5) * Math.cos(vz * 0.0022 - 0.3);
-          baseCol = macroPatch > 0.32 ? cFieldWheat : macroPatch < -0.25 ? cDistantForest : cFieldMeadow;
+          baseCol = macroPatch > 0.32 ? cFieldMeadow : cDistantForest;
         }
-        cTempSkirt.copy(baseCol).lerp(cHorizonSky, Math.min(0.92, horizonHaze * 0.92));
+        // Atmospheric perspective: distant mountain ranges shift to cool dark slate-blue / grey (never glowing white!)
+        cTempSkirt.copy(baseCol).lerp(cHorizonSky, Math.min(0.64, horizonHaze * 0.68));
         skirtCol[vIdx] = cTempSkirt.r;
         skirtCol[vIdx + 1] = cTempSkirt.g;
         skirtCol[vIdx + 2] = cTempSkirt.b;
@@ -1266,7 +1269,8 @@ export const TerrainGenerator = {
       vertexColors: true,
       roughness: 0.96,
       metalness: 0.0,
-      flatShading: true
+      flatShading: true,
+      fog: false
     });
     const horizonSkirt = new THREE.Mesh(skirtGeo, skirtMat);
     horizonSkirt.name = 'ContinentalHorizonSkirt';

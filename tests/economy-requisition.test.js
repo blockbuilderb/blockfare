@@ -1,9 +1,9 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
-import { ECONOMY, VEHICLE_STATS, SQUAD_KIT_CAPS, PROJECTILES } from '../src/config.js?v=216';
-import { GunsmithMethods } from '../src/player/GunsmithState.js?v=216';
-import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=216';
+import { ECONOMY, VEHICLE_STATS, SQUAD_KIT_CAPS, PROJECTILES } from '../src/config.js?v=217';
+import { GunsmithMethods } from '../src/player/GunsmithState.js?v=217';
+import { VehicleControlMethods } from '../src/player/VehicleControl.js?v=217';
 import {
   VehicleManager,
   PITCH_LIMITS_CAR,
@@ -11,14 +11,14 @@ import {
   classifyWeaponBallistics,
   getVehicleSeatLayout,
   initVehicleOrdnance
-} from '../src/vehicles.js?v=216';
-import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=216';
-import { ATTACHMENT_CATALOG } from '../src/assets/attachment-defs.js?v=216';
-import { sound } from '../src/audio/SoundManager.js?v=216';
-import { BotManager, SQUAD_9MAN_ROSTERS, evaluateCatastrophicKill } from '../src/bots.js?v=216';
-import { NetworkManager } from '../src/network.js?v=216';
-import { ConquestSystem } from '../src/world/ConquestSystem.js?v=216';
-import { resolveGlobalCommandShortcut } from '../src/utils/KeyboardShortcuts.js?v=216';
+} from '../src/vehicles.js?v=217';
+import { WEAPON_DEFS } from '../src/assets/weapon-defs.js?v=217';
+import { ATTACHMENT_CATALOG } from '../src/assets/attachment-defs.js?v=217';
+import { sound } from '../src/audio/SoundManager.js?v=217';
+import { BotManager, SQUAD_9MAN_ROSTERS, evaluateCatastrophicKill } from '../src/bots.js?v=217';
+import { NetworkManager } from '../src/network.js?v=217';
+import { ConquestSystem } from '../src/world/ConquestSystem.js?v=217';
+import { resolveGlobalCommandShortcut } from '../src/utils/KeyboardShortcuts.js?v=217';
 
 function createEconomyPlayerHarness(overrides = {}) {
   const storage = new Map();
@@ -545,7 +545,7 @@ describe('Squad Caliber Penetration, Optics/Sensor Crits, Avionics FCS & Beyond-
       buildConquestSyncPacket: NetworkManager.prototype.buildConquestSyncPacket
     };
 
-    // Stale peer still sitting on Round 1 Victory Screen (or legacy ?v=216 peer without roundEpoch) sends ticketsRU: 0
+    // Stale peer still sitting on Round 1 Victory Screen (or legacy ?v=217 peer without roundEpoch) sends ticketsRU: 0
     netStub.applyRemoteConquestSync({
       type: 'conquest_sync',
       ticketsUS: 640,
